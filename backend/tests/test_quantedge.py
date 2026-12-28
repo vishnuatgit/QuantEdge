@@ -163,6 +163,23 @@ def test_all_five_strategies_and_backtesting_engine(test_client: TestClient):
     assert exps.status_code == 200
     assert len(exps.json()["experiments"]) >= 1
 
+    # Verify 6-month ₹10,00,000 multi-asset portfolio backtest endpoint
+    pbt = test_client.post(
+        "/api/v1/backtests/portfolio",
+        json={
+            "strategy_key": "macd_momentum",
+            "start_date": "2026-06-28",
+            "end_date": "2026-12-28",
+            "initial_capital": 1_000_000,
+            "max_open_positions": 5,
+            "max_exposure_pct": 0.70,
+        },
+    )
+    assert pbt.status_code == 200
+    pbt_body = pbt.json()
+    assert pbt_body["metrics"]["initial_capital"] == 1_000_000.0
+    assert len(pbt_body["equity_curve"]) >= 100
+
 
 def test_paper_trading_full_lifecycle_accounting_and_kill_switch(test_client: TestClient):
     # 1. Buy 50 NSE:RELIANCE with idempotency key

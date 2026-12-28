@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import compute_account_snapshot, get_or_create_default_account
-from app.backtesting.engine import BacktestParameters, run_backtest
+from app.backtesting.engine import BacktestParameters, run_backtest, run_portfolio_backtest
 from app.core.database import get_db
 from app.execution.paper_engine import (
     cancel_paper_order,
@@ -77,6 +77,32 @@ class BacktestRequest(BaseModel):
     parameters: dict = Field(default_factory=dict)
     benchmark_instrument_id: str | None = "NSE:NIFTY50"
     include_validation: bool = True
+
+
+class PortfolioBacktestRequest(BaseModel):
+    strategy_key: str = Field(default="donchian_breakout")
+    instrument_ids: list[str] = Field(
+        default_factory=lambda: [
+            "NSE:RELIANCE",
+            "NSE:HDFCBANK",
+            "NSE:ICICIBANK",
+            "NSE:INFY",
+            "NSE:BHARTIARTL",
+            "NSE:LT",
+            "NSE:AXISBANK",
+            "NSE:BAJFINANCE",
+        ]
+    )
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str = Field(default="2026-06-28")
+    end_date: str = Field(default="2026-12-28")
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
+    max_open_positions: int = Field(default=5, ge=1, le=10)
+    max_exposure_pct: float = Field(default=0.70, gt=0.1, le=1.0)
+    stop_loss_pct: float = Field(default=0.035, gt=0.005, le=0.5)
+    take_profit_pct: float = Field(default=0.10, gt=0.01, le=2.0)
+    parameters: dict = Field(default_factory=dict)
 
 
 class OrderCreateRequest(BaseModel):
@@ -469,6 +495,53 @@ def execute_backtest(payload: BacktestRequest, db: Session = Depends(get_db)):
         "instrument_id": payload.instrument_id,
         "data_provider": payload.provider_id,
         "data_source_type": run_row.data_source_type,
+        **result,
+    }
+
+
+@router.post("/backtests/portfolio")
+def execute_portfolio_backtest(payload: PortfolioBacktestRequest, db: Session = Depends(get_db)):
+    bars_by_inst = {}
+    for iid in payload.instrument_ids:
+        try:
+            bars_by_inst[iid] = fetch_historical_bars(
+                db, payload.provider_id, iid, payload.timeframe, payload.start_date, payload.end_date
+            )
+        except DataUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+            )
+    bench_bars = None
+    try:
+        bench_bars = fetch_historical_bars(
+            db, "quantedge_sample", "NSE:NIFTY50", payload.timeframe, payload.start_date, payload.end_date
+        )
+    except Exception:
+        bench_bars = None
+
+    try:
+        result = run_portfolio_backtest(
+            bars_by_instrument=bars_by_inst,
+            strategy_key=payload.strategy_key,
+            params=payload.parameters,
+            initial_capital=payload.initial_capital,
+            max_open_positions=payload.max_open_positions,
+            max_exposure_pct=payload.max_exposure_pct,
+            stop_loss_pct=payload.stop_loss_pct,
+            take_profit_pct=payload.take_profit_pct,
+            benchmark_bars=bench_bars,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    return {
+        "strategy_key": payload.strategy_key,
+        "provider_id": payload.provider_id,
+        "data_source_type": "IMPORTED" if payload.provider_id == "csv_imported" else "SIMULATED",
+        "start_date": payload.start_date,
+        "end_date": payload.end_date,
+        "universe": payload.instrument_ids,
         **result,
     }
 

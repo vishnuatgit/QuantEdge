@@ -485,3 +485,193 @@ def run_backtest(
         "validation": validation,
         "warnings": warnings,
     }
+
+
+def run_portfolio_backtest(
+    bars_by_instrument: dict[str, list[OHLCVBar]],
+    strategy_key: str,
+    params: dict | None = None,
+    initial_capital: float = 1_000_000.0,
+    max_open_positions: int = 5,
+    max_exposure_pct: float = 0.70,
+    stop_loss_pct: float = 0.035,
+    take_profit_pct: float = 0.10,
+    slippage_bps: float = 5.0,
+    benchmark_bars: list[OHLCVBar] | None = None,
+) -> dict:
+    """
+    Chronological multi-instrument portfolio backtest on ₹10,00,000 capital.
+    Deploys capital across multiple NSE/BSE equities simultaneously while enforcing
+    max_open_positions, max_exposure_pct (70%), next-bar-open fills, and Indian statutory costs.
+    """
+    dfs: dict[str, pd.DataFrame] = {}
+    sigs: dict[str, dict[str, int]] = {}
+    by_date: dict[str, dict[str, dict]] = {}
+
+    for iid, bars in bars_by_instrument.items():
+        if len(bars) < 35:
+            continue
+        df = bars_to_dataframe(bars)
+        dfs[iid] = df
+        s = generate_signals(strategy_key, df, params or {})
+        sigs[iid] = {str(df.iloc[i]["date"]): int(s.iloc[i]) for i in range(len(df))}
+        for i in range(len(df)):
+            r = df.iloc[i]
+            d = str(r["date"])
+            by_date.setdefault(d, {})[iid] = {
+                "open": float(r["open"]),
+                "high": float(r["high"]),
+                "low": float(r["low"]),
+                "close": float(r["close"]),
+            }
+
+    all_dates = sorted(by_date.keys())
+    if len(all_dates) < 35:
+        raise ValueError("Insufficient overlapping historical dates for portfolio backtest.")
+
+    cash = float(initial_capital)
+    positions: dict[str, dict] = {}  # iid -> {qty, entry_price, entry_cost, entry_date, entry_idx}
+    pending: dict[str, int] = {}
+    trades: list[dict] = []
+    equity_curve: list[dict] = []
+    peak_eq = cash
+    exposed_bars = 0
+    slip = slippage_bps / 10_000.0
+    slot_alloc = max_exposure_pct / max(max_open_positions, 1)
+
+    bm_map = {b.timestamp.date().isoformat(): float(b.close) for b in (benchmark_bars or [])}
+    first_bm = next((bm_map[d] for d in all_dates if d in bm_map), None)
+    last_bm = first_bm or 1.0
+
+    for idx, d in enumerate(all_dates):
+        day_bars = by_date[d]
+
+        # 1. Execute queued signals at bar OPEN
+        for iid, sig_val in list(pending.items()):
+            bar = day_bars.get(iid)
+            if bar is None:
+                continue
+            exchange = iid.split(":")[0] if ":" in iid else "NSE"
+            if sig_val == -1 and iid in positions:
+                pos = positions.pop(iid)
+                fill_p = bar["open"] * (1.0 - slip)
+                notional = Decimal(str(round(pos["qty"] * fill_p, 2)))
+                costs = calculate_equity_costs(notional, side="SELL", exchange=exchange)
+                cash += float(notional) - float(costs.total)
+                gross = (fill_p - pos["entry_price"]) * pos["qty"]
+                net = gross - pos["entry_cost"] - float(costs.total)
+                trades.append({
+                    "id": f"PBT-{len(trades) + 1:03d}",
+                    "instrument_id": iid,
+                    "side": "LONG",
+                    "entry_date": pos["entry_date"],
+                    "exit_date": d,
+                    "entry_price": round(pos["entry_price"], 2),
+                    "exit_price": round(fill_p, 2),
+                    "quantity": pos["qty"],
+                    "gross_pnl": round(gross, 2),
+                    "costs": round(pos["entry_cost"] + float(costs.total), 2),
+                    "net_pnl": round(net, 2),
+                    "return_pct": round(net / max(pos["entry_price"] * pos["qty"], 1.0), 6),
+                    "holding_bars": max(1, idx - pos["entry_idx"]),
+                    "exit_reason": "SIGNAL",
+                })
+            elif sig_val == 1 and iid not in positions and len(positions) < max_open_positions:
+                fill_p = bar["open"] * (1.0 + slip)
+                cur_mv = sum(p["qty"] * day_bars.get(k, {"open": p["entry_price"]})["open"] for k, p in positions.items())
+                eq_est = cash + cur_mv
+                max_new_notional = max(0.0, (eq_est * max_exposure_pct) - cur_mv)
+                budget = min(eq_est * slot_alloc, max_new_notional, cash * 0.99)
+                qty = int(budget // fill_p)
+                if qty > 0:
+                    notional = Decimal(str(round(qty * fill_p, 2)))
+                    costs = calculate_equity_costs(notional, side="BUY", exchange=exchange)
+                    total_debit = float(notional) + float(costs.total)
+                    if total_debit <= cash:
+                        cash -= total_debit
+                        positions[iid] = {
+                            "qty": qty,
+                            "entry_price": fill_p,
+                            "entry_cost": float(costs.total),
+                            "entry_date": d,
+                            "entry_idx": idx,
+                        }
+        pending.clear()
+
+        # 2. Intrabar stop-loss / take-profit checks
+        if positions:
+            exposed_bars += 1
+        for iid in list(positions.keys()):
+            bar = day_bars.get(iid)
+            if bar is None:
+                continue
+            pos = positions[iid]
+            stop_lvl = pos["entry_price"] * (1.0 - stop_loss_pct)
+            tp_lvl = pos["entry_price"] * (1.0 + take_profit_pct)
+            exit_fill: float | None = None
+            reason = ""
+            if bar["low"] <= stop_lvl:
+                exit_fill = min(bar["open"], stop_lvl) * (1.0 - slip)
+                reason = "STOP_LOSS"
+            elif bar["high"] >= tp_lvl:
+                exit_fill = max(bar["open"], tp_lvl) * (1.0 + 0.0 - slip)
+                reason = "TAKE_PROFIT"
+            if exit_fill is not None:
+                exchange = iid.split(":")[0] if ":" in iid else "NSE"
+                notional = Decimal(str(round(pos["qty"] * exit_fill, 2)))
+                costs = calculate_equity_costs(notional, side="SELL", exchange=exchange)
+                cash += float(notional) - float(costs.total)
+                gross = (exit_fill - pos["entry_price"]) * pos["qty"]
+                net = gross - pos["entry_cost"] - float(costs.total)
+                trades.append({
+                    "id": f"PBT-{len(trades) + 1:03d}",
+                    "instrument_id": iid,
+                    "side": "LONG",
+                    "entry_date": pos["entry_date"],
+                    "exit_date": d,
+                    "entry_price": round(pos["entry_price"], 2),
+                    "exit_price": round(exit_fill, 2),
+                    "quantity": pos["qty"],
+                    "gross_pnl": round(gross, 2),
+                    "costs": round(pos["entry_cost"] + float(costs.total), 2),
+                    "net_pnl": round(net, 2),
+                    "return_pct": round(net / max(pos["entry_price"] * pos["qty"], 1.0), 6),
+                    "holding_bars": max(1, idx - pos["entry_idx"]),
+                    "exit_reason": reason,
+                })
+                del positions[iid]
+
+        # 3. Mark-to-market equity
+        mv = sum(
+            pos["qty"] * day_bars.get(iid, {"close": pos["entry_price"]})["close"]
+            for iid, pos in positions.items()
+        )
+        eq_now = cash + mv
+        peak_eq = max(peak_eq, eq_now)
+        dd_now = (eq_now / peak_eq) - 1.0 if peak_eq > 0 else 0.0
+        if d in bm_map:
+            last_bm = bm_map[d]
+        equity_curve.append({
+            "date": d,
+            "equity": round(eq_now, 2),
+            "benchmark": round(initial_capital * (last_bm / (first_bm or 1.0)), 2),
+            "drawdown": round(dd_now, 6),
+            "open_positions": len(positions),
+        })
+
+        # 4. Collect bar-close signals for next bar open
+        for iid in dfs:
+            sv = sigs[iid].get(d, 0)
+            if sv != 0:
+                pending[iid] = sv
+
+    metrics = _compute_metrics(equity_curve, trades, initial_capital, exposed_bars, len(all_dates))
+    return {
+        "execution_convention": "Multi-asset chronological simulation: bar-close signal -> next-bar-open fill with 70% max exposure cap and Indian statutory costs.",
+        "statistical_disclaimer": "Simulated historical/sample portfolio performance is a statistical estimate and does NOT guarantee real-world profits.",
+        "metrics": metrics,
+        "equity_curve": equity_curve,
+        "monthly_returns": _monthly_returns(equity_curve),
+        "trades": list(reversed(trades)),
+        "open_positions_at_end": len(positions),
+    }
