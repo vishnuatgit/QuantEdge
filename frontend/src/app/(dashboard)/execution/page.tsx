@@ -1,14 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { Activity, AlertTriangle, CheckCircle2, Play, RefreshCw, ShieldAlert } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Play, RefreshCw, RotateCcw, ShieldAlert, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -18,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { quantEdgeApi, type PaperAccountSnapshot } from "@/lib/api-client";
+import { API_BASE_URL, quantEdgeApi, type PaperAccountSnapshot } from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 const NSE_CASH_SYMBOLS = [
@@ -40,11 +49,13 @@ const NSE_CASH_SYMBOLS = [
 ];
 
 export default function ExecutionCenterPage() {
+  const { activeUserId, activeWorkspace } = useQuantEdge();
   const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
   const [orders, setOrders] = React.useState<Record<string, unknown>[]>([]);
   const [positions, setPositions] = React.useState<Record<string, unknown>[]>([]);
   const [offline, setOffline] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [resetOpen, setResetOpen] = React.useState(false);
 
   // Order ticket state
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
@@ -145,6 +156,43 @@ export default function ExecutionCenterPage() {
     }
   };
 
+  const handleSeedDemo = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/paper/seed-demo`, {
+        method: "POST",
+        headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
+      });
+      const d = await res.json();
+      if (!res.ok) return toast.error(d.detail ?? "Permission denied");
+      toast.success("Seeded deterministic 3-trade NSE demo scenario on ₹10L account");
+      await refresh();
+    } catch {
+      toast.error("Backend unreachable");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetAccount = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/paper/reset`, {
+        method: "POST",
+        headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
+      });
+      const d = await res.json();
+      if (!res.ok) return toast.error(d.detail ?? "Permission denied (requires account:admin)");
+      toast.success("Paper account reset to ₹10,00,000.00 with clean reconciled ledger");
+      setResetOpen(false);
+      await refresh();
+    } catch {
+      toast.error("Backend unreachable");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -153,6 +201,14 @@ export default function ExecutionCenterPage() {
         badge={<StatusBadge label="SIMULATED PAPER TRADING ONLY" tone="warning" dot />}
         actions={
           <>
+            <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={busy || offline}>
+              <Sparkles className="size-3.5" />
+              Seed Demo Trades
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setResetOpen(true)} disabled={busy || offline}>
+              <RotateCcw className="size-3.5" />
+              Reset ₹10L
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
               <RefreshCw className="size-3.5" />
               Reconcile
@@ -173,6 +229,27 @@ export default function ExecutionCenterPage() {
           </>
         }
       />
+
+      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
+        <DialogContent className="border-border bg-surface sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base">Reset Simulated Paper Account?</DialogTitle>
+            <DialogDescription className="text-xs">
+              This clears all simulated positions, orders, executions and ledger entries for{" "}
+              <code>QE-PAPER-INR-001</code> and restores the balance to{" "}
+              <strong>₹10,00,000.00 INR</strong>. This action is recorded in the audit log.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setResetOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void handleResetAccount()} disabled={busy}>
+              Confirm Reset to ₹10,00,000
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {offline && (
         <div className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs">

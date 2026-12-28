@@ -7,8 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.accounting.ledger import get_or_create_default_account
+from app.accounting.ledger import (
+    DEFAULT_ACCOUNT_ID,
+    compute_account_snapshot,
+    get_or_create_default_account,
+)
 from app.core.database import get_db
+from app.execution.paper_engine import place_paper_order
 from app.iam.rbac import (
     ALL_PERMISSIONS,
     AuthContext,
@@ -21,6 +26,10 @@ from app.indicators.technical import pairs_zscore_spread
 from app.market_data.registry import fetch_historical_bars
 from app.models.entities import (
     AuditLogModel,
+    LedgerEntryModel,
+    PaperExecutionModel,
+    PaperOrderModel,
+    PaperPositionModel,
     RoleModel,
     StrategyModel,
     StrategyVersionModel,
@@ -509,4 +518,94 @@ def pairs_statistical_analysis(
         "provider_id": provider_id,
         "data_source_type": bars_a[0].data_source_type.value if bars_a else "SIMULATED",
         **stats,
+    }
+
+
+# ---------------------- Demo Account Reset & Deterministic Scenario Seeder ----------------------
+
+
+@router_v2.post("/paper/reset")
+def reset_paper_account(
+    ctx: AuthContext = Depends(require_permission("account:admin")),
+    db: Session = Depends(get_db),
+):
+    """Reset the simulated paper account back to ₹10,00,000.00 with a clean reconciled ledger."""
+    account = get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
+    for model in (PaperExecutionModel, PaperOrderModel, PaperPositionModel, LedgerEntryModel):
+        rows = list(db.scalars(select(model).where(model.account_id == account.id)))
+        for r in rows:
+            db.delete(r)
+    db.flush()
+
+    initial = Decimal("1000000.00")
+    account.initial_capital = initial
+    account.available_cash = initial
+    account.reserved_capital = Decimal("0.00")
+    account.realized_pnl = Decimal("0.00")
+    account.total_trading_costs = Decimal("0.00")
+    account.peak_equity = initial
+    account.kill_switch_active = False
+
+    db.add(
+        LedgerEntryModel(
+            account_id=account.id,
+            entry_type="INITIAL_DEPOSIT",
+            reference_id=account.id,
+            cash_delta=initial,
+            realized_pnl_delta=Decimal("0.00"),
+            cost_delta=Decimal("0.00"),
+            cash_balance_after=initial,
+            note="Demo account reset to ₹10,00,000.00 simulated capital",
+        )
+    )
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="paper_account:reset",
+        resource_type="paper_account",
+        resource_id=account.id,
+        details={"reset_capital_inr": 1_000_000.0},
+    )
+    db.commit()
+    db.refresh(account)
+    return compute_account_snapshot(db, account)
+
+
+@router_v2.post("/paper/seed-demo")
+def seed_demo_paper_scenario(
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    """Populate a deterministic 3-trade NSE cash-equity demonstration scenario on the ₹10L account."""
+    orders = [
+        place_paper_order(
+            db, "NSE:RELIANCE", "BUY", "MARKET", 40, strategy_id="stg-macd-momentum",
+            idempotency_key="demo-seed-rel-buy", provider_id="quantedge_sample",
+        ),
+        place_paper_order(
+            db, "NSE:HDFCBANK", "BUY", "MARKET", 60, strategy_id="stg-rsi-mean-reversion",
+            idempotency_key="demo-seed-hdfc-buy", provider_id="quantedge_sample",
+        ),
+        place_paper_order(
+            db, "NSE:RELIANCE", "SELL", "MARKET", 15, strategy_id="stg-macd-momentum",
+            idempotency_key="demo-seed-rel-sell", provider_id="quantedge_sample",
+        ),
+    ]
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="paper_account:seed_demo",
+        resource_type="paper_account",
+        resource_id=DEFAULT_ACCOUNT_ID,
+        details={"orders_seeded": len(orders)},
+    )
+    db.commit()
+    account = get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
+    return {
+        "seeded_orders": [o.id for o in orders],
+        "account": compute_account_snapshot(db, account),
     }

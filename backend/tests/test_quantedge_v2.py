@@ -167,3 +167,16 @@ def test_journey_f_workspace_admin_rbac_isolation_and_audit_logs(v2_client: Test
     assert "member:assign_role" in actions
     assert "user:suspend" in actions
     assert any(l["outcome"] == "DENIED" for l in logs)
+
+    # Seed deterministic demo scenario + reset back to ₹10,00,000.00 (admin allowed, viewer denied)
+    assert v2_client.post("/api/v1/paper/reset", headers=viewer_headers).status_code == 403
+    seeded = v2_client.post("/api/v1/paper/seed-demo", headers=admin_headers)
+    assert seeded.status_code == 200
+    assert seeded.json()["account"]["open_positions_count"] == 2
+    assert seeded.json()["account"]["reconciliation"]["reconciled"] is True
+
+    reset_res = v2_client.post("/api/v1/paper/reset", headers=admin_headers)
+    assert reset_res.status_code == 200
+    assert reset_res.json()["available_cash"] == 1_000_000.0
+    assert reset_res.json()["open_positions_count"] == 0
+    assert reset_res.json()["reconciliation"]["reconciled"] is True

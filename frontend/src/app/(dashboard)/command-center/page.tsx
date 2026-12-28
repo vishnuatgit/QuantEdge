@@ -38,7 +38,7 @@ const INDIAN_BENCHMARKS = ["NIFTY50", "BANKNIFTY", "SENSEX", "INDIAVIX", "RELIAN
 type SimMode = "macd_portfolio" | "ensemble";
 
 export default function CommandCenterPage() {
-  const { activeWorkspace, settings, watchlists } = useQuantEdge();
+  const { activeWorkspace, settings, watchlists, strategies } = useQuantEdge();
 
   const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
   const [experiments, setExperiments] = React.useState<BackendExperimentSummary[]>([]);
@@ -158,8 +158,8 @@ export default function CommandCenterPage() {
         </div>
       </div>
 
-      {/* ₹10,00,000 Paper Account KPI Row */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      {/* ₹10,00,000 Paper Account KPI Row (6 Consistent Cards) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         <MetricCard
           label="Paper Account Equity"
           value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
@@ -186,29 +186,26 @@ export default function CommandCenterPage() {
         <MetricCard
           label="Open Positions"
           value={`${account?.open_positions_count ?? 0} / ${account?.risk_limits.max_open_positions ?? 10}`}
-          delta={`Daily cap ₹${(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")}`}
-          sublabel="0.5% risk / trade"
+          delta={account?.reconciliation.reconciled ? "Ledger Reconciled" : "Paper Ledger"}
+          deltaTone="positive"
+          sublabel={`${account?.reconciliation.ledger_entries_count ?? 1} entries`}
           icon={Activity}
         />
         <MetricCard
-          label="Ledger & Kill Switch"
-          value={
-            account?.risk_limits.kill_switch_active
-              ? "HALTED"
-              : account?.reconciliation.reconciled
-                ? "RECONCILED"
-                : "READY"
-          }
-          deltaTone={
-            account?.risk_limits.kill_switch_active
-              ? "negative"
-              : account?.reconciliation.reconciled
-                ? "positive"
-                : "neutral"
-          }
-          delta={`${account?.reconciliation.ledger_entries_count ?? 1} ledger entries`}
-          sublabel="Zero double-count"
-          icon={account?.risk_limits.kill_switch_active ? ShieldAlert : CheckCircle2}
+          label="Daily Risk Budget"
+          value={formatMoney(account?.risk_limits.daily_loss_limit_inr ?? 10000, { decimals: 0 })}
+          delta={account?.risk_limits.kill_switch_active ? "KILL SWITCH ON" : "0.5% / trade"}
+          deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "neutral"}
+          sublabel="Remaining today"
+          icon={ShieldAlert}
+        />
+        <MetricCard
+          label="Active Strategies"
+          value={`${strategies.filter((s) => s.status === "active").length} / ${strategies.length}`}
+          delta="5 operational engines"
+          deltaTone="positive"
+          sublabel="Zero look-ahead"
+          icon={CheckCircle2}
         />
       </div>
 
@@ -328,33 +325,39 @@ export default function CommandCenterPage() {
             {[
               {
                 step: "01",
-                title: "Import NSE/BSE Historical CSV",
-                desc: "Upload official OHLCV CSVs with strict validation",
+                title: "Market Data & CSV Import",
+                desc: "NSE/BSE adapters & validated OHLCV upload",
                 href: "/data-sources",
               },
               {
                 step: "02",
-                title: "Design Strategy Rules",
-                desc: "Configure visual conditions or 5 built-in strategies",
+                title: "Strategy Development",
+                desc: "Visual builder, Marketplace or Python SDK",
                 href: "/strategy-lab",
               },
               {
                 step: "03",
-                title: "Backtest & Validate",
-                desc: "IS/OOS 70/30, walk-forward & Monte Carlo checks",
+                title: "Event-Driven Backtesting",
+                desc: "Next-bar-open fills & Indian statutory costs",
                 href: "/backtesting",
               },
               {
                 step: "04",
-                title: "Trade ₹10L Paper Account",
-                desc: "Submit simulated orders with kill switch & ledger",
-                href: "/execution",
+                title: "Validation & Optimization",
+                desc: "70/30 IS/OOS walk-forward & Monte Carlo",
+                href: "/optimizer",
               },
               {
                 step: "05",
-                title: "Compare Experiments",
-                desc: `${experiments.length} recent backtest runs persisted`,
-                href: "/experiments",
+                title: "Paper Deployment",
+                desc: "₹10L account, kill switch & reconciled ledger",
+                href: "/execution",
+              },
+              {
+                step: "06",
+                title: "Performance Monitoring",
+                desc: `${experiments.length} saved runs & attribution analytics`,
+                href: "/performance",
               },
             ].map((item) => (
               <Link
