@@ -159,7 +159,7 @@ export default function CommandCenterPage() {
       </div>
 
       {/* ₹10,00,000 Paper Account KPI Row */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <MetricCard
           label="Paper Account Equity"
           value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}

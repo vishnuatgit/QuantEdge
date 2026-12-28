@@ -43,7 +43,7 @@ export function MetricCard({
         {Icon && <Icon className="size-4 text-subtle" />}
       </div>
       <div className="mt-2 flex items-baseline justify-between gap-2">
-        <span className="truncate text-xl font-semibold tracking-tight text-foreground num sm:text-2xl">
+        <span className="truncate text-lg font-semibold tracking-tight text-foreground num xl:text-xl">
           {value}
         </span>
       </div>
