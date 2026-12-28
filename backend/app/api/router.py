@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.accounting.ledger import compute_account_snapshot, get_or_create_default_account
 from app.backtesting.engine import BacktestParameters, run_backtest, run_portfolio_backtest
+from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.database import get_db
 from app.execution.paper_engine import (
     cancel_paper_order,
@@ -103,6 +104,43 @@ class PortfolioBacktestRequest(BaseModel):
     stop_loss_pct: float = Field(default=0.035, gt=0.005, le=0.5)
     take_profit_pct: float = Field(default=0.10, gt=0.01, le=2.0)
     parameters: dict = Field(default_factory=dict)
+
+
+class OptimizeRequest(BaseModel):
+    strategy_key: str = Field(default="macd_momentum")
+    instrument_id: str = Field(default="NSE:RELIANCE")
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str = Field(default="2024-06-01")
+    end_date: str = Field(default="2026-12-28")
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
+
+
+class EnsembleRequest(BaseModel):
+    instrument_ids: list[str] = Field(
+        default_factory=lambda: [
+            "NSE:RELIANCE",
+            "NSE:HDFCBANK",
+            "NSE:ICICIBANK",
+            "NSE:INFY",
+            "NSE:TCS",
+            "NSE:SBIN",
+            "NSE:ITC",
+            "NSE:LT",
+            "NSE:AXISBANK",
+            "NSE:BHARTIARTL",
+            "NSE:TATAMOTORS",
+            "NSE:MARUTI",
+            "NSE:SUNPHARMA",
+            "NSE:WIPRO",
+            "NSE:BAJFINANCE",
+        ]
+    )
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str = Field(default="2026-06-28")
+    end_date: str = Field(default="2026-12-28")
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
 
 
 class OrderCreateRequest(BaseModel):
@@ -543,6 +581,59 @@ def execute_portfolio_backtest(payload: PortfolioBacktestRequest, db: Session = 
         "end_date": payload.end_date,
         "universe": payload.instrument_ids,
         **result,
+    }
+
+
+@router.post("/research/optimize")
+def optimize_parameters(payload: OptimizeRequest, db: Session = Depends(get_db)):
+    try:
+        bars = fetch_historical_bars(
+            db, payload.provider_id, payload.instrument_id, payload.timeframe, payload.start_date, payload.end_date
+        )
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+    exchange = payload.instrument_id.split(":")[0] if ":" in payload.instrument_id else "NSE"
+    try:
+        return optimize_strategy_walk_forward(
+            bars=bars,
+            strategy_key=payload.strategy_key,
+            initial_capital=payload.initial_capital,
+            exchange=exchange,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/research/ensemble")
+def run_ensemble(payload: EnsembleRequest, db: Session = Depends(get_db)):
+    bars_map = {}
+    for iid in payload.instrument_ids:
+        try:
+            bars_map[iid] = fetch_historical_bars(
+                db, payload.provider_id, iid, payload.timeframe, payload.start_date, payload.end_date
+            )
+        except DataUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+            )
+    bench = None
+    try:
+        bench = fetch_historical_bars(
+            db, "quantedge_sample", "NSE:NIFTY50", payload.timeframe, payload.start_date, payload.end_date
+        )
+    except Exception:
+        bench = None
+
+    return {
+        "provider_id": payload.provider_id,
+        "data_source_type": "IMPORTED" if payload.provider_id == "csv_imported" else "SIMULATED",
+        "start_date": payload.start_date,
+        "end_date": payload.end_date,
+        **run_multi_strategy_ensemble(bars_map, initial_capital=payload.initial_capital, benchmark_bars=bench),
     }
 
 

@@ -180,6 +180,21 @@ def test_all_five_strategies_and_backtesting_engine(test_client: TestClient):
     assert pbt_body["metrics"]["initial_capital"] == 1_000_000.0
     assert len(pbt_body["equity_curve"]) >= 100
 
+    # Verify walk-forward anti-overfitting optimizer
+    opt = test_client.post(
+        "/api/v1/research/optimize",
+        json={"strategy_key": "macd_momentum", "instrument_id": "NSE:RELIANCE"},
+    )
+    assert opt.status_code == 200
+    assert "recommended_parameters" in opt.json()
+    assert len(opt.json()["candidates"]) >= 4
+
+    # Verify multi-strategy ₹10L ensemble endpoint
+    ens = test_client.post("/api/v1/research/ensemble", json={"initial_capital": 1_000_000})
+    assert ens.status_code == 200
+    assert len(ens.json()["sleeves"]) == 3
+    assert ens.json()["metrics"]["initial_capital"] == 1_000_000.0
+
 
 def test_paper_trading_full_lifecycle_accounting_and_kill_switch(test_client: TestClient):
     # 1. Buy 50 NSE:RELIANCE with idempotency key
