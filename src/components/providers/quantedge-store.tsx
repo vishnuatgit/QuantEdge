@@ -1,0 +1,339 @@
+"use client";
+
+import * as React from "react";
+import { INITIAL_JOURNAL_ENTRIES } from "@/data/mock/journal";
+import {
+  DEFAULT_SETTINGS,
+  INITIAL_DATA_PROVIDERS,
+  INITIAL_INTEGRATIONS,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_WATCHLISTS,
+  RESEARCH_NOTEBOOKS,
+  WORKSPACES,
+} from "@/data/mock/platform";
+import { STRATEGIES } from "@/data/mock/strategies";
+import type {
+  AppNotification,
+  AppSettings,
+  DataProvider,
+  Integration,
+  JournalEntry,
+  ResearchNotebook,
+  Strategy,
+  StrategyStatus,
+  Watchlist,
+  Workspace,
+} from "@/types";
+
+interface QuantEdgeContextValue {
+  /* Workspace */
+  workspaces: Workspace[];
+  activeWorkspace: Workspace;
+  setActiveWorkspaceId: (id: string) => void;
+
+  /* Global search */
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+
+  /* Watchlists */
+  watchlists: Watchlist[];
+  createWatchlist: (name: string, description?: string) => string;
+  deleteWatchlist: (id: string) => void;
+  addSymbolToWatchlist: (watchlistId: string, symbol: string) => void;
+  removeSymbolFromWatchlist: (watchlistId: string, symbol: string) => void;
+
+  /* Strategies */
+  strategies: Strategy[];
+  addStrategy: (strategy: Omit<Strategy, "id" | "lastModified" | "isUserCreated">) => Strategy;
+  updateStrategyStatus: (id: string, status: StrategyStatus) => void;
+  deleteStrategy: (id: string) => void;
+
+  /* Journal */
+  journalEntries: JournalEntry[];
+  addJournalEntry: (entry: Omit<JournalEntry, "id" | "createdAt">) => JournalEntry;
+  deleteJournalEntry: (id: string) => void;
+
+  /* Notifications */
+  notifications: AppNotification[];
+  unreadCount: number;
+  markNotificationRead: (id: string, read?: boolean) => void;
+  markAllNotificationsRead: () => void;
+  dismissNotification: (id: string) => void;
+
+  /* Data providers & integrations */
+  dataProviders: DataProvider[];
+  toggleDataProvider: (id: string) => void;
+  syncDataProvider: (id: string) => void;
+  integrations: Integration[];
+  toggleIntegration: (id: string) => void;
+
+  /* Research notebooks */
+  notebooks: ResearchNotebook[];
+  addNotebook: (nb: Omit<ResearchNotebook, "id" | "updatedAt">) => void;
+
+  /* Settings */
+  settings: AppSettings;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  updateDashboardSettings: (patch: Partial<AppSettings["dashboard"]>) => void;
+  updateNotificationSettings: (patch: Partial<AppSettings["notifications"]>) => void;
+  resetSettings: () => void;
+}
+
+const QuantEdgeContext = React.createContext<QuantEdgeContextValue | null>(null);
+
+export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
+  const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string>(WORKSPACES[0].id);
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const [watchlists, setWatchlists] = React.useState<Watchlist[]>(INITIAL_WATCHLISTS);
+  const [strategies, setStrategies] = React.useState<Strategy[]>(STRATEGIES);
+  const [journalEntries, setJournalEntries] = React.useState<JournalEntry[]>(INITIAL_JOURNAL_ENTRIES);
+  const [notifications, setNotifications] = React.useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
+  const [dataProviders, setDataProviders] = React.useState<DataProvider[]>(INITIAL_DATA_PROVIDERS);
+  const [integrations, setIntegrations] = React.useState<Integration[]>(INITIAL_INTEGRATIONS);
+  const [notebooks, setNotebooks] = React.useState<ResearchNotebook[]>(RESEARCH_NOTEBOOKS);
+  const [settings, setSettings] = React.useState<AppSettings>(DEFAULT_SETTINGS);
+
+  // Sync visual preferences to <html> attributes
+  React.useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.accent = settings.accent;
+    root.dataset.density = settings.density;
+    root.classList.toggle("reduce-motion", settings.reduceMotion);
+  }, [settings.accent, settings.density, settings.reduceMotion]);
+
+  // Global Cmd/Ctrl+K shortcut for search dialog
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const activeWorkspace = React.useMemo(
+    () => WORKSPACES.find((w) => w.id === activeWorkspaceId) ?? WORKSPACES[0],
+    [activeWorkspaceId],
+  );
+
+  const createWatchlist = React.useCallback((name: string, description?: string) => {
+    const id = `wl-${Date.now()}`;
+    setWatchlists((prev) => [...prev, { id, name: name.trim(), description: description?.trim(), symbols: [] }]);
+    return id;
+  }, []);
+
+  const deleteWatchlist = React.useCallback((id: string) => {
+    setWatchlists((prev) => (prev.length > 1 ? prev.filter((w) => w.id !== id) : prev));
+  }, []);
+
+  const addSymbolToWatchlist = React.useCallback((watchlistId: string, symbol: string) => {
+    setWatchlists((prev) =>
+      prev.map((w) =>
+        w.id === watchlistId && !w.symbols.includes(symbol)
+          ? { ...w, symbols: [...w.symbols, symbol] }
+          : w,
+      ),
+    );
+  }, []);
+
+  const removeSymbolFromWatchlist = React.useCallback((watchlistId: string, symbol: string) => {
+    setWatchlists((prev) =>
+      prev.map((w) =>
+        w.id === watchlistId ? { ...w, symbols: w.symbols.filter((s) => s !== symbol) } : w,
+      ),
+    );
+  }, []);
+
+  const addStrategy = React.useCallback(
+    (input: Omit<Strategy, "id" | "lastModified" | "isUserCreated">) => {
+      const created: Strategy = {
+        ...input,
+        id: `stg-user-${Date.now()}`,
+        lastModified: new Date().toISOString(),
+        isUserCreated: true,
+      };
+      setStrategies((prev) => [created, ...prev]);
+      return created;
+    },
+    [],
+  );
+
+  const updateStrategyStatus = React.useCallback((id: string, status: StrategyStatus) => {
+    setStrategies((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              status,
+              health: status === "active" ? "healthy" : status === "paused" ? "idle" : s.health,
+              lastModified: new Date().toISOString(),
+            }
+          : s,
+      ),
+    );
+  }, []);
+
+  const deleteStrategy = React.useCallback((id: string) => {
+    setStrategies((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const addJournalEntry = React.useCallback(
+    (entry: Omit<JournalEntry, "id" | "createdAt">) => {
+      const created: JournalEntry = {
+        ...entry,
+        id: `jrn-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      setJournalEntries((prev) => [created, ...prev]);
+      return created;
+    },
+    [],
+  );
+
+  const deleteJournalEntry = React.useCallback((id: string) => {
+    setJournalEntries((prev) => prev.filter((e) => e.id !== id));
+  }, []);
+
+  const unreadCount = React.useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications],
+  );
+
+  const markNotificationRead = React.useCallback((id: string, read = true) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read } : n)));
+  }, []);
+
+  const markAllNotificationsRead = React.useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const dismissNotification = React.useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const toggleDataProvider = React.useCallback((id: string) => {
+    setDataProviders((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        const connected = p.status === "connected" || p.status === "degraded";
+        return connected
+          ? { ...p, status: "disconnected", latencyMs: null }
+          : { ...p, status: "connected", latencyMs: 158, lastSync: new Date().toISOString() };
+      }),
+    );
+  }, []);
+
+  const syncDataProvider = React.useCallback((id: string) => {
+    setDataProviders((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              status: "connected",
+              lastSync: new Date().toISOString(),
+              latencyMs: p.latencyMs ?? 164,
+              requestsToday: Math.min(p.requestLimit, p.requestsToday + 12),
+            }
+          : p,
+      ),
+    );
+  }, []);
+
+  const toggleIntegration = React.useCallback((id: string) => {
+    setIntegrations((prev) =>
+      prev.map((intg) =>
+        intg.id === id
+          ? { ...intg, status: intg.status === "connected" ? "available" : "connected" }
+          : intg,
+      ),
+    );
+  }, []);
+
+  const addNotebook = React.useCallback((nb: Omit<ResearchNotebook, "id" | "updatedAt">) => {
+    setNotebooks((prev) => [
+      { ...nb, id: `nb-${Date.now()}`, updatedAt: new Date().toISOString() },
+      ...prev,
+    ]);
+  }, []);
+
+  const updateSettings = React.useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateDashboardSettings = React.useCallback(
+    (patch: Partial<AppSettings["dashboard"]>) => {
+      setSettings((prev) => ({
+        ...prev,
+        dashboard: {
+          ...prev.dashboard,
+          ...patch,
+          sections: patch.sections
+            ? { ...prev.dashboard.sections, ...patch.sections }
+            : prev.dashboard.sections,
+        },
+      }));
+    },
+    [],
+  );
+
+  const updateNotificationSettings = React.useCallback(
+    (patch: Partial<AppSettings["notifications"]>) => {
+      setSettings((prev) => ({
+        ...prev,
+        notifications: { ...prev.notifications, ...patch },
+      }));
+    },
+    [],
+  );
+
+  const resetSettings = React.useCallback(() => {
+    setSettings(DEFAULT_SETTINGS);
+  }, []);
+
+  const value: QuantEdgeContextValue = {
+    workspaces: WORKSPACES,
+    activeWorkspace,
+    setActiveWorkspaceId,
+    searchOpen,
+    setSearchOpen,
+    watchlists,
+    createWatchlist,
+    deleteWatchlist,
+    addSymbolToWatchlist,
+    removeSymbolFromWatchlist,
+    strategies,
+    addStrategy,
+    updateStrategyStatus,
+    deleteStrategy,
+    journalEntries,
+    addJournalEntry,
+    deleteJournalEntry,
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    dismissNotification,
+    dataProviders,
+    toggleDataProvider,
+    syncDataProvider,
+    integrations,
+    toggleIntegration,
+    notebooks,
+    addNotebook,
+    settings,
+    updateSettings,
+    updateDashboardSettings,
+    updateNotificationSettings,
+    resetSettings,
+  };
+
+  return <QuantEdgeContext.Provider value={value}>{children}</QuantEdgeContext.Provider>;
+}
+
+export function useQuantEdge(): QuantEdgeContextValue {
+  const ctx = React.useContext(QuantEdgeContext);
+  if (!ctx) throw new Error("useQuantEdge must be used inside QuantEdgeProvider");
+  return ctx;
+}

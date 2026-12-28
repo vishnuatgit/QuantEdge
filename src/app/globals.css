@@ -1,0 +1,223 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * QuantEdge design tokens
+ * -----------------------------------------------------------------------------
+ * A single dark "institutional terminal" theme. Raw brand values live in :root
+ * and are mapped onto shadcn/ui semantic tokens plus QuantEdge-specific tokens
+ * (surface levels, financial signal colours, text hierarchy).
+ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --font-heading: var(--font-inter);
+
+  /* QuantEdge surfaces */
+  --color-surface: var(--qe-surface);
+  --color-surface-2: var(--qe-surface-2);
+  --color-elevated: var(--qe-elevated);
+  --color-app: var(--qe-app);
+
+  /* Financial signal colours */
+  --color-positive: var(--qe-positive);
+  --color-negative: var(--qe-negative);
+  --color-warning: var(--qe-warning);
+  --color-info: var(--qe-info);
+  --color-brand: var(--qe-brand);
+
+  /* Text hierarchy */
+  --color-subtle: var(--qe-text-muted);
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.75);
+  --radius-4xl: calc(var(--radius) * 2);
+}
+
+:root {
+  /* Brand palette */
+  --qe-app: #0b1020;
+  --qe-sidebar: #0d1524;
+  --qe-surface: #131f30;
+  --qe-surface-2: #19263a;
+  --qe-elevated: #202e43;
+  --qe-brand: #54d6c4;
+  --qe-info: #7194ff;
+  --qe-positive: #31c48d;
+  --qe-negative: #f16c75;
+  --qe-warning: #e8b45b;
+  --qe-text: #f4f7fb;
+  --qe-text-secondary: #a5b4c7;
+  --qe-text-muted: #718096;
+  --qe-border: #27364b;
+
+  /* Density-aware spacing (toggled from Settings → Appearance) */
+  --panel-pad: 1rem;
+  --cell-py: 0.55rem;
+
+  /* shadcn/ui semantic mapping */
+  --background: var(--qe-app);
+  --foreground: var(--qe-text);
+  --card: var(--qe-surface);
+  --card-foreground: var(--qe-text);
+  --popover: var(--qe-surface-2);
+  --popover-foreground: var(--qe-text);
+  --primary: var(--qe-brand);
+  --primary-foreground: #04211d;
+  --secondary: var(--qe-surface-2);
+  --secondary-foreground: var(--qe-text);
+  --muted: var(--qe-surface-2);
+  --muted-foreground: var(--qe-text-secondary);
+  --accent: var(--qe-elevated);
+  --accent-foreground: var(--qe-text);
+  --destructive: var(--qe-negative);
+  --border: var(--qe-border);
+  --input: var(--qe-border);
+  --ring: var(--qe-brand);
+  --chart-1: #54d6c4;
+  --chart-2: #7194ff;
+  --chart-3: #e8b45b;
+  --chart-4: #b48cf2;
+  --chart-5: #f16c75;
+  --chart-6: #31c48d;
+  --chart-7: #5fb7e5;
+  --chart-8: #8796ab;
+  --radius: 0.5rem;
+  --sidebar: var(--qe-sidebar);
+  --sidebar-foreground: var(--qe-text-secondary);
+  --sidebar-primary: var(--qe-brand);
+  --sidebar-primary-foreground: #04211d;
+  --sidebar-accent: var(--qe-surface-2);
+  --sidebar-accent-foreground: var(--qe-text);
+  --sidebar-border: #1d2a3d;
+  --sidebar-ring: var(--qe-brand);
+
+  color-scheme: dark;
+}
+
+/* Accent preference (Settings → Appearance) */
+:root[data-accent="blue"] {
+  --primary: var(--qe-info);
+  --primary-foreground: #071233;
+  --ring: var(--qe-info);
+  --sidebar-primary: var(--qe-info);
+  --sidebar-ring: var(--qe-info);
+}
+
+:root[data-density="compact"] {
+  --panel-pad: 0.75rem;
+  --cell-py: 0.35rem;
+}
+
+:root.reduce-motion *,
+:root.reduce-motion *::before,
+:root.reduce-motion *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--qe-brand) 35%, transparent);
+  }
+}
+
+@layer components {
+  /* Tabular figures for every financial value */
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #2b3b52 transparent;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase;
+  }
+}
+
+/* Thin scrollbars everywhere (WebKit) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #263549;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #33465f;
+}
+
+/* Recharts polish */
+.recharts-wrapper,
+.recharts-surface {
+  outline: none;
+}
+.recharts-cartesian-axis-tick-value {
+  font-variant-numeric: tabular-nums;
+}
