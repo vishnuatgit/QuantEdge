@@ -1,0 +1,804 @@
+"""QuantEdge REST API v1 — Market Data, Strategies, Backtesting, Paper Trading, Risk & Journal."""
+
+from decimal import Decimal
+import uuid
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.accounting.ledger import compute_account_snapshot, get_or_create_default_account
+from app.backtesting.engine import BacktestParameters, run_backtest
+from app.core.database import get_db
+from app.execution.paper_engine import (
+    cancel_paper_order,
+    evaluate_deployed_strategies,
+    modify_paper_order,
+    place_paper_order,
+)
+from app.market_data.base import DataUnavailableError
+from app.market_data.csv_adapter import validate_and_import_csv
+from app.market_data.registry import fetch_historical_bars, get_provider, list_provider_metadata
+from app.models.entities import (
+    BacktestRunModel,
+    InstrumentModel,
+    JournalEntryModel,
+    LedgerEntryModel,
+    PaperExecutionModel,
+    PaperOrderModel,
+    PaperPositionModel,
+    StrategyModel,
+)
+from app.risk.manager import compute_portfolio_risk_analytics
+from app.strategies.engine import validate_lifecycle_transition
+
+router = APIRouter(prefix="/api/v1")
+
+
+# ----------------------------- Pydantic Schemas ----------------------------
+
+
+class StrategyCreateRequest(BaseModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    strategy_key: str = Field(default="ema_crossover")
+    category: str = Field(default="Trend Following")
+    description: str = Field(default="")
+    exchange: str = Field(default="NSE")
+    universe: list[str] = Field(default_factory=lambda: ["NSE:RELIANCE"])
+    timeframe: str = Field(default="1d")
+    parameters: dict = Field(default_factory=dict)
+    entry_rules: list = Field(default_factory=list)
+    exit_rules: list = Field(default_factory=list)
+    python_code: str | None = None
+    stop_loss_pct: float = Field(default=0.03, gt=0.001, lt=0.5)
+    take_profit_pct: float = Field(default=0.09, gt=0.002, lt=2.0)
+    risk_per_trade_pct: float = Field(default=0.005, gt=0.0005, lt=0.2)
+    max_positions: int = Field(default=5, ge=1, le=20)
+
+
+class LifecycleUpdateRequest(BaseModel):
+    target_status: str
+
+
+class BacktestRequest(BaseModel):
+    strategy_id: str | None = None
+    strategy_key: str = Field(default="ema_crossover")
+    instrument_id: str = Field(default="NSE:RELIANCE")
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str | None = "2024-06-01"
+    end_date: str | None = "2026-12-28"
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
+    position_size_pct: float = Field(default=0.25, gt=0.01, le=1.0)
+    risk_per_trade_pct: float = Field(default=0.005, gt=0.0005, le=0.2)
+    stop_loss_pct: float = Field(default=0.03, gt=0.002, le=0.5)
+    take_profit_pct: float = Field(default=0.09, gt=0.005, le=2.0)
+    slippage_bps: float = Field(default=5.0, ge=0.0, le=200.0)
+    parameters: dict = Field(default_factory=dict)
+    benchmark_instrument_id: str | None = "NSE:NIFTY50"
+    include_validation: bool = True
+
+
+class OrderCreateRequest(BaseModel):
+    instrument_id: str
+    side: str
+    order_type: str = "MARKET"
+    quantity: int = Field(..., gt=0)
+    limit_price: float | None = None
+    stop_price: float | None = None
+    strategy_id: str | None = None
+    idempotency_key: str | None = None
+    slippage_bps: float = Field(default=4.0, ge=0.0, le=100.0)
+    partial_fill_ratio: float = Field(default=1.0, gt=0.0, le=1.0)
+    provider_id: str = "quantedge_sample"
+
+
+class OrderModifyRequest(BaseModel):
+    quantity: int | None = Field(default=None, gt=0)
+    limit_price: float | None = Field(default=None, gt=0)
+    stop_price: float | None = Field(default=None, gt=0)
+
+
+class RiskConfigRequest(BaseModel):
+    risk_per_trade_pct: float | None = Field(default=None, gt=0.0005, le=0.1)
+    daily_loss_limit_inr: float | None = Field(default=None, gt=0)
+    max_open_positions: int | None = Field(default=None, ge=1, le=50)
+    max_portfolio_exposure_pct: float | None = Field(default=None, gt=0.05, le=1.0)
+    kill_switch_active: bool | None = None
+
+
+class JournalCreateRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    symbol: str
+    strategy_id: str
+    side: str = "BUY"
+    entry_date: str
+    exit_date: str | None = None
+    entry_price: float = Field(..., gt=0)
+    exit_price: float | None = None
+    quantity: int = Field(..., gt=0)
+    outcome: str = "open"
+    pnl: float | None = None
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    lessons: str = ""
+    rating: int = Field(default=4, ge=1, le=5)
+
+
+# ------------------------------ Health & Meta ------------------------------
+
+
+@router.get("/health")
+def health_check():
+    return {
+        "status": "ok",
+        "service": "QuantEdge Backend API",
+        "currency": "INR",
+        "timezone": "Asia/Kolkata",
+        "account_mode": "SIMULATED_PAPER_ONLY",
+    }
+
+
+# ------------------------------- Market Data -------------------------------
+
+
+@router.get("/market-data/providers")
+def get_providers():
+    return {
+        "providers": [
+            {
+                "id": m.id,
+                "name": m.name,
+                "configured": m.configured,
+                "requires_subscription": m.requires_subscription,
+                "supported_exchanges": m.supported_exchanges,
+                "supported_frequencies": m.supported_frequencies,
+                "source_type": m.source_type.value,
+                "docs_url": m.docs_url,
+                "status_message": m.status_message,
+            }
+            for m in list_provider_metadata()
+        ]
+    }
+
+
+@router.get("/market-data/status")
+def get_market_status(provider_id: str = Query(default="quantedge_sample")):
+    try:
+        return get_provider(provider_id).get_market_status()
+    except DataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url})
+
+
+@router.get("/market-data/instruments")
+def list_instruments(
+    exchange: str | None = None,
+    instrument_type: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    stmt = select(InstrumentModel).where(InstrumentModel.is_active.is_(True))
+    if exchange:
+        stmt = stmt.where(InstrumentModel.exchange == exchange.upper())
+    if instrument_type:
+        stmt = stmt.where(InstrumentModel.instrument_type == instrument_type.upper())
+    rows = list(db.scalars(stmt.order_by(InstrumentModel.exchange, InstrumentModel.symbol)))
+    if q:
+        ql = q.strip().lower()
+        rows = [
+            r
+            for r in rows
+            if ql in r.symbol.lower()
+            or ql in r.name.lower()
+            or ql in r.exchange_token.lower()
+            or ql in r.id.lower()
+        ]
+    return {
+        "count": len(rows),
+        "instruments": [
+            {
+                "id": r.id,
+                "exchange": r.exchange,
+                "symbol": r.symbol,
+                "exchange_token": r.exchange_token,
+                "isin": r.isin,
+                "name": r.name,
+                "instrument_type": r.instrument_type,
+                "sector": r.sector,
+                "currency": r.currency,
+                "lot_size": r.lot_size,
+                "underlying": r.underlying,
+                "expiry": r.expiry,
+                "strike": float(r.strike) if r.strike is not None else None,
+                "option_type": r.option_type,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.get("/market-data/quotes")
+def get_quotes(
+    instrument_ids: str = Query(default="NSE:RELIANCE,NSE:HDFCBANK,NSE:ICICIBANK,NSE:INFY,NSE:TCS"),
+    provider_id: str = Query(default="quantedge_sample"),
+):
+    ids = [i.strip() for i in instrument_ids.split(",") if i.strip()]
+    try:
+        quotes = get_provider(provider_id).get_quotes(ids)
+        return {"provider": provider_id, "quotes": [q.to_dict() for q in quotes]}
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+
+
+@router.get("/market-data/indices")
+def get_indices(provider_id: str = Query(default="quantedge_sample")):
+    try:
+        indices = get_provider(provider_id).get_indices()
+        return {"provider": provider_id, "indices": [q.to_dict() for q in indices]}
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+
+
+@router.get("/market-data/historical")
+def get_historical(
+    instrument_id: str = Query(default="NSE:RELIANCE"),
+    timeframe: str = Query(default="1d"),
+    provider_id: str = Query(default="quantedge_sample"),
+    start_date: str | None = None,
+    end_date: str | None = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        bars = fetch_historical_bars(db, provider_id, instrument_id, timeframe, start_date, end_date)
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+    return {
+        "instrument_id": instrument_id,
+        "provider": provider_id,
+        "timeframe": timeframe,
+        "data_source_type": bars[0].data_source_type.value if bars else "UNAVAILABLE",
+        "count": len(bars),
+        "bars": [b.to_dict() for b in bars],
+    }
+
+
+@router.post("/market-data/import-csv")
+async def import_csv_dataset(
+    instrument_id: str = Form(...),
+    timeframe: str = Form(default="1d"),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    content = (await file.read()).decode("utf-8", errors="replace")
+    try:
+        summary = validate_and_import_csv(db, instrument_id=instrument_id, timeframe=timeframe, csv_text=content)
+        return summary
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# -------------------------------- Strategies -------------------------------
+
+
+def _serialize_strategy(s: StrategyModel) -> dict:
+    return {
+        "id": s.id,
+        "name": s.name,
+        "strategy_key": s.strategy_key,
+        "category": s.category,
+        "description": s.description,
+        "exchange": s.exchange,
+        "universe": s.universe,
+        "timeframe": s.timeframe,
+        "parameters": s.parameters,
+        "entry_rules": s.entry_rules,
+        "exit_rules": s.exit_rules,
+        "python_code": s.python_code,
+        "stop_loss_pct": float(s.stop_loss_pct),
+        "take_profit_pct": float(s.take_profit_pct),
+        "position_sizing": s.position_sizing,
+        "risk_per_trade_pct": float(s.risk_per_trade_pct),
+        "max_positions": s.max_positions,
+        "session_start": s.session_start,
+        "session_end": s.session_end,
+        "lifecycle_status": s.lifecycle_status,
+        "last_backtest_metrics": s.last_backtest_metrics,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+    }
+
+
+@router.get("/strategies")
+def list_strategies(db: Session = Depends(get_db)):
+    rows = list(db.scalars(select(StrategyModel).order_by(StrategyModel.created_at.desc())))
+    return {"strategies": [_serialize_strategy(s) for s in rows]}
+
+
+@router.post("/strategies")
+def create_strategy(payload: StrategyCreateRequest, db: Session = Depends(get_db)):
+    stg = StrategyModel(
+        id=f"stg-{uuid.uuid4().hex[:8]}",
+        name=payload.name,
+        strategy_key=payload.strategy_key,
+        category=payload.category,
+        description=payload.description,
+        exchange=payload.exchange.upper(),
+        universe=payload.universe,
+        timeframe=payload.timeframe,
+        parameters=payload.parameters,
+        entry_rules=payload.entry_rules,
+        exit_rules=payload.exit_rules,
+        python_code=payload.python_code,
+        stop_loss_pct=Decimal(str(payload.stop_loss_pct)),
+        take_profit_pct=Decimal(str(payload.take_profit_pct)),
+        risk_per_trade_pct=Decimal(str(payload.risk_per_trade_pct)),
+        max_positions=payload.max_positions,
+        lifecycle_status="draft",
+    )
+    db.add(stg)
+    db.commit()
+    db.refresh(stg)
+    return _serialize_strategy(stg)
+
+
+@router.patch("/strategies/{strategy_id}/lifecycle")
+def update_strategy_lifecycle(
+    strategy_id: str, payload: LifecycleUpdateRequest, db: Session = Depends(get_db)
+):
+    stg = db.get(StrategyModel, strategy_id)
+    if stg is None:
+        raise HTTPException(status_code=404, detail=f"Strategy '{strategy_id}' not found.")
+    try:
+        validate_lifecycle_transition(stg.lifecycle_status, payload.target_status)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    stg.lifecycle_status = payload.target_status
+    db.commit()
+    db.refresh(stg)
+    return _serialize_strategy(stg)
+
+
+# ------------------------------- Backtesting -------------------------------
+
+
+@router.post("/backtests/run")
+def execute_backtest(payload: BacktestRequest, db: Session = Depends(get_db)):
+    strategy_name = payload.strategy_key
+    strategy_key = payload.strategy_key
+    params = dict(payload.parameters)
+    stop_loss = payload.stop_loss_pct
+    take_profit = payload.take_profit_pct
+
+    stg = db.get(StrategyModel, payload.strategy_id) if payload.strategy_id else None
+    if stg is not None:
+        strategy_name = stg.name
+        strategy_key = stg.strategy_key
+        params = {**stg.parameters, **params}
+        if stg.strategy_key == "visual_custom":
+            params["entry_rules"] = stg.entry_rules
+            params["exit_rules"] = stg.exit_rules
+        stop_loss = float(stg.stop_loss_pct)
+        take_profit = float(stg.take_profit_pct)
+
+    try:
+        bars = fetch_historical_bars(
+            db,
+            provider_id=payload.provider_id,
+            instrument_id=payload.instrument_id,
+            timeframe=payload.timeframe,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+        )
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+
+    bench_bars = None
+    if payload.benchmark_instrument_id:
+        try:
+            bench_bars = fetch_historical_bars(
+                db,
+                provider_id=payload.provider_id if payload.provider_id != "csv_imported" else "quantedge_sample",
+                instrument_id=payload.benchmark_instrument_id,
+                timeframe=payload.timeframe,
+                start_date=payload.start_date,
+                end_date=payload.end_date,
+            )
+        except Exception:
+            bench_bars = None
+
+    exchange = payload.instrument_id.split(":")[0] if ":" in payload.instrument_id else "NSE"
+    cfg = BacktestParameters(
+        strategy_key=strategy_key,
+        params=params,
+        initial_capital=payload.initial_capital,
+        position_size_pct=payload.position_size_pct,
+        risk_per_trade_pct=payload.risk_per_trade_pct,
+        stop_loss_pct=stop_loss,
+        take_profit_pct=take_profit,
+        slippage_bps=payload.slippage_bps,
+        exchange=exchange,
+        include_validation=payload.include_validation,
+    )
+
+    try:
+        result = run_backtest(bars, cfg, benchmark_bars=bench_bars)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    run_id = f"BTR-{uuid.uuid4().hex[:10].upper()}"
+    run_row = BacktestRunModel(
+        id=run_id,
+        strategy_id=stg.id if stg else strategy_key,
+        strategy_name=strategy_name,
+        instrument_id=payload.instrument_id,
+        symbol=bars[0].symbol if bars else payload.instrument_id,
+        timeframe=payload.timeframe,
+        data_provider=payload.provider_id,
+        data_source_type=bars[0].data_source_type.value if bars else "SIMULATED",
+        start_date=bars[0].timestamp.date().isoformat() if bars else (payload.start_date or ""),
+        end_date=bars[-1].timestamp.date().isoformat() if bars else (payload.end_date or ""),
+        initial_capital=Decimal(str(payload.initial_capital)),
+        config=payload.model_dump(),
+        metrics=result["metrics"],
+        validation=result["validation"],
+        warnings=result["warnings"],
+        trades_count=result["metrics"].get("total_trades", 0),
+    )
+    db.add(run_row)
+    if stg is not None:
+        stg.last_backtest_metrics = result["metrics"]
+        if stg.lifecycle_status in {"draft", "validated"}:
+            stg.lifecycle_status = "backtested"
+    db.commit()
+
+    return {
+        "run_id": run_id,
+        "strategy_id": run_row.strategy_id,
+        "strategy_name": strategy_name,
+        "instrument_id": payload.instrument_id,
+        "data_provider": payload.provider_id,
+        "data_source_type": run_row.data_source_type,
+        **result,
+    }
+
+
+@router.get("/backtests")
+def list_backtest_experiments(db: Session = Depends(get_db)):
+    rows = list(db.scalars(select(BacktestRunModel).order_by(BacktestRunModel.created_at.desc()).limit(50)))
+    return {
+        "experiments": [
+            {
+                "run_id": r.id,
+                "strategy_id": r.strategy_id,
+                "strategy_name": r.strategy_name,
+                "instrument_id": r.instrument_id,
+                "symbol": r.symbol,
+                "timeframe": r.timeframe,
+                "data_provider": r.data_provider,
+                "data_source_type": r.data_source_type,
+                "start_date": r.start_date,
+                "end_date": r.end_date,
+                "initial_capital": float(r.initial_capital),
+                "metrics": r.metrics,
+                "warnings": r.warnings,
+                "trades_count": r.trades_count,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }
+
+
+# ---------------------- Paper Trading & Accounting -------------------------
+
+
+@router.get("/paper/account")
+def get_paper_account(db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    return compute_account_snapshot(db, account)
+
+
+@router.get("/paper/ledger")
+def get_paper_ledger(limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    rows = list(
+        db.scalars(
+            select(LedgerEntryModel)
+            .where(LedgerEntryModel.account_id == account.id)
+            .order_by(LedgerEntryModel.id.desc())
+            .limit(limit)
+        )
+    )
+    return {
+        "account_id": account.id,
+        "entries": [
+            {
+                "id": r.id,
+                "entry_type": r.entry_type,
+                "reference_id": r.reference_id,
+                "symbol": r.symbol,
+                "cash_delta": float(r.cash_delta),
+                "realized_pnl_delta": float(r.realized_pnl_delta),
+                "cost_delta": float(r.cost_delta),
+                "cash_balance_after": float(r.cash_balance_after),
+                "cost_breakdown": r.cost_breakdown,
+                "note": r.note,
+                "timestamp": r.timestamp.isoformat(),
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.get("/paper/positions")
+def get_paper_positions(db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    rows = list(
+        db.scalars(
+            select(PaperPositionModel).where(
+                PaperPositionModel.account_id == account.id,
+                PaperPositionModel.quantity > 0,
+            )
+        )
+    )
+    out = []
+    for p in rows:
+        mv = float(Decimal(p.quantity) * p.last_price)
+        cost = float(Decimal(p.quantity) * p.avg_entry_price)
+        upnl = mv - cost
+        out.append(
+            {
+                "id": p.id,
+                "instrument_id": p.instrument_id,
+                "symbol": p.symbol,
+                "exchange": p.exchange,
+                "quantity": p.quantity,
+                "avg_entry_price": float(p.avg_entry_price),
+                "last_price": float(p.last_price),
+                "market_value": round(mv, 2),
+                "cost_basis": round(cost, 2),
+                "unrealized_pnl": round(upnl, 2),
+                "return_pct": round(upnl / cost, 6) if cost > 0 else 0.0,
+                "realized_pnl": float(p.realized_pnl),
+                "strategy_id": p.strategy_id,
+            }
+        )
+    return {"positions": out}
+
+
+@router.get("/paper/orders")
+def list_paper_orders(db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    rows = list(
+        db.scalars(
+            select(PaperOrderModel)
+            .where(PaperOrderModel.account_id == account.id)
+            .order_by(PaperOrderModel.created_at.desc())
+            .limit(100)
+        )
+    )
+    return {
+        "orders": [
+            {
+                "id": o.id,
+                "instrument_id": o.instrument_id,
+                "symbol": o.symbol,
+                "exchange": o.exchange,
+                "side": o.side,
+                "order_type": o.order_type,
+                "quantity": o.quantity,
+                "filled_quantity": o.filled_quantity,
+                "limit_price": float(o.limit_price) if o.limit_price is not None else None,
+                "stop_price": float(o.stop_price) if o.stop_price is not None else None,
+                "avg_fill_price": float(o.avg_fill_price) if o.avg_fill_price is not None else None,
+                "status": o.status,
+                "rejection_reason": o.rejection_reason,
+                "strategy_id": o.strategy_id,
+                "data_source_type": o.data_source_type,
+                "created_at": o.created_at.isoformat(),
+            }
+            for o in rows
+        ]
+    }
+
+
+@router.post("/paper/orders")
+def create_paper_order(payload: OrderCreateRequest, db: Session = Depends(get_db)):
+    try:
+        order = place_paper_order(
+            db=db,
+            instrument_id=payload.instrument_id,
+            side=payload.side,
+            order_type=payload.order_type,
+            quantity=payload.quantity,
+            limit_price=Decimal(str(payload.limit_price)) if payload.limit_price is not None else None,
+            stop_price=Decimal(str(payload.stop_price)) if payload.stop_price is not None else None,
+            strategy_id=payload.strategy_id,
+            idempotency_key=payload.idempotency_key,
+            slippage_bps=Decimal(str(payload.slippage_bps)),
+            partial_fill_ratio=payload.partial_fill_ratio,
+            provider_id=payload.provider_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except DataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})
+
+    return {
+        "id": order.id,
+        "instrument_id": order.instrument_id,
+        "symbol": order.symbol,
+        "side": order.side,
+        "order_type": order.order_type,
+        "quantity": order.quantity,
+        "filled_quantity": order.filled_quantity,
+        "avg_fill_price": float(order.avg_fill_price) if order.avg_fill_price is not None else None,
+        "status": order.status,
+        "rejection_reason": order.rejection_reason,
+        "data_source_type": order.data_source_type,
+    }
+
+
+@router.patch("/paper/orders/{order_id}")
+def patch_paper_order(order_id: str, payload: OrderModifyRequest, db: Session = Depends(get_db)):
+    try:
+        order = modify_paper_order(
+            db,
+            order_id=order_id,
+            quantity=payload.quantity,
+            limit_price=Decimal(str(payload.limit_price)) if payload.limit_price is not None else None,
+            stop_price=Decimal(str(payload.stop_price)) if payload.stop_price is not None else None,
+        )
+        return {"id": order.id, "status": order.status, "quantity": order.quantity, "limit_price": float(order.limit_price) if order.limit_price else None}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/paper/orders/{order_id}")
+def delete_paper_order(order_id: str, db: Session = Depends(get_db)):
+    try:
+        order = cancel_paper_order(db, order_id)
+        return {"id": order.id, "status": order.status}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/paper/executions")
+def list_paper_executions(db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    rows = list(
+        db.scalars(
+            select(PaperExecutionModel)
+            .where(PaperExecutionModel.account_id == account.id)
+            .order_by(PaperExecutionModel.executed_at.desc())
+            .limit(100)
+        )
+    )
+    return {
+        "executions": [
+            {
+                "id": e.id,
+                "order_id": e.order_id,
+                "instrument_id": e.instrument_id,
+                "symbol": e.symbol,
+                "side": e.side,
+                "quantity": e.quantity,
+                "fill_price": float(e.fill_price),
+                "reference_price": float(e.reference_price),
+                "slippage_bps": float(e.slippage_bps),
+                "total_cost": float(e.total_cost),
+                "cost_breakdown": e.cost_breakdown,
+                "realized_pnl": float(e.realized_pnl),
+                "strategy_id": e.strategy_id,
+                "executed_at": e.executed_at.isoformat(),
+            }
+            for e in rows
+        ]
+    }
+
+
+@router.post("/paper/evaluate-strategies")
+def run_paper_strategy_cycle(
+    provider_id: str = Query(default="quantedge_sample"),
+    db: Session = Depends(get_db),
+):
+    return evaluate_deployed_strategies(db, provider_id=provider_id)
+
+
+# ---------------------------------- Risk -----------------------------------
+
+
+@router.get("/risk/analytics")
+def get_risk_analytics(
+    provider_id: str = Query(default="quantedge_sample"),
+    db: Session = Depends(get_db),
+):
+    account = get_or_create_default_account(db)
+    return compute_portfolio_risk_analytics(db, account, provider_id=provider_id)
+
+
+@router.patch("/risk/config")
+def update_risk_config(payload: RiskConfigRequest, db: Session = Depends(get_db)):
+    account = get_or_create_default_account(db)
+    if payload.risk_per_trade_pct is not None:
+        account.risk_per_trade_pct = Decimal(str(payload.risk_per_trade_pct))
+    if payload.daily_loss_limit_inr is not None:
+        account.daily_loss_limit_inr = Decimal(str(payload.daily_loss_limit_inr))
+    if payload.max_open_positions is not None:
+        account.max_open_positions = payload.max_open_positions
+    if payload.max_portfolio_exposure_pct is not None:
+        account.max_portfolio_exposure_pct = Decimal(str(payload.max_portfolio_exposure_pct))
+    if payload.kill_switch_active is not None:
+        account.kill_switch_active = payload.kill_switch_active
+    db.commit()
+    db.refresh(account)
+    return compute_account_snapshot(db, account)
+
+
+# --------------------------------- Journal ---------------------------------
+
+
+@router.get("/journal")
+def list_journal(db: Session = Depends(get_db)):
+    rows = list(db.scalars(select(JournalEntryModel).order_by(JournalEntryModel.created_at.desc())))
+    return {
+        "entries": [
+            {
+                "id": j.id,
+                "title": j.title,
+                "symbol": j.symbol,
+                "strategy_id": j.strategy_id,
+                "side": j.side,
+                "entry_date": j.entry_date,
+                "exit_date": j.exit_date,
+                "entry_price": float(j.entry_price),
+                "exit_price": float(j.exit_price) if j.exit_price is not None else None,
+                "quantity": j.quantity,
+                "outcome": j.outcome,
+                "pnl": float(j.pnl) if j.pnl is not None else None,
+                "tags": j.tags,
+                "notes": j.notes,
+                "lessons": j.lessons,
+                "rating": j.rating,
+                "created_at": j.created_at.isoformat(),
+            }
+            for j in rows
+        ]
+    }
+
+
+@router.post("/journal")
+def create_journal_entry(payload: JournalCreateRequest, db: Session = Depends(get_db)):
+    entry = JournalEntryModel(
+        id=f"JRN-{uuid.uuid4().hex[:8].upper()}",
+        title=payload.title,
+        symbol=payload.symbol,
+        strategy_id=payload.strategy_id,
+        side=payload.side,
+        entry_date=payload.entry_date,
+        exit_date=payload.exit_date,
+        entry_price=Decimal(str(payload.entry_price)),
+        exit_price=Decimal(str(payload.exit_price)) if payload.exit_price is not None else None,
+        quantity=payload.quantity,
+        outcome=payload.outcome,
+        pnl=Decimal(str(payload.pnl)) if payload.pnl is not None else None,
+        tags=payload.tags,
+        notes=payload.notes,
+        lessons=payload.lessons,
+        rating=payload.rating,
+    )
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    return {"id": entry.id, "title": entry.title, "created_at": entry.created_at.isoformat()}

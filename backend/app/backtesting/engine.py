@@ -1,0 +1,487 @@
+"""
+Event-Driven Chronological Backtesting Engine (Python + NumPy + Pandas).
+
+Execution Price Convention (strictly documented — zero look-ahead bias):
+  1. Indicators and signals are evaluated strictly using OHLCV bars up to and
+     including bar `t` close.
+  2. A signal generated at bar `t` close is queued and executed at bar `t+1`
+     OPEN price adjusted for adverse slippage (`slippage_bps`).
+  3. Stop-loss / take-profit exits are checked chronologically on bar `t`
+     high/low after entry, never retroactively.
+  4. Indian statutory + brokerage transaction costs (`calculate_equity_costs`)
+     are applied on every simulated BUY and SELL fill.
+
+Disclaimer: Historical backtest metrics are statistical estimates and do NOT
+guarantee future performance.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+import math
+import random
+import numpy as np
+import pandas as pd
+
+from app.accounting.costs import calculate_equity_costs
+from app.market_data.base import OHLCVBar
+from app.strategies.engine import generate_signals
+
+RISK_FREE_RATE_INDIA = 0.065  # 6.5% 91-day T-bill proxy
+
+
+@dataclass
+class BacktestParameters:
+    strategy_key: str
+    params: dict
+    initial_capital: float = 1_000_000.0
+    position_size_pct: float = 0.25  # max % of equity allocated per position
+    risk_per_trade_pct: float = 0.005  # 0.5% risk per trade
+    stop_loss_pct: float = 0.03
+    take_profit_pct: float = 0.09
+    slippage_bps: float = 5.0
+    exchange: str = "NSE"
+    include_validation: bool = True
+
+
+def bars_to_dataframe(bars: list[OHLCVBar]) -> pd.DataFrame:
+    rows = [
+        {
+            "timestamp": b.timestamp,
+            "date": b.timestamp.date().isoformat(),
+            "open": float(b.open),
+            "high": float(b.high),
+            "low": float(b.low),
+            "close": float(b.close),
+            "volume": int(b.volume),
+        }
+        for b in bars
+    ]
+    df = pd.DataFrame(rows)
+    df = df.sort_values("timestamp").reset_index(drop=True)
+    return df
+
+
+def _compute_metrics(
+    equity_curve: list[dict],
+    trades: list[dict],
+    initial_capital: float,
+    exposed_bars: int,
+    total_bars: int,
+) -> dict:
+    if not equity_curve:
+        return {}
+    eq = np.array([pt["equity"] for pt in equity_curve], dtype=float)
+    final_equity = float(eq[-1])
+    total_return = (final_equity / initial_capital) - 1.0 if initial_capital > 0 else 0.0
+
+    # Daily/bar returns
+    rets = np.diff(eq) / np.where(eq[:-1] == 0, 1.0, eq[:-1]) if len(eq) > 1 else np.array([0.0])
+    ann_factor = 252.0
+    years = max(len(eq) / ann_factor, 1.0 / ann_factor)
+    cagr = (final_equity / initial_capital) ** (1.0 / years) - 1.0 if final_equity > 0 else -1.0
+
+    vol = float(np.std(rets, ddof=1) * math.sqrt(ann_factor)) if len(rets) > 1 else 0.0
+    mean_ann = float(np.mean(rets) * ann_factor) if len(rets) > 0 else 0.0
+    sharpe = (mean_ann - RISK_FREE_RATE_INDIA) / vol if vol > 1e-9 else 0.0
+
+    downside = rets[rets < 0]
+    down_dev = (
+        float(math.sqrt(np.mean(downside**2)) * math.sqrt(ann_factor))
+        if len(downside) > 0
+        else 0.0
+    )
+    sortino = (mean_ann - RISK_FREE_RATE_INDIA) / down_dev if down_dev > 1e-9 else 0.0
+
+    peaks = np.maximum.accumulate(eq)
+    dd = (eq / np.where(peaks == 0, 1.0, peaks)) - 1.0
+    max_drawdown = float(np.min(dd)) if len(dd) > 0 else 0.0
+
+    n_trades = len(trades)
+    wins = [t for t in trades if t["net_pnl"] > 0]
+    losses = [t for t in trades if t["net_pnl"] <= 0]
+    win_rate = len(wins) / n_trades if n_trades > 0 else 0.0
+    gross_profit = sum(t["net_pnl"] for t in wins)
+    gross_loss = abs(sum(t["net_pnl"] for t in losses))
+    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (3.0 if gross_profit > 0 else 0.0)
+    avg_win = (gross_profit / len(wins)) if wins else 0.0
+    avg_loss = (-gross_loss / len(losses)) if losses else 0.0
+    expectancy = (win_rate * avg_win) + ((1.0 - win_rate) * avg_loss)
+    avg_holding = (sum(t["holding_bars"] for t in trades) / n_trades) if n_trades > 0 else 0.0
+    exposure = exposed_bars / max(total_bars, 1)
+
+    return {
+        "initial_capital": round(initial_capital, 2),
+        "final_equity": round(final_equity, 2),
+        "total_return": round(total_return, 6),
+        "cagr": round(cagr, 6),
+        "sharpe_ratio": round(sharpe, 4),
+        "sortino_ratio": round(sortino, 4),
+        "max_drawdown": round(max_drawdown, 6),
+        "win_rate": round(win_rate, 4),
+        "profit_factor": round(profit_factor, 4),
+        "avg_winning_trade": round(avg_win, 2),
+        "avg_losing_trade": round(avg_loss, 2),
+        "expectancy": round(expectancy, 2),
+        "total_trades": n_trades,
+        "avg_holding_period": round(avg_holding, 2),
+        "exposure": round(exposure, 4),
+        "annualized_volatility": round(vol, 6),
+    }
+
+
+def _run_core_simulation(df: pd.DataFrame, cfg: BacktestParameters) -> tuple[list[dict], list[dict], dict]:
+    """Chronological event loop with next-bar-open execution and full Indian transaction costs."""
+    if len(df) < 35:
+        raise ValueError(f"Insufficient historical bars ({len(df)}) — need at least 35 bars to backtest.")
+
+    signals = generate_signals(cfg.strategy_key, df, cfg.params)
+
+    cash = float(cfg.initial_capital)
+    qty = 0
+    entry_price = 0.0
+    entry_cost = 0.0
+    entry_bar_idx = 0
+    entry_date = ""
+    pending_signal = 0  # +1 buy next open, -1 sell next open
+    exposed_bars = 0
+    slip = cfg.slippage_bps / 10_000.0
+
+    equity_curve: list[dict] = []
+    trades: list[dict] = []
+    peak_eq = cash
+
+    for i in range(len(df)):
+        row = df.iloc[i]
+        o, h, l, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
+        bar_date = str(row["date"])
+
+        # 1. Execute any queued signal from bar t-1 at bar t OPEN (zero look-ahead)
+        if pending_signal == 1 and qty == 0:
+            fill_p = o * (1.0 + slip)
+            # Position sizing: min(risk-based size, max position % of equity)
+            equity_now = cash
+            risk_budget = equity_now * cfg.risk_per_trade_pct
+            stop_dist = max(fill_p * cfg.stop_loss_pct, fill_p * 0.005)
+            qty_risk = int(risk_budget // stop_dist)
+            qty_cap = int((equity_now * cfg.position_size_pct) // fill_p)
+            target_qty = max(1, min(qty_risk if qty_risk > 0 else qty_cap, qty_cap))
+
+            notional = Decimal(str(round(target_qty * fill_p, 2)))
+            costs = calculate_equity_costs(notional, side="BUY", exchange=cfg.exchange)
+            total_needed = float(notional) + float(costs.total)
+            if total_needed <= cash and target_qty > 0:
+                cash -= total_needed
+                qty = target_qty
+                entry_price = fill_p
+                entry_cost = float(costs.total)
+                entry_bar_idx = i
+                entry_date = bar_date
+
+        elif pending_signal == -1 and qty > 0:
+            fill_p = o * (1.0 - slip)
+            notional = Decimal(str(round(qty * fill_p, 2)))
+            costs = calculate_equity_costs(notional, side="SELL", exchange=cfg.exchange)
+            proceeds = float(notional) - float(costs.total)
+            gross_pnl = (fill_p - entry_price) * qty
+            net_pnl = gross_pnl - entry_cost - float(costs.total)
+            cash += proceeds
+            trades.append(
+                {
+                    "id": f"BT-{len(trades) + 1:03d}",
+                    "side": "LONG",
+                    "entry_date": entry_date,
+                    "exit_date": bar_date,
+                    "entry_price": round(entry_price, 2),
+                    "exit_price": round(fill_p, 2),
+                    "quantity": qty,
+                    "gross_pnl": round(gross_pnl, 2),
+                    "costs": round(entry_cost + float(costs.total), 2),
+                    "net_pnl": round(net_pnl, 2),
+                    "return_pct": round(net_pnl / max(entry_price * qty, 1.0), 6),
+                    "holding_bars": max(1, i - entry_bar_idx),
+                    "exit_reason": "SIGNAL",
+                }
+            )
+            qty = 0
+            entry_price = 0.0
+            entry_cost = 0.0
+
+        pending_signal = 0
+
+        # 2. Intrabar stop-loss / take-profit check (conservative: stop checked before target)
+        if qty > 0:
+            exposed_bars += 1
+            stop_level = entry_price * (1.0 - cfg.stop_loss_pct)
+            tp_level = entry_price * (1.0 + cfg.take_profit_pct)
+            exit_fill: float | None = None
+            exit_reason = ""
+            if l <= stop_level:
+                exit_fill = min(o, stop_level) * (1.0 - slip)
+                exit_reason = "STOP_LOSS"
+            elif h >= tp_level:
+                exit_fill = max(o, tp_level) * (1.0 - slip)
+                exit_reason = "TAKE_PROFIT"
+
+            if exit_fill is not None:
+                notional = Decimal(str(round(qty * exit_fill, 2)))
+                costs = calculate_equity_costs(notional, side="SELL", exchange=cfg.exchange)
+                proceeds = float(notional) - float(costs.total)
+                gross_pnl = (exit_fill - entry_price) * qty
+                net_pnl = gross_pnl - entry_cost - float(costs.total)
+                cash += proceeds
+                trades.append(
+                    {
+                        "id": f"BT-{len(trades) + 1:03d}",
+                        "side": "LONG",
+                        "entry_date": entry_date,
+                        "exit_date": bar_date,
+                        "entry_price": round(entry_price, 2),
+                        "exit_price": round(exit_fill, 2),
+                        "quantity": qty,
+                        "gross_pnl": round(gross_pnl, 2),
+                        "costs": round(entry_cost + float(costs.total), 2),
+                        "net_pnl": round(net_pnl, 2),
+                        "return_pct": round(net_pnl / max(entry_price * qty, 1.0), 6),
+                        "holding_bars": max(1, i - entry_bar_idx),
+                        "exit_reason": exit_reason,
+                    }
+                )
+                qty = 0
+                entry_price = 0.0
+                entry_cost = 0.0
+
+        # 3. Mark-to-market equity at bar close
+        eq_now = cash + (qty * c)
+        peak_eq = max(peak_eq, eq_now)
+        dd_now = (eq_now / peak_eq) - 1.0 if peak_eq > 0 else 0.0
+        equity_curve.append(
+            {
+                "date": bar_date,
+                "equity": round(eq_now, 2),
+                "drawdown": round(dd_now, 6),
+                "close": round(c, 2),
+            }
+        )
+
+        # 4. Read signal generated at bar `i` close -> queue for bar `i+1` OPEN
+        bar_sig = int(signals.iloc[i])
+        if bar_sig != 0:
+            pending_signal = bar_sig
+
+    metrics = _compute_metrics(equity_curve, trades, cfg.initial_capital, exposed_bars, len(df))
+    return equity_curve, trades, metrics
+
+
+def _monthly_returns(equity_curve: list[dict]) -> list[dict]:
+    if not equity_curve:
+        return []
+    out: list[dict] = []
+    prev_close: float | None = None
+    cur_ym = ""
+    last_eq = equity_curve[0]["equity"]
+    last_y = int(equity_curve[0]["date"][:4])
+    last_m = int(equity_curve[0]["date"][5:7]) - 1
+
+    for idx, pt in enumerate(equity_curve):
+        ym = pt["date"][:7]
+        if ym != cur_ym:
+            if cur_ym and prev_close:
+                out.append({"year": last_y, "month": last_m, "value": round(last_eq / prev_close - 1.0, 6)})
+                prev_close = last_eq
+            else:
+                prev_close = pt["equity"]
+            cur_ym = ym
+        last_eq = pt["equity"]
+        last_y = int(pt["date"][:4])
+        last_m = int(pt["date"][5:7]) - 1
+        if idx == len(equity_curve) - 1 and prev_close:
+            out.append({"year": last_y, "month": last_m, "value": round(last_eq / prev_close - 1.0, 6)})
+    return out
+
+
+def _monte_carlo_trades(trades: list[dict], initial_capital: float, simulations: int = 300) -> dict:
+    if len(trades) < 3:
+        return {
+            "simulations": 0,
+            "p5_final_equity": initial_capital,
+            "p50_final_equity": initial_capital,
+            "p95_final_equity": initial_capital,
+            "p95_max_drawdown": 0.0,
+            "note": "Need at least 3 closed trades for Monte Carlo trade-sequence resampling.",
+        }
+    pnls = [t["net_pnl"] for t in trades]
+    rng = random.Random(42)
+    finals: list[float] = []
+    drawdowns: list[float] = []
+    for _ in range(simulations):
+        shuffled = pnls[:]
+        rng.shuffle(shuffled)
+        eq = initial_capital
+        peak = eq
+        worst_dd = 0.0
+        for p in shuffled:
+            eq += p
+            peak = max(peak, eq)
+            if peak > 0:
+                worst_dd = min(worst_dd, (eq / peak) - 1.0)
+        finals.append(eq)
+        drawdowns.append(worst_dd)
+
+    return {
+        "simulations": simulations,
+        "p5_final_equity": round(float(np.percentile(finals, 5)), 2),
+        "p50_final_equity": round(float(np.percentile(finals, 50)), 2),
+        "p95_final_equity": round(float(np.percentile(finals, 95)), 2),
+        "p95_max_drawdown": round(float(np.percentile(drawdowns, 5)), 4),
+        "note": "Statistical bootstrap estimate assuming trade independence; not a guarantee of future outcomes.",
+    }
+
+
+def _parameter_sensitivity(df: pd.DataFrame, cfg: BacktestParameters) -> list[dict]:
+    """Vary the primary numerical parameter around its configured value."""
+    variants: list[tuple[str, dict]] = []
+    p = cfg.params
+    if cfg.strategy_key == "ema_crossover":
+        base_fast = int(p.get("fast_period", 12))
+        base_slow = int(p.get("slow_period", 26))
+        for delta in (-4, 0, 4):
+            f = max(4, base_fast + delta)
+            s = max(f + 6, base_slow + delta * 2)
+            variants.append((f"EMA {f}/{s}", {**p, "fast_period": f, "slow_period": s}))
+    elif cfg.strategy_key == "rsi_mean_reversion":
+        base_os = float(p.get("oversold", 30))
+        for os_val in (max(15, base_os - 5), base_os, min(45, base_os + 5)):
+            variants.append((f"RSI OS={int(os_val)}", {**p, "oversold": os_val}))
+    elif cfg.strategy_key == "donchian_breakout":
+        base_lb = int(p.get("lookback_period", 20))
+        for lb in (max(10, base_lb - 5), base_lb, base_lb + 10):
+            variants.append((f"Lookback {lb}", {**p, "lookback_period": lb}))
+    elif cfg.strategy_key == "bollinger_reversal":
+        base_std = float(p.get("num_std", 2.0))
+        for sd in (max(1.2, base_std - 0.4), base_std, base_std + 0.4):
+            variants.append((f"BB {sd:.1f}σ", {**p, "num_std": round(sd, 2)}))
+    else:
+        variants.append(("Baseline", p))
+
+    results: list[dict] = []
+    for label, v_params in variants:
+        v_cfg = BacktestParameters(**{**cfg.__dict__, "params": v_params, "include_validation": False})
+        _, _, m = _run_core_simulation(df, v_cfg)
+        results.append(
+            {
+                "label": label,
+                "total_return": m.get("total_return", 0.0),
+                "sharpe_ratio": m.get("sharpe_ratio", 0.0),
+                "max_drawdown": m.get("max_drawdown", 0.0),
+                "total_trades": m.get("total_trades", 0),
+            }
+        )
+    return results
+
+
+def run_backtest(
+    bars: list[OHLCVBar],
+    cfg: BacktestParameters,
+    benchmark_bars: list[OHLCVBar] | None = None,
+) -> dict:
+    """Run full event-driven backtest + IS/OOS split + walk-forward + Monte Carlo + overfitting checks."""
+    df = bars_to_dataframe(bars)
+    equity_curve, trades, metrics = _run_core_simulation(df, cfg)
+
+    # Align benchmark curve if supplied
+    if benchmark_bars:
+        bm_map = {b.timestamp.date().isoformat(): float(b.close) for b in benchmark_bars}
+        first_bm = next((bm_map[pt["date"]] for pt in equity_curve if pt["date"] in bm_map), None)
+        last_bm = first_bm or 1.0
+        for pt in equity_curve:
+            if pt["date"] in bm_map:
+                last_bm = bm_map[pt["date"]]
+            pt["benchmark"] = round(cfg.initial_capital * (last_bm / (first_bm or 1.0)), 2)
+    else:
+        for pt in equity_curve:
+            pt["benchmark"] = cfg.initial_capital
+
+    daily_returns = []
+    for i in range(1, len(equity_curve)):
+        prev_eq = equity_curve[i - 1]["equity"]
+        ret = (equity_curve[i]["equity"] / prev_eq) - 1.0 if prev_eq > 0 else 0.0
+        daily_returns.append({"date": equity_curve[i]["date"], "return": round(ret, 6)})
+
+    validation: dict = {}
+    warnings: list[str] = []
+
+    if cfg.include_validation and len(df) >= 90:
+        split = int(len(df) * 0.70)
+        is_df = df.iloc[:split].reset_index(drop=True)
+        oos_df = df.iloc[split:].reset_index(drop=True)
+        _, _, is_metrics = _run_core_simulation(is_df, cfg)
+        _, _, oos_metrics = _run_core_simulation(oos_df, cfg)
+
+        # 3-fold walk-forward evaluation
+        fold_size = len(df) // 3
+        wf_folds = []
+        for f_idx in range(3):
+            start_i = f_idx * fold_size
+            end_i = len(df) if f_idx == 2 else (f_idx + 1) * fold_size
+            sub = df.iloc[start_i:end_i].reset_index(drop=True)
+            if len(sub) >= 35:
+                _, _, fm = _run_core_simulation(sub, cfg)
+                wf_folds.append(
+                    {
+                        "fold": f_idx + 1,
+                        "start_date": str(sub.iloc[0]["date"]),
+                        "end_date": str(sub.iloc[-1]["date"]),
+                        "total_return": fm.get("total_return", 0.0),
+                        "sharpe_ratio": fm.get("sharpe_ratio", 0.0),
+                        "trades": fm.get("total_trades", 0),
+                    }
+                )
+
+        sensitivity = _parameter_sensitivity(df, cfg)
+        mc = _monte_carlo_trades(trades, cfg.initial_capital)
+
+        # Overfitting diagnostics
+        if metrics.get("total_trades", 0) < 10:
+            warnings.append(
+                f"Low sample size ({metrics.get('total_trades', 0)} trades): metrics may not be statistically reliable."
+            )
+        if is_metrics.get("sharpe_ratio", 0) > 0.8 and oos_metrics.get("sharpe_ratio", 0) < 0:
+            warnings.append(
+                "Potential overfitting detected: positive in-sample Sharpe degraded to negative out-of-sample Sharpe."
+            )
+        if abs(metrics.get("max_drawdown", 0)) > 0.20:
+            warnings.append(
+                f"Elevated historical drawdown ({metrics['max_drawdown']*100:.1f}%): review stop-loss and position sizing."
+            )
+
+        validation = {
+            "in_sample": {
+                "start_date": str(is_df.iloc[0]["date"]),
+                "end_date": str(is_df.iloc[-1]["date"]),
+                "total_return": is_metrics.get("total_return", 0.0),
+                "sharpe_ratio": is_metrics.get("sharpe_ratio", 0.0),
+                "trades": is_metrics.get("total_trades", 0),
+            },
+            "out_of_sample": {
+                "start_date": str(oos_df.iloc[0]["date"]),
+                "end_date": str(oos_df.iloc[-1]["date"]),
+                "total_return": oos_metrics.get("total_return", 0.0),
+                "sharpe_ratio": oos_metrics.get("sharpe_ratio", 0.0),
+                "trades": oos_metrics.get("total_trades", 0),
+            },
+            "walk_forward": wf_folds,
+            "parameter_sensitivity": sensitivity,
+            "monte_carlo": mc,
+        }
+
+    return {
+        "execution_convention": "Signal evaluated at bar close -> filled at next bar open with slippage & Indian statutory costs (zero look-ahead).",
+        "statistical_disclaimer": "Historical backtest metrics are statistical estimates and do not guarantee future performance.",
+        "metrics": metrics,
+        "equity_curve": equity_curve,
+        "daily_returns": daily_returns[-60:],
+        "monthly_returns": _monthly_returns(equity_curve),
+        "trades": list(reversed(trades)),
+        "validation": validation,
+        "warnings": warnings,
+    }

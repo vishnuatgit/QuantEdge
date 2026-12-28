@@ -1,0 +1,412 @@
+"use client";
+
+import * as React from "react";
+import { Activity, AlertTriangle, CheckCircle2, Play, RefreshCw, ShieldAlert } from "lucide-react";
+import { toast } from "sonner";
+
+import { PageHeader } from "@/components/layout/page-header";
+import { MetricCard } from "@/components/shared/metric-card";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { quantEdgeApi, type PaperAccountSnapshot } from "@/lib/api-client";
+import { formatMoney, formatPercent } from "@/lib/format";
+
+const NSE_CASH_SYMBOLS = [
+  "NSE:RELIANCE",
+  "NSE:HDFCBANK",
+  "NSE:ICICIBANK",
+  "NSE:INFY",
+  "NSE:TCS",
+  "NSE:SBIN",
+  "NSE:ITC",
+  "NSE:LT",
+  "NSE:AXISBANK",
+  "NSE:BHARTIARTL",
+  "NSE:TATAMOTORS",
+  "NSE:MARUTI",
+  "NSE:SUNPHARMA",
+  "NSE:WIPRO",
+  "NSE:BAJFINANCE",
+];
+
+export default function ExecutionCenterPage() {
+  const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
+  const [orders, setOrders] = React.useState<Record<string, unknown>[]>([]);
+  const [positions, setPositions] = React.useState<Record<string, unknown>[]>([]);
+  const [offline, setOffline] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+
+  // Order ticket state
+  const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
+  const [side, setSide] = React.useState<"BUY" | "SELL">("BUY");
+  const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT">("MARKET");
+  const [quantity, setQuantity] = React.useState(25);
+  const [limitPrice, setLimitPrice] = React.useState("");
+
+  const refresh = React.useCallback(async () => {
+    try {
+      const [acct, posRes, ordRes] = await Promise.all([
+        quantEdgeApi.getPaperAccount(),
+        quantEdgeApi.getPaperPositions(),
+        quantEdgeApi.getPaperOrders(),
+      ]);
+      setAccount(acct);
+      setPositions(posRes.positions);
+      setOrders(ordRes.orders);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([
+      quantEdgeApi.getPaperAccount(),
+      quantEdgeApi.getPaperPositions(),
+      quantEdgeApi.getPaperOrders(),
+    ])
+      .then(([acct, posRes, ordRes]) => {
+        if (!active) return;
+        setAccount(acct);
+        setPositions(posRes.positions);
+        setOrders(ordRes.orders);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await quantEdgeApi.placePaperOrder({
+        instrument_id: instrumentId,
+        side,
+        order_type: orderType,
+        quantity: Number(quantity),
+        limit_price: orderType === "LIMIT" && limitPrice ? Number(limitPrice) : undefined,
+        provider_id: "quantedge_sample",
+      });
+      if (res.status === "REJECTED") {
+        toast.error(`Order Rejected: ${String(res.rejection_reason ?? "Risk check failed")}`);
+      } else {
+        toast.success(`Paper order ${String(res.id)} · ${String(res.status)}`);
+      }
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit paper order");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleKillSwitch = async () => {
+    if (!account) return;
+    const next = !account.risk_limits.kill_switch_active;
+    try {
+      const updated = await quantEdgeApi.updateRiskConfig({ kill_switch_active: next });
+      setAccount(updated);
+      toast[next ? "error" : "success"](
+        next ? "EMERGENCY KILL SWITCH ACTIVATED" : "Kill Switch released — paper trading resumed",
+      );
+    } catch {
+      toast.error("Backend unreachable");
+    }
+  };
+
+  const runStrategyCycle = async () => {
+    setBusy(true);
+    try {
+      const res = await quantEdgeApi.evaluateStrategies();
+      toast.success(
+        `Evaluated ${res.evaluated_strategies} deployed strategies · ${res.executed_orders.length} simulated orders routed`,
+      );
+      await refresh();
+    } catch {
+      toast.error("Failed to evaluate strategies (check backend)");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Execution Center"
+        description="₹10,00,000 simulated paper trading engine with pre-trade risk enforcement, accounting ledger reconciliation and kill switch."
+        badge={<StatusBadge label="SIMULATED PAPER TRADING ONLY" tone="warning" dot />}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => void refresh()}>
+              <RefreshCw className="size-3.5" />
+              Reconcile
+            </Button>
+            <Button variant="outline" size="sm" onClick={runStrategyCycle} disabled={busy || offline}>
+              <Play className="size-3.5" />
+              Run Strategy Cycle
+            </Button>
+            <Button
+              variant={account?.risk_limits.kill_switch_active ? "default" : "destructive"}
+              size="sm"
+              onClick={toggleKillSwitch}
+              disabled={!account}
+            >
+              <ShieldAlert className="size-3.5" />
+              {account?.risk_limits.kill_switch_active ? "Release Kill Switch" : "Kill Switch"}
+            </Button>
+          </>
+        }
+      />
+
+      {offline && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p className="text-muted-foreground">
+            <strong className="font-semibold text-foreground">Backend Offline:</strong> Start the
+            FastAPI server (`uvicorn app.main:app --port 8000`) in `backend/` to execute simulated
+            orders against the ₹10,00,000 paper trading ledger.
+          </p>
+        </div>
+      )}
+
+      {/* ₹10 Lakh Account KPIs */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <MetricCard
+          label="Total Paper Equity"
+          value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
+          delta={account ? formatPercent(account.total_return_pct) : "₹10,00,000 initial"}
+          deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
+          icon={Activity}
+        />
+        <MetricCard
+          label="Available Cash"
+          value={formatMoney(account?.available_cash ?? 1_000_000, { decimals: 2 })}
+          sublabel="INR (Simulated)"
+        />
+        <MetricCard
+          label="Market Value"
+          value={formatMoney(account?.market_value ?? 0, { decimals: 2 })}
+          sublabel={`${account?.open_positions_count ?? 0} / ${account?.risk_limits.max_open_positions ?? 10} positions`}
+        />
+        <MetricCard
+          label="Realized / Unrealized"
+          value={formatMoney((account?.realized_pnl ?? 0) + (account?.unrealized_pnl ?? 0), {
+            decimals: 2,
+            signed: true,
+          })}
+          sublabel={`Costs: ${formatMoney(account?.total_trading_costs ?? 0)}`}
+        />
+        <MetricCard
+          label="Ledger Reconciliation"
+          value={account?.reconciliation.reconciled ? "RECONCILED" : offline ? "OFFLINE" : "CHECK"}
+          deltaTone={account?.reconciliation.reconciled ? "positive" : "warning"}
+          sublabel={`${account?.reconciliation.ledger_entries_count ?? 0} ledger entries`}
+          icon={CheckCircle2}
+        />
+      </div>
+
+      {/* Order Ticket + Open Positions */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Card className="border-border bg-card xl:col-span-4">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold">Simulated Paper Order Ticket</CardTitle>
+            <CardDescription className="text-xs">
+              Routes through pre-trade risk checks, slippage &amp; Indian statutory cost ledger
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmitOrder} className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <Label className="text-xs">Instrument (NSE Cash Equity)</Label>
+                <Select value={instrumentId} onValueChange={setInstrumentId}>
+                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NSE_CASH_SYMBOLS.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">Side</Label>
+                  <Select value={side} onValueChange={(v) => setSide(v as "BUY" | "SELL")}>
+                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="BUY">BUY</SelectItem>
+                      <SelectItem value="SELL">SELL</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Order Type</Label>
+                  <Select
+                    value={orderType}
+                    onValueChange={(v) => setOrderType(v as "MARKET" | "LIMIT")}
+                  >
+                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="MARKET">MARKET</SelectItem>
+                      <SelectItem value="LIMIT">LIMIT</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">Quantity</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                    className="h-8 bg-surface-2 text-xs num"
+                  />
+                </div>
+                {orderType === "LIMIT" && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">Limit Price (₹)</Label>
+                    <Input
+                      type="number"
+                      step="0.05"
+                      value={limitPrice}
+                      onChange={(e) => setLimitPrice(e.target.value)}
+                      placeholder="e.g. 2900"
+                      className="h-8 bg-surface-2 text-xs num"
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+
+              <Button type="submit" size="sm" className="w-full" disabled={busy || offline}>
+                Submit Simulated {side} Order
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card xl:col-span-8">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">Live Paper Positions &amp; Orders</CardTitle>
+            <CardDescription className="text-xs">
+              Backed by PostgreSQL / SQLite transactional accounting ledger
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 overflow-x-auto text-xs">
+            <div>
+              <div className="eyebrow mb-2">Open Positions ({positions.length})</div>
+              {positions.length === 0 ? (
+                <p className="rounded border border-dashed border-border p-3 text-subtle">
+                  No open paper positions yet. Submit a simulated BUY order to test the ledger.
+                </p>
+              ) : (
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b border-border text-[10px] text-subtle uppercase">
+                      <th className="py-1.5">Instrument</th>
+                      <th className="py-1.5 text-right">Qty</th>
+                      <th className="py-1.5 text-right">Avg Entry</th>
+                      <th className="py-1.5 text-right">Last Price</th>
+                      <th className="py-1.5 text-right">Unrealized P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {positions.map((p) => (
+                      <tr key={String(p.id)}>
+                        <td className="py-2 font-semibold text-foreground">{String(p.instrument_id)}</td>
+                        <td className="py-2 text-right num">{String(p.quantity)}</td>
+                        <td className="py-2 text-right num">{formatMoney(Number(p.avg_entry_price))}</td>
+                        <td className="py-2 text-right num">{formatMoney(Number(p.last_price))}</td>
+                        <td
+                          className={`py-2 text-right font-semibold num ${
+                            Number(p.unrealized_pnl) >= 0 ? "text-positive" : "text-negative"
+                          }`}
+                        >
+                          {formatMoney(Number(p.unrealized_pnl), { signed: true })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div>
+              <div className="eyebrow mb-2">Recent Simulated Orders ({orders.length})</div>
+              {orders.length === 0 ? (
+                <p className="rounded border border-dashed border-border p-3 text-subtle">
+                  No orders recorded in this account yet.
+                </p>
+              ) : (
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b border-border text-[10px] text-subtle uppercase">
+                      <th className="py-1.5">Order ID</th>
+                      <th className="py-1.5">Symbol</th>
+                      <th className="py-1.5">Side / Type</th>
+                      <th className="py-1.5 text-right">Filled / Qty</th>
+                      <th className="py-1.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {orders.slice(0, 10).map((o) => (
+                      <tr key={String(o.id)}>
+                        <td className="py-1.5 font-mono text-[11px]">{String(o.id)}</td>
+                        <td className="py-1.5 font-medium text-foreground">{String(o.instrument_id)}</td>
+                        <td className="py-1.5 text-muted-foreground">
+                          {String(o.side)} · {String(o.order_type)}
+                        </td>
+                        <td className="py-1.5 text-right num">
+                          {String(o.filled_quantity)} / {String(o.quantity)}
+                        </td>
+                        <td className="py-1.5 text-right">
+                          <StatusBadge
+                            label={String(o.status)}
+                            tone={
+                              o.status === "FILLED"
+                                ? "positive"
+                                : o.status === "REJECTED"
+                                  ? "negative"
+                                  : "warning"
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
