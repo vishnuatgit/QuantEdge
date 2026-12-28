@@ -9,9 +9,10 @@ import type {
 } from "@/types";
 
 export const WORKSPACES: Workspace[] = [
-  { id: "ws-alpha-desk", name: "Alpha Research Desk", kind: "Team", members: 4 },
-  { id: "ws-personal", name: "Personal Quant Lab", kind: "Personal", members: 1 },
-  { id: "ws-paper-sandbox", name: "Paper Execution Sandbox", kind: "Sandbox", members: 3 },
+  { id: "ws-personal", name: "Personal Quant Workspace", kind: "Personal", members: 6 },
+  { id: "ws-research", name: "India Alpha Research Lab", kind: "Team", members: 4 },
+  { id: "ws-developer", name: "Algo Engineering Sandbox", kind: "Sandbox", members: 3 },
+  { id: "ws-team", name: "Institutional Desk Team", kind: "Team", members: 4 },
 ];
 
 export const INITIAL_WATCHLISTS: Watchlist[] = [

@@ -36,7 +36,7 @@ import { NAV_GROUPS } from "@/constants/navigation";
 export function AppSidebar() {
   const pathname = usePathname();
   const { state } = useSidebar();
-  const { workspaces, activeWorkspace, setActiveWorkspaceId, unreadCount } = useQuantEdge();
+  const { workspaces, activeWorkspace, setActiveWorkspaceId, unreadCount, experienceMode, hasPermission } = useQuantEdge();
 
   return (
     <Sidebar collapsible="icon" className="border-r border-sidebar-border bg-sidebar">
@@ -100,42 +100,50 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="scrollbar-thin gap-1 py-2">
-        {NAV_GROUPS.map((group) => (
-          <SidebarGroup key={group.label} className="py-1.5">
-            <SidebarGroupLabel className="px-3 text-[10px] font-semibold tracking-[0.1em] text-subtle">
-              {group.label}
-            </SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-                  const Icon = item.icon;
-                  const showUnread = item.href === "/notifications" && unreadCount > 0;
-                  return (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={active}
-                        tooltip={item.title}
-                        className="h-8 gap-2.5 rounded-md px-2.5 text-[13px] font-medium data-[active=true]:bg-surface-2 data-[active=true]:text-foreground data-[active=true]:shadow-[inset_2px_0_0_0_var(--primary)]"
-                      >
-                        <Link href={item.href}>
-                          <Icon className={active ? "size-4 text-primary" : "size-4 text-muted-foreground"} />
-                          <span className="truncate">{item.title}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                      {showUnread && state === "expanded" && (
-                        <SidebarMenuBadge className="rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">
-                          {unreadCount}
-                        </SidebarMenuBadge>
-                      )}
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        {NAV_GROUPS.map((group) => {
+          const visibleItems = group.items.filter(
+            (item) =>
+              hasPermission(item.requiredPermission) &&
+              (!item.modes || item.modes.includes(experienceMode)),
+          );
+          if (visibleItems.length === 0) return null;
+          return (
+            <SidebarGroup key={group.label} className="py-1.5">
+              <SidebarGroupLabel className="px-3 text-[10px] font-semibold tracking-[0.1em] text-subtle">
+                {group.label}
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {visibleItems.map((item) => {
+                    const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    const Icon = item.icon;
+                    const showUnread = item.href === "/notifications" && unreadCount > 0;
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={active}
+                          tooltip={item.title}
+                          className="h-8 gap-2.5 rounded-md px-2.5 text-[13px] font-medium data-[active=true]:bg-surface-2 data-[active=true]:text-foreground data-[active=true]:shadow-[inset_2px_0_0_0_var(--primary)]"
+                        >
+                          <Link href={item.href}>
+                            <Icon className={active ? "size-4 text-primary" : "size-4 text-muted-foreground"} />
+                            <span className="truncate">{item.title}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        {showUnread && state === "expanded" && (
+                          <SidebarMenuBadge className="rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">
+                            {unreadCount}
+                          </SidebarMenuBadge>
+                        )}
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border px-3 py-2.5 group-data-[collapsible=icon]:hidden">

@@ -6,8 +6,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.accounting.ledger import get_or_create_default_account
 from app.api.router import router as api_v1_router
+from app.api.router_v2 import router_v2
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
+from app.iam.rbac import seed_iam
 from app.market_data.registry import seed_instruments
 from app.strategies.engine import seed_default_strategies
 
@@ -19,6 +21,7 @@ async def lifespan(_app: FastAPI):
         seed_instruments(db)
         get_or_create_default_account(db)
         seed_default_strategies(db)
+        seed_iam(db)
     yield
 
 
@@ -42,6 +45,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(api_v1_router)
+    app.include_router(router_v2)
     return app
 
 

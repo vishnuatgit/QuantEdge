@@ -26,10 +26,17 @@ import type {
 } from "@/types";
 
 interface QuantEdgeContextValue {
-  /* Workspace */
+  /* Workspace & QuantEdge 2.0 Experience Mode + RBAC Persona */
   workspaces: Workspace[];
   activeWorkspace: Workspace;
   setActiveWorkspaceId: (id: string) => void;
+  experienceMode: "visual" | "hybrid" | "developer";
+  setExperienceMode: (mode: "visual" | "hybrid" | "developer") => void;
+  activeUserId: string;
+  setActiveUserId: (id: string) => void;
+  activeRoleId: string;
+  permissions: string[];
+  hasPermission: (perm?: string) => boolean;
 
   /* Global search */
   searchOpen: boolean;
@@ -82,7 +89,16 @@ interface QuantEdgeContextValue {
 const QuantEdgeContext = React.createContext<QuantEdgeContextValue | null>(null);
 
 export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
-  const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string>(WORKSPACES[0].id);
+  const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string>("ws-personal");
+  const [experienceMode, setExperienceMode] = React.useState<"visual" | "hybrid" | "developer">("hybrid");
+  const [activeUserId, setActiveUserId] = React.useState<string>("usr-admin");
+  const [activeRoleId, setActiveRoleId] = React.useState<string>("super_admin");
+  const [permissions, setPermissions] = React.useState<string[]>([
+    "dashboard:read", "market_data:read", "strategy:create", "strategy:edit",
+    "strategy:approve", "python:execute", "backtest:run", "experiment:manage",
+    "paper:deploy", "paper:order", "portfolio:read", "risk:config",
+    "account:admin", "user:manage", "workspace:manage", "api:access", "audit:read",
+  ]);
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [watchlists, setWatchlists] = React.useState<Watchlist[]>(INITIAL_WATCHLISTS);
   const [strategies, setStrategies] = React.useState<Strategy[]>(STRATEGIES);
@@ -112,6 +128,33 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Sync RBAC permissions from backend when active demo user or workspace changes
+  React.useEffect(() => {
+    let active = true;
+    const base = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+    fetch(`${base}/iam/me`, {
+      headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspaceId },
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setActiveRoleId(data.role_id ?? "viewer");
+        setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
+      })
+      .catch(() => {
+        // Offline fallback keeps current permissions
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeUserId, activeWorkspaceId]);
+
+  const hasPermission = React.useCallback(
+    (perm?: string) => (!perm ? true : permissions.includes(perm)),
+    [permissions],
+  );
 
   const activeWorkspace = React.useMemo(
     () => WORKSPACES.find((w) => w.id === activeWorkspaceId) ?? WORKSPACES[0],
@@ -296,6 +339,13 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     workspaces: WORKSPACES,
     activeWorkspace,
     setActiveWorkspaceId,
+    experienceMode,
+    setExperienceMode,
+    activeUserId,
+    setActiveUserId,
+    activeRoleId,
+    permissions,
+    hasPermission,
     searchOpen,
     setSearchOpen,
     watchlists,

@@ -292,3 +292,99 @@ class JournalEntryModel(Base):
     lessons: Mapped[str] = mapped_column(Text, nullable=False, default="")
     rating: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# ---------------------- QuantEdge 2.0: IAM, Workspaces & Audit ----------------------
+
+
+class WorkspaceModel(Base):
+    """Multi-workspace tenant isolation model (Personal, Research, Developer, Team)."""
+
+    __tablename__ = "workspaces"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="Personal")
+    # Personal, Research, Developer, Team
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    default_account_id: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class UserModel(Base):
+    """Platform user with independent experience mode and suspension state."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    persona: Mapped[str] = mapped_column(String(48), nullable=False, default="Beginner Trader")
+    default_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="visual")
+    # visual, hybrid, developer (independent of RBAC authorization role)
+    is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class RoleModel(Base):
+    """Built-in and custom workspace RBAC role definitions."""
+
+    __tablename__ = "roles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    permissions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+
+
+class WorkspaceMembershipModel(Base):
+    """Assigns a user a specific role inside a specific workspace."""
+
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (UniqueConstraint("workspace_id", "user_id", name="uq_ws_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), nullable=False)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    role_id: Mapped[str] = mapped_column(ForeignKey("roles.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")  # active, invited, suspended
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AuditLogModel(Base):
+    """Immutable security, governance and trading operations audit trail."""
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_ws_ts", "workspace_id", "timestamp"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False, default="ALLOWED")  # ALLOWED / DENIED
+    details: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StrategyVersionModel(Base):
+    """Immutable version snapshots for developer & quant strategy version control."""
+
+    __tablename__ = "strategy_versions"
+    __table_args__ = (UniqueConstraint("strategy_id", "version_number", name="uq_stg_version"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"), nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    commit_message: Mapped[str] = mapped_column(String(255), nullable=False, default="Initial version")
+    author_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    parameters: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    entry_rules: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    exit_rules: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    python_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

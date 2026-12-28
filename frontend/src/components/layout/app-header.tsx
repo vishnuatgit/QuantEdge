@@ -1,7 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { HelpCircle, Keyboard, Search, ShieldAlert } from "lucide-react";
+import { HelpCircle, Keyboard, Search, ShieldAlert, UserCheck } from "lucide-react";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
 import { NotificationPanel } from "@/components/layout/notification-panel";
@@ -19,10 +28,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { APP_NAME, APP_PHASE, APP_VERSION, DEMO_AS_OF_LABEL, DEMO_DISCLAIMER } from "@/constants/app";
-import { MARKET_SESSIONS } from "@/constants/navigation";
+import { DEMO_PERSONAS, MARKET_SESSIONS } from "@/constants/navigation";
 
 export function AppHeader() {
-  const { setSearchOpen, activeWorkspace } = useQuantEdge();
+  const {
+    setSearchOpen,
+    experienceMode,
+    setExperienceMode,
+    activeUserId,
+    setActiveUserId,
+    activeRoleId,
+  } = useQuantEdge();
   const [helpOpen, setHelpOpen] = React.useState(false);
 
   return (
@@ -35,13 +51,77 @@ export function AppHeader() {
           <div className="min-w-0 truncate">
             <Breadcrumbs />
           </div>
-          <span className="hidden rounded border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground xl:inline-flex">
-            {activeWorkspace.name}
-          </span>
         </div>
 
-        {/* Right: Search + Market Status + Notifications + Help + User */}
+        {/* Right: Experience Mode + Demo RBAC Persona + Search + Market Status + Notifications */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <div
+            className="hidden items-center rounded-md border border-border bg-surface p-0.5 lg:inline-flex"
+            title="Experience Mode (independent of RBAC authorization role)"
+          >
+            {(
+              [
+                { id: "visual", label: "Visual" },
+                { id: "hybrid", label: "Hybrid" },
+                { id: "developer", label: "Developer" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setExperienceMode(m.id);
+                  toast.info(`Switched to ${m.label} Experience Mode`);
+                }}
+                className={
+                  experienceMode === m.id
+                    ? "rounded bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground"
+                    : "rounded px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                }
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden h-8 gap-1.5 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground xl:inline-flex"
+                title="Switch demonstration RBAC persona"
+              >
+                <UserCheck className="size-3.5 text-primary" />
+                <span className="max-w-[115px] truncate font-mono text-[11px] text-foreground">
+                  {activeRoleId}
+                </span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64 border-border bg-popover">
+              <DropdownMenuLabel className="text-[10px] font-semibold tracking-wider text-subtle uppercase">
+                Demo RBAC Persona Switcher
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {DEMO_PERSONAS.map((p) => (
+                <DropdownMenuItem
+                  key={p.id}
+                  onClick={() => {
+                    setActiveUserId(p.id);
+                    setExperienceMode(p.mode);
+                    toast.info(`Switched persona to ${p.label} (server-enforced RBAC)`);
+                  }}
+                  className={
+                    activeUserId === p.id
+                      ? "bg-surface-2 text-xs font-semibold text-primary"
+                      : "text-xs"
+                  }
+                >
+                  {p.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             variant="outline"
             size="sm"

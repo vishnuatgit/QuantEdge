@@ -87,3 +87,164 @@ def atr(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> 
         axis=1,
     ).max(axis=1)
     return tr.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean()
+
+
+# ---------------------- QuantEdge 2.0 Expanded Causal Indicators ----------------------
+
+
+def wma(series: pd.Series, period: int) -> pd.Series:
+    """Weighted Moving Average (linearly weighted)."""
+    weights = np.arange(1, period + 1, dtype=float)
+    return series.rolling(period, min_periods=period).apply(
+        lambda x: float(np.dot(x, weights) / weights.sum()), raw=True
+    )
+
+
+def hma(series: pd.Series, period: int = 16) -> pd.Series:
+    """Hull Moving Average: WMA(2*WMA(n/2) - WMA(n), sqrt(n))."""
+    half = max(1, period // 2)
+    sqrt_p = max(1, int(np.sqrt(period)))
+    return wma(2.0 * wma(series, half) - wma(series, period), sqrt_p)
+
+
+def vwma(close: pd.Series, volume: pd.Series, period: int = 20) -> pd.Series:
+    """Volume-Weighted Moving Average."""
+    pv = (close * volume).rolling(period, min_periods=period).sum()
+    vol = volume.rolling(period, min_periods=period).sum().replace(0.0, np.nan)
+    return pv / vol
+
+
+def vwap(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series) -> pd.Series:
+    """Cumulative typical-price VWAP."""
+    typical = (high + low + close) / 3.0
+    cum_pv = (typical * volume).cumsum()
+    cum_vol = volume.cumsum().replace(0.0, np.nan)
+    return cum_pv / cum_vol
+
+
+def supertrend(
+    high: pd.Series, low: pd.Series, close: pd.Series, period: int = 10, multiplier: float = 3.0
+) -> tuple[pd.Series, pd.Series]:
+    """Causal Supertrend indicator. Returns (supertrend_line, direction: +1 bull / -1 bear)."""
+    hl2 = (high + low) / 2.0
+    atr_val = atr(high, low, close, period).fillna(0.0)
+    upper = (hl2 + multiplier * atr_val).to_numpy(dtype=float)
+    lower = (hl2 - multiplier * atr_val).to_numpy(dtype=float)
+    c = close.to_numpy(dtype=float)
+    n = len(c)
+    st = np.full(n, np.nan)
+    direction = np.ones(n, dtype=int)
+    for i in range(1, n):
+        if c[i] > upper[i - 1]:
+            direction[i] = 1
+        elif c[i] < lower[i - 1]:
+            direction[i] = -1
+        else:
+            direction[i] = direction[i - 1]
+            if direction[i] == 1 and lower[i] < lower[i - 1]:
+                lower[i] = lower[i - 1]
+            if direction[i] == -1 and upper[i] > upper[i - 1]:
+                upper[i] = upper[i - 1]
+        st[i] = lower[i] if direction[i] == 1 else upper[i]
+    return pd.Series(st, index=close.index), pd.Series(direction, index=close.index)
+
+
+def adx(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
+    """Average Directional Index (trend strength 0–100)."""
+    up = high.diff()
+    down = -low.diff()
+    plus_dm = up.where((up > down) & (up > 0), 0.0)
+    minus_dm = down.where((down > up) & (down > 0), 0.0)
+    atr_s = atr(high, low, close, period).replace(0.0, np.nan)
+    plus_di = 100.0 * plus_dm.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean() / atr_s
+    minus_di = 100.0 * minus_dm.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean() / atr_s
+    dx = 100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0.0, np.nan)
+    return dx.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean()
+
+
+def roc(series: pd.Series, period: int = 12) -> pd.Series:
+    """Rate of Change (%)."""
+    return (series / series.shift(period) - 1.0) * 100.0
+
+
+def stochastic_oscillator(
+    high: pd.Series, low: pd.Series, close: pd.Series, k_period: int = 14, d_period: int = 3
+) -> tuple[pd.Series, pd.Series]:
+    low_min = low.rolling(k_period, min_periods=k_period).min()
+    high_max = high.rolling(k_period, min_periods=k_period).max()
+    k = 100.0 * (close - low_min) / (high_max - low_min).replace(0.0, np.nan)
+    d = k.rolling(d_period, min_periods=d_period).mean()
+    return k, d
+
+
+def cci(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 20) -> pd.Series:
+    tp = (high + low + close) / 3.0
+    ma = tp.rolling(period, min_periods=period).mean()
+    md = tp.rolling(period, min_periods=period).apply(lambda x: float(np.mean(np.abs(x - np.mean(x)))), raw=True)
+    return (tp - ma) / (0.015 * md.replace(0.0, np.nan))
+
+
+def williams_r(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
+    hh = high.rolling(period, min_periods=period).max()
+    ll = low.rolling(period, min_periods=period).min()
+    return -100.0 * (hh - close) / (hh - ll).replace(0.0, np.nan)
+
+
+def zscore(series: pd.Series, period: int = 20) -> pd.Series:
+    mu = series.rolling(period, min_periods=period).mean()
+    sd = series.rolling(period, min_periods=period).std(ddof=0).replace(0.0, np.nan)
+    return (series - mu) / sd
+
+
+def historical_volatility(close: pd.Series, period: int = 20) -> pd.Series:
+    log_ret = np.log(close / close.shift(1))
+    return log_ret.rolling(period, min_periods=period).std(ddof=1) * np.sqrt(252.0)
+
+
+def bollinger_band_width(close: pd.Series, period: int = 20, num_std: float = 2.0) -> pd.Series:
+    mid, upper, lower = bollinger_bands(close, period, num_std)
+    return (upper - lower) / mid.replace(0.0, np.nan)
+
+
+def obv(close: pd.Series, volume: pd.Series) -> pd.Series:
+    direction = np.sign(close.diff()).fillna(0.0)
+    return (direction * volume).cumsum()
+
+
+def mfi(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series, period: int = 14) -> pd.Series:
+    tp = (high + low + close) / 3.0
+    mf = tp * volume
+    pos = mf.where(tp > tp.shift(1), 0.0).rolling(period, min_periods=period).sum()
+    neg = mf.where(tp < tp.shift(1), 0.0).rolling(period, min_periods=period).sum().replace(0.0, np.nan)
+    mr = pos / neg
+    return 100.0 - (100.0 / (1.0 + mr))
+
+
+def linear_regression_slope(series: pd.Series, period: int = 20) -> pd.Series:
+    x = np.arange(period, dtype=float)
+    x_mean = x.mean()
+    denom = float(np.sum((x - x_mean) ** 2))
+    return series.rolling(period, min_periods=period).apply(
+        lambda y: float(np.sum((x - x_mean) * (y - y.mean())) / denom), raw=True
+    )
+
+
+def pairs_zscore_spread(series_a: pd.Series, series_b: pd.Series, period: int = 30) -> dict:
+    """Compute OLS hedge ratio, spread z-score and correlation for statistical pairs analysis."""
+    a = series_a.astype(float).to_numpy()
+    b = series_b.astype(float).to_numpy()
+    n = min(len(a), len(b))
+    a, b = a[-n:], b[-n:]
+    cov = float(np.cov(a, b)[0, 1])
+    var_b = float(np.var(b, ddof=1))
+    hedge_ratio = cov / var_b if var_b > 1e-12 else 1.0
+    spread = pd.Series(a - hedge_ratio * b)
+    z = zscore(spread, min(period, max(5, n // 3)))
+    corr = float(np.corrcoef(a, b)[0, 1]) if n > 2 else 0.0
+    return {
+        "hedge_ratio": round(hedge_ratio, 4),
+        "correlation": round(corr, 4),
+        "latest_zscore": round(float(z.iloc[-1]) if not np.isnan(z.iloc[-1]) else 0.0, 4),
+        "spread_mean": round(float(spread.mean()), 4),
+        "spread_std": round(float(spread.std(ddof=1)), 4),
+    }

@@ -7,6 +7,7 @@ import {
   Briefcase,
   CandlestickChart,
   Code2,
+  Cpu,
   Database,
   FileSpreadsheet,
   FlaskConical,
@@ -19,7 +20,10 @@ import {
   NotebookPen,
   Settings,
   ShieldAlert,
+  ShieldCheck,
+  Sliders,
   Star,
+  Store,
   Terminal,
 } from "lucide-react";
 
@@ -29,6 +33,8 @@ export interface NavItem {
   icon: LucideIcon;
   badge?: string;
   description: string;
+  requiredPermission?: string;
+  modes?: ("visual" | "hybrid" | "developer")[];
 }
 
 export interface NavGroup {
@@ -40,46 +46,66 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "OVERVIEW",
     items: [
-      { title: "Command Center", href: "/command-center", icon: LayoutDashboard, description: "Unified portfolio, strategy and market intelligence" },
-      { title: "Markets", href: "/markets", icon: CandlestickChart, description: "Multi-asset market monitor across 8 asset classes" },
-      { title: "Watchlists", href: "/watchlists", icon: Star, description: "Custom symbol watchlists with local state" },
+      { title: "Command Center", href: "/command-center", icon: LayoutDashboard, description: "Unified ₹10L paper account & 6M portfolio simulator", requiredPermission: "dashboard:read" },
+      { title: "Markets", href: "/markets", icon: CandlestickChart, description: "NSE & BSE multi-asset market monitor", requiredPermission: "market_data:read" },
+      { title: "Watchlists", href: "/watchlists", icon: Star, description: "Custom symbol watchlists", requiredPermission: "market_data:read" },
+    ],
+  },
+  {
+    label: "STRATEGY DEVELOPMENT",
+    items: [
+      { title: "Strategy Builder", href: "/strategy-lab", icon: FlaskConical, description: "No-code visual & hybrid rule builder", requiredPermission: "strategy:create" },
+      { title: "Algorithm Library", href: "/algorithms", icon: Cpu, description: "30+ trend, momentum, volatility & statistical algorithms", requiredPermission: "market_data:read" },
+      { title: "Strategy Library", href: "/strategies", icon: Library, description: "Workspace strategies & lifecycle management", requiredPermission: "dashboard:read" },
+      { title: "Strategy Marketplace", href: "/marketplace", icon: Store, description: "Curated strategy templates with 1-click clone", requiredPermission: "dashboard:read" },
+      { title: "Parameter Optimizer", href: "/optimizer", icon: Sliders, description: "Walk-forward IS/OOS anti-overfitting optimizer", requiredPermission: "backtest:run", modes: ["hybrid", "developer"] },
     ],
   },
   {
     label: "QUANT RESEARCH",
     items: [
-      { title: "Strategy Lab", href: "/strategy-lab", icon: FlaskConical, description: "Visual condition builder and risk configurator" },
-      { title: "Strategy Library", href: "/strategies", icon: Library, description: "Systematic strategy catalogue and performance" },
-      { title: "Backtesting Studio", href: "/backtesting", icon: Gauge, description: "Event-driven historical evaluation and tearsheets" },
-      { title: "Experiment Tracking", href: "/experiments", icon: GitCompareArrows, description: "Persisted backtest runs, metrics and overfitting checks" },
-      { title: "Research Workspace", href: "/research", icon: NotebookPen, description: "Factor research notes and hypothesis tracker" },
+      { title: "Research Workspace", href: "/research", icon: NotebookPen, description: "Factor studies & pairs statistical analysis", requiredPermission: "experiment:manage", modes: ["hybrid", "developer"] },
+      { title: "Datasets & Sources", href: "/data-sources", icon: Database, description: "Licensed NSE/BSE/TrueData adapters & CSV importer", requiredPermission: "market_data:read" },
+      { title: "Experiments", href: "/experiments", icon: GitCompareArrows, description: "Persisted backtest runs & overfitting warnings", requiredPermission: "backtest:run" },
     ],
   },
   {
-    label: "PORTFOLIO",
+    label: "BACKTESTING",
     items: [
-      { title: "Portfolio Overview", href: "/portfolio", icon: Briefcase, description: "Capital allocation, holdings and sector exposure" },
-      { title: "Positions", href: "/positions", icon: Layers, description: "Open simulated holdings and strategy attribution" },
-      { title: "Orders", href: "/orders", icon: FileSpreadsheet, description: "Read-only simulated order blotter" },
-      { title: "Execution Center", href: "/execution", icon: Terminal, description: "Paper trading monitor and execution health" },
+      { title: "Backtesting Studio", href: "/backtesting", icon: Gauge, description: "Event-driven chronological backtester & Monte Carlo", requiredPermission: "backtest:run" },
+    ],
+  },
+  {
+    label: "PORTFOLIO & EXECUTION",
+    items: [
+      { title: "Portfolio Overview", href: "/portfolio", icon: Briefcase, description: "Capital allocation, holdings & exposure", requiredPermission: "portfolio:read" },
+      { title: "Positions", href: "/positions", icon: Layers, description: "Open simulated holdings & strategy attribution", requiredPermission: "portfolio:read" },
+      { title: "Orders", href: "/orders", icon: FileSpreadsheet, description: "Simulated order blotter", requiredPermission: "portfolio:read" },
+      { title: "Paper Execution", href: "/execution", icon: Terminal, description: "₹10L paper order ticket, ledger & kill switch", requiredPermission: "paper:order" },
+      { title: "Risk Management", href: "/risk", icon: ShieldAlert, description: "VaR, CVaR, drawdown, correlation & guardrails", requiredPermission: "portfolio:read" },
     ],
   },
   {
     label: "ANALYTICS",
     items: [
-      { title: "Risk Analytics", href: "/risk", icon: ShieldAlert, description: "VaR, CVaR, drawdown, beta and correlations" },
-      { title: "Performance", href: "/performance", icon: LineChart, description: "Cumulative, monthly, annual and strategy attribution" },
-      { title: "Trading Journal", href: "/journal", icon: BookOpen, description: "Trade post-mortems, tags and lessons learned" },
+      { title: "Performance", href: "/performance", icon: LineChart, description: "Cumulative, monthly & strategy attribution", requiredPermission: "portfolio:read" },
+      { title: "Trading Journal", href: "/journal", icon: BookOpen, description: "Trade post-mortems & lessons learned", requiredPermission: "dashboard:read" },
     ],
   },
   {
-    label: "PLATFORM",
+    label: "DEVELOPER",
     items: [
-      { title: "Data Sources", href: "/data-sources", icon: Database, description: "Hypothetical market data provider adapters" },
-      { title: "Integrations", href: "/integrations", icon: Blocks, description: "Brokerage, analytics and developer marketplace" },
-      { title: "Notifications", href: "/notifications", icon: Bell, description: "Strategy, market, risk and system alerts" },
-      { title: "Settings", href: "/settings", icon: Settings, description: "Appearance, dashboard, regional and app info" },
-      { title: "Developer API", href: "/developer-api", icon: Code2, description: "REST API reference, OpenAPI docs and health check" },
+      { title: "Python Workspace", href: "/python-workspace", icon: Code2, description: "Python strategy editor, AST security validator & versioning", requiredPermission: "python:execute", modes: ["hybrid", "developer"] },
+      { title: "API Explorer", href: "/developer-api", icon: Terminal, description: "REST API reference, OpenAPI docs & health check", requiredPermission: "api:access", modes: ["hybrid", "developer"] },
+    ],
+  },
+  {
+    label: "ADMINISTRATION",
+    items: [
+      { title: "Users, Roles & Audit", href: "/admin/roles", icon: ShieldCheck, description: "Multi-workspace RBAC, invitations & audit logs", requiredPermission: "audit:read" },
+      { title: "Integrations", href: "/integrations", icon: Blocks, description: "Brokerage, data & analytics marketplace", requiredPermission: "dashboard:read" },
+      { title: "Notifications", href: "/notifications", icon: Bell, description: "Strategy, market & risk alerts", requiredPermission: "dashboard:read" },
+      { title: "Settings", href: "/settings", icon: Settings, description: "Appearance, dashboard & regional preferences", requiredPermission: "dashboard:read" },
     ],
   },
 ];
@@ -92,10 +118,23 @@ export function findNavItem(pathname: string): (NavItem & { group: string }) | u
   return ALL_NAV_ITEMS.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
 }
 
-export const MARKET_SESSIONS = [
-  { venue: "NSE", label: "NSE", status: "closed" as const, hours: "09:15–15:30 IST" },
-  { venue: "US", label: "US Equities", status: "open" as const, hours: "09:30–16:00 ET" },
-  { venue: "CRYPTO", label: "Crypto", status: "open" as const, hours: "24/7" },
+export const MARKET_SESSIONS: {
+  venue: string;
+  label: string;
+  status: "open" | "closed";
+  hours: string;
+}[] = [
+  { venue: "NSE", label: "NSE", status: "closed", hours: "09:15–15:30 IST" },
+  { venue: "BSE", label: "BSE", status: "closed", hours: "09:15–15:30 IST" },
+];
+
+export const DEMO_PERSONAS = [
+  { id: "usr-admin", label: "Vishnu J. (Super Admin / PM)", mode: "hybrid" as const },
+  { id: "usr-beginner", label: "Aarav Mehta (Beginner Trader)", mode: "visual" as const },
+  { id: "usr-trader", label: "Priya Nair (Advanced Trader)", mode: "hybrid" as const },
+  { id: "usr-developer", label: "Rohan Kulkarni (Developer)", mode: "developer" as const },
+  { id: "usr-quant", label: "Ananya Rao (Quant Researcher)", mode: "developer" as const },
+  { id: "usr-viewer", label: "Kiran Sharma (Read-only Viewer)", mode: "visual" as const },
 ];
 
 export { Activity };
