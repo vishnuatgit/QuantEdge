@@ -288,6 +288,18 @@ export default function ExecutionCenterPage() {
                     onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
                     className="h-8 bg-surface-2 text-xs num"
                   />
+                  <div className="flex gap-1 pt-0.5">
+                    {[10, 25, 50, 100].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setQuantity(q)}
+                        className="rounded border border-border bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-primary/50 hover:text-foreground num"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 {orderType === "LIMIT" && (
                   <div className="space-y-1">
@@ -387,16 +399,35 @@ export default function ExecutionCenterPage() {
                           {String(o.filled_quantity)} / {String(o.quantity)}
                         </td>
                         <td className="py-1.5 text-right">
-                          <StatusBadge
-                            label={String(o.status)}
-                            tone={
-                              o.status === "FILLED"
-                                ? "positive"
-                                : o.status === "REJECTED"
-                                  ? "negative"
-                                  : "warning"
-                            }
-                          />
+                          <div className="inline-flex items-center gap-1.5">
+                            <StatusBadge
+                              label={String(o.status)}
+                              tone={
+                                o.status === "FILLED"
+                                  ? "positive"
+                                  : o.status === "REJECTED"
+                                    ? "negative"
+                                    : "warning"
+                              }
+                            />
+                            {(o.status === "OPEN" || o.status === "PARTIALLY_FILLED") && (
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={async () => {
+                                  try {
+                                    await quantEdgeApi.cancelPaperOrder(String(o.id));
+                                    toast.info(`Cancelled ${String(o.id)}`);
+                                    await refresh();
+                                  } catch {
+                                    toast.error("Failed to cancel order");
+                                  }
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

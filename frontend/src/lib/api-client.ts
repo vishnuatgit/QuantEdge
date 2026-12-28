@@ -201,5 +201,42 @@ export const quantEdgeApi = {
   },
   runBacktest: (body: Record<string, unknown>) =>
     request<BackendBacktestResponse>("/backtests/run", { method: "POST", body: JSON.stringify(body) }),
+  runPortfolioBacktest: (body: Record<string, unknown>) =>
+    request<{
+      strategy_key: string;
+      data_source_type: string;
+      start_date: string;
+      end_date: string;
+      metrics: Record<string, number>;
+      equity_curve: { date: string; equity: number; benchmark: number; drawdown: number }[];
+      trades: Record<string, unknown>[];
+      statistical_disclaimer: string;
+    }>("/backtests/portfolio", { method: "POST", body: JSON.stringify(body) }),
+  runEnsemble: (body: Record<string, unknown>) =>
+    request<{
+      methodology: string;
+      disclaimer: string;
+      metrics: Record<string, number>;
+      sleeves: {
+        name: string;
+        strategy_key: string;
+        weight_pct: number;
+        allocated_capital_inr: number;
+        ending_equity_inr: number;
+        net_pnl_inr: number;
+        total_return: number;
+        sharpe_ratio: number;
+        max_drawdown: number;
+        trades: number;
+      }[];
+      equity_curve: { date: string; equity: number; benchmark: number; drawdown: number }[];
+    }>("/research/ensemble", { method: "POST", body: JSON.stringify(body) }),
+  optimizeParameters: (body: Record<string, unknown>) =>
+    request<{
+      strategy_key: string;
+      methodology: string;
+      recommended_parameters: Record<string, number>;
+      candidates: Record<string, unknown>[];
+    }>("/research/optimize", { method: "POST", body: JSON.stringify(body) }),
   listExperiments: () => request<{ experiments: BackendExperimentSummary[] }>("/backtests"),
 };
