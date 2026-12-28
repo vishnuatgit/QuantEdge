@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Activity,
   ArrowUpRight,
   Briefcase,
   CheckCircle2,
@@ -116,7 +115,7 @@ export default function CommandCenterPage() {
   const simRet = simMetrics?.total_return ?? 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-7">
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-border/70 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -170,7 +169,7 @@ export default function CommandCenterPage() {
             Manage Account &amp; Reset →
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Paper Account Equity"
           value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
@@ -183,40 +182,28 @@ export default function CommandCenterPage() {
           label="Available Cash"
           value={formatMoney(account?.available_cash ?? 1_000_000, { decimals: 2 })}
           delta={`${formatPercent(1 - (account?.exposure_pct ?? 0), { signed: false, decimals: 1 })} cash`}
-          sublabel="Max exposure 70%"
+          sublabel="70% exposure cap"
           icon={Wallet}
         />
         <MetricCard
           label="Net P&L (After Costs)"
           value={formatMoney(account?.net_pnl ?? 0, { decimals: 2, signed: true })}
-          delta={`Costs: ${formatMoney(account?.total_trading_costs ?? 0)}`}
+          delta={account?.reconciliation.reconciled ? "Ledger Reconciled" : "Paper Ledger"}
           deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
-          sublabel="STT + GST + Stamp"
+          sublabel={`Costs ${formatMoney(account?.total_trading_costs ?? 0)}`}
           icon={TrendingUp}
         />
         <MetricCard
-          label="Open Positions"
+          label="Positions & Risk Cap"
           value={`${account?.open_positions_count ?? 0} / ${account?.risk_limits.max_open_positions ?? 10}`}
-          delta={account?.reconciliation.reconciled ? "Ledger Reconciled" : "Paper Ledger"}
-          deltaTone="positive"
-          sublabel={`${account?.reconciliation.ledger_entries_count ?? 1} entries`}
-          icon={Activity}
-        />
-        <MetricCard
-          label="Daily Risk Budget"
-          value={formatMoney(account?.risk_limits.daily_loss_limit_inr ?? 10000, { decimals: 0 })}
-          delta={account?.risk_limits.kill_switch_active ? "KILL SWITCH ON" : "0.5% / trade"}
-          deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "neutral"}
-          sublabel="Remaining today"
-          icon={ShieldAlert}
-        />
-        <MetricCard
-          label="Active Strategies"
-          value={`${strategies.filter((s) => s.status === "active").length} / ${strategies.length}`}
-          delta="5 operational engines"
-          deltaTone="positive"
-          sublabel="Zero look-ahead"
-          icon={CheckCircle2}
+          delta={
+            account?.risk_limits.kill_switch_active
+              ? "KILL SWITCH ACTIVE"
+              : `${strategies.filter((s) => s.status === "active").length} active strategies`
+          }
+          deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "positive"}
+          sublabel={`₹${(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")} daily cap`}
+          icon={account?.risk_limits.kill_switch_active ? ShieldAlert : CheckCircle2}
         />
         </div>
       </section>
