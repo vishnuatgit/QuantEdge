@@ -19,17 +19,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <SidebarInset className="min-w-0 bg-background">
         <AppHeader />
         {settings.showDemoBanner && (
-          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-surface/60 px-4 py-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-surface/75 px-4 py-1.5 text-[11px] text-muted-foreground">
             <div className="flex items-center gap-2 truncate">
               <Info className="size-3.5 shrink-0 text-primary" />
               <span className="truncate">
-                <strong className="font-semibold text-foreground">DEMO / SIMULATED DATA</strong> —
-                Snapshot as of {DEMO_AS_OF_LABEL}. All prices, orders, backtests and portfolio
-                metrics are fictional demonstration data.
+                <strong className="font-semibold text-foreground">SIMULATED PAPER ENVIRONMENT</strong>{" "}
+                — ₹10,00,000 INR Paper Account · NSE &amp; BSE India · Snapshot {DEMO_AS_OF_LABEL} ·
+                No live brokerage orders.
               </span>
             </div>
-            <span className="hidden shrink-0 font-mono text-[10px] text-subtle md:inline">
-              PHASE 1 PROTOTYPE
+            <span className="hidden shrink-0 rounded bg-primary/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary md:inline">
+              QUANTEDGE 2.0
             </span>
           </div>
         )}

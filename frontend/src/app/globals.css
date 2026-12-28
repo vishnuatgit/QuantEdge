@@ -5,11 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * QuantEdge design tokens
- * -----------------------------------------------------------------------------
- * A single dark "institutional terminal" theme. Raw brand values live in :root
- * and are mapped onto shadcn/ui semantic tokens plus QuantEdge-specific tokens
- * (surface levels, financial signal colours, text hierarchy).
+ * QuantEdge 2.0 Institutional Design Tokens
+ * Crisp dark financial terminal palette (#0B1220 / #0D1726 / #151F30 / #1C2A3E)
  */
 
 @theme inline {
@@ -19,20 +16,16 @@
   --font-mono: var(--font-jetbrains-mono);
   --font-heading: var(--font-inter);
 
-  /* QuantEdge surfaces */
   --color-surface: var(--qe-surface);
   --color-surface-2: var(--qe-surface-2);
   --color-elevated: var(--qe-elevated);
   --color-app: var(--qe-app);
 
-  /* Financial signal colours */
   --color-positive: var(--qe-positive);
   --color-negative: var(--qe-negative);
   --color-warning: var(--qe-warning);
   --color-info: var(--qe-info);
   --color-brand: var(--qe-brand);
-
-  /* Text hierarchy */
   --color-subtle: var(--qe-text-muted);
 
   --color-sidebar-ring: var(--sidebar-ring);
@@ -43,14 +36,11 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --color-chart-6: var(--chart-6);
-  --color-chart-7: var(--chart-7);
-  --color-chart-8: var(--chart-8);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -77,27 +67,24 @@
 }
 
 :root {
-  /* Brand palette */
-  --qe-app: #0b1020;
-  --qe-sidebar: #0d1524;
-  --qe-surface: #131f30;
-  --qe-surface-2: #19263a;
-  --qe-elevated: #202e43;
-  --qe-brand: #54d6c4;
+  --qe-app: #0b1220;
+  --qe-sidebar: #0d1726;
+  --qe-surface: #151f30;
+  --qe-surface-2: #1c2a3e;
+  --qe-elevated: #23344d;
+  --qe-brand: #55d6c2;
   --qe-info: #7194ff;
-  --qe-positive: #31c48d;
-  --qe-negative: #f16c75;
+  --qe-positive: #32c48d;
+  --qe-negative: #ef6464;
   --qe-warning: #e8b45b;
-  --qe-text: #f4f7fb;
-  --qe-text-secondary: #a5b4c7;
-  --qe-text-muted: #718096;
-  --qe-border: #27364b;
+  --qe-text: #f3f6fc;
+  --qe-text-secondary: #a7b7c9;
+  --qe-text-muted: #72839a;
+  --qe-border: #25354b;
 
-  /* Density-aware spacing (toggled from Settings → Appearance) */
   --panel-pad: 1rem;
   --cell-py: 0.55rem;
 
-  /* shadcn/ui semantic mapping */
   --background: var(--qe-app);
   --foreground: var(--qe-text);
   --card: var(--qe-surface);
@@ -116,14 +103,11 @@
   --border: var(--qe-border);
   --input: var(--qe-border);
   --ring: var(--qe-brand);
-  --chart-1: #54d6c4;
+  --chart-1: #55d6c2;
   --chart-2: #7194ff;
   --chart-3: #e8b45b;
   --chart-4: #b48cf2;
-  --chart-5: #f16c75;
-  --chart-6: #31c48d;
-  --chart-7: #5fb7e5;
-  --chart-8: #8796ab;
+  --chart-5: #ef6464;
   --radius: 0.5rem;
   --sidebar: var(--qe-sidebar);
   --sidebar-foreground: var(--qe-text-secondary);
@@ -131,13 +115,12 @@
   --sidebar-primary-foreground: #04211d;
   --sidebar-accent: var(--qe-surface-2);
   --sidebar-accent-foreground: var(--qe-text);
-  --sidebar-border: #1d2a3d;
+  --sidebar-border: #1d2c42;
   --sidebar-ring: var(--qe-brand);
 
   color-scheme: dark;
 }
 
-/* Accent preference (Settings → Appearance) */
 :root[data-accent="blue"] {
   --primary: var(--qe-info);
   --primary-foreground: #071233;
@@ -170,50 +153,54 @@
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "cv11", "ss01";
+    background-image: radial-gradient(circle at 18% 0%, rgba(85, 214, 194, 0.04), transparent 42%),
+      radial-gradient(circle at 85% 0%, rgba(113, 148, 255, 0.04), transparent 38%);
+    background-attachment: fixed;
   }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   ::selection {
-    background: color-mix(in oklab, var(--qe-brand) 35%, transparent);
+    background: color-mix(in oklab, var(--qe-brand) 32%, transparent);
   }
 }
 
 @layer components {
-  /* Tabular figures for every financial value */
   .num {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
   }
 
+  .qe-panel {
+    @apply rounded-lg border border-border/90 bg-card shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03),0_1px_2px_rgba(0,0,0,0.28)];
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: #2b3b52 transparent;
+    scrollbar-color: #2b3e57 transparent;
   }
 
   .eyebrow {
-    @apply text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase;
+    @apply text-[10px] font-semibold tracking-[0.1em] text-subtle uppercase;
   }
 }
 
-/* Thin scrollbars everywhere (WebKit) */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #263549;
+  background: #263850;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #33465f;
+  background: #364d6c;
 }
 
-/* Recharts polish */
 .recharts-wrapper,
 .recharts-surface {
   outline: none;

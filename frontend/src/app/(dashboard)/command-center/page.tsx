@@ -158,8 +158,19 @@ export default function CommandCenterPage() {
         </div>
       </div>
 
-      {/* ₹10,00,000 Paper Account KPI Row (6 Consistent Cards) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      {/* Section 1: Live ₹10,00,000 Paper Account KPIs */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="eyebrow">Live Paper Account (QE-PAPER-INR-001)</span>
+            <span className="h-px w-8 bg-border" />
+            <span className="text-[11px] text-subtle">Real-time ledger state · INR</span>
+          </div>
+          <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">
+            Manage Account &amp; Reset →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         <MetricCard
           label="Paper Account Equity"
           value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
@@ -207,10 +218,22 @@ export default function CommandCenterPage() {
           sublabel="Zero look-ahead"
           icon={CheckCircle2}
         />
-      </div>
+        </div>
+      </section>
 
-      {/* Interactive 6-Month ₹10L Portfolio Equity Simulation */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      {/* Section 2: Historical Research Simulation (Separate from Live Paper Account) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="eyebrow">Historical Research Simulation</span>
+            <span className="h-px w-8 bg-border" />
+            <span className="text-[11px] text-subtle">Chronological 6M backtest · SAMPLE_DATASET</span>
+          </div>
+          <Link href="/optimizer" className="text-[11px] font-medium text-primary hover:underline">
+            Walk-Forward Optimizer →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <Card className="border-border bg-card xl:col-span-8">
           <CardHeader className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -379,7 +402,8 @@ export default function CommandCenterPage() {
             ))}
           </CardContent>
         </Card>
-      </div>
+        </div>
+      </section>
 
       {/* Market Overview + Watchlist */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
