@@ -56,6 +56,8 @@ export default function ExecutionCenterPage() {
   const [offline, setOffline] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [resetOpen, setResetOpen] = React.useState(false);
+  const [confirmOrderOpen, setConfirmOrderOpen] = React.useState(false);
+  const [confirmKillOpen, setConfirmKillOpen] = React.useState(false);
 
   // Order ticket state
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
@@ -102,8 +104,12 @@ export default function ExecutionCenterPage() {
     };
   }, [activeWorkspace.id, activeUserId]);
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
+  const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmOrderOpen(true);
+  };
+
+  const confirmAndRouteOrder = async () => {
     setBusy(true);
     try {
       const res = await quantEdgeApi.placePaperOrder({
@@ -119,6 +125,7 @@ export default function ExecutionCenterPage() {
       } else {
         toast.success(`Paper order ${String(res.id)} · ${String(res.status)}`);
       }
+      setConfirmOrderOpen(false);
       await refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to submit paper order");
@@ -127,12 +134,22 @@ export default function ExecutionCenterPage() {
     }
   };
 
+  const requestKillSwitchToggle = () => {
+    if (!account) return;
+    if (!account.risk_limits.kill_switch_active) {
+      setConfirmKillOpen(true);
+      return;
+    }
+    void toggleKillSwitch();
+  };
+
   const toggleKillSwitch = async () => {
     if (!account) return;
     const next = !account.risk_limits.kill_switch_active;
     try {
       const updated = await quantEdgeApi.updateRiskConfig({ kill_switch_active: next });
       setAccount(updated);
+      setConfirmKillOpen(false);
       toast[next ? "error" : "success"](
         next ? "EMERGENCY KILL SWITCH ACTIVATED" : "Kill Switch released — paper trading resumed",
       );
@@ -239,7 +256,7 @@ export default function ExecutionCenterPage() {
             <Button
               variant={account?.risk_limits.kill_switch_active ? "default" : "destructive"}
               size="sm"
-              onClick={toggleKillSwitch}
+              onClick={requestKillSwitchToggle}
               disabled={!account}
             >
               <ShieldAlert className="size-3.5" />
@@ -248,6 +265,80 @@ export default function ExecutionCenterPage() {
           </>
         }
       />
+
+      <Dialog open={confirmOrderOpen} onOpenChange={setConfirmOrderOpen}>
+        <DialogContent className="border-border bg-surface sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base">Preview Simulated Paper Order</DialogTitle>
+            <DialogDescription className="text-xs">
+              Review parameters before routing to{" "}
+              <code className="text-foreground">{account?.account_id ?? activeWorkspace.id}</code>.
+              No real money or brokerage order is sent.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 rounded-md border border-border bg-surface-2/60 p-3 text-xs">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Instrument</span>
+              <span className="font-semibold text-foreground">{instrumentId}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Action</span>
+              <span className={side === "BUY" ? "font-semibold text-positive" : "font-semibold text-negative"}>
+                {side} · {orderType}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Quantity</span>
+              <span className="font-semibold text-foreground num">{quantity} shares</span>
+            </div>
+            {orderType === "LIMIT" && limitPrice && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Limit Price</span>
+                <span className="font-semibold text-foreground num">₹{limitPrice}</span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-border/60 pt-2">
+              <span className="text-muted-foreground">Risk Guardrails</span>
+              <span className="text-[11px] text-subtle">
+                Max {((account?.risk_limits.max_portfolio_exposure_pct ?? 0.7) * 100).toFixed(0)}% exp ·{" "}
+                ₹{(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString()} daily cap
+              </span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setConfirmOrderOpen(false)} disabled={busy}>
+              Edit Order
+            </Button>
+            <Button size="sm" onClick={() => void confirmAndRouteOrder()} disabled={busy}>
+              {busy ? "Routing..." : `Confirm ${side} Paper Order`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmKillOpen} onOpenChange={setConfirmKillOpen}>
+        <DialogContent className="border-border bg-surface sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base text-negative">
+              <ShieldAlert className="size-4" />
+              Activate Emergency Kill Switch?
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              This immediately blocks all new simulated paper orders and strategy evaluations for{" "}
+              <code className="text-foreground">{account?.account_id ?? activeWorkspace.id}</code>{" "}
+              until manually released. Logged in Audit Logs &amp; Notifications.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setConfirmKillOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void toggleKillSwitch()}>
+              Activate Kill Switch
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={resetOpen} onOpenChange={setResetOpen}>
         <DialogContent className="border-border bg-surface sm:max-w-md">
@@ -390,7 +481,7 @@ export default function ExecutionCenterPage() {
                         key={q}
                         type="button"
                         onClick={() => setQuantity(q)}
-                        className="rounded border border-border bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-primary/50 hover:text-foreground num"
+                        className="inline-flex min-h-6 min-w-8 items-center justify-center rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground num"
                       >
                         {q}
                       </button>

@@ -37,7 +37,7 @@ export function PerformanceChart({
   decimals = 2,
   isDateLabel = false,
   height = 240,
-  color = "#54d6c4",
+  color = "#55D6C2",
   className,
 }: PerformanceChartProps) {
   const gradId = React.useId();
@@ -54,29 +54,43 @@ export function PerformanceChart({
     return v.toFixed(1);
   };
 
+  if (data.length === 0) {
+    return (
+      <div
+        className={cn(
+          "flex w-full items-center justify-center rounded-md border border-dashed border-border bg-surface-2/30 text-xs text-muted-foreground",
+          className,
+        )}
+        style={{ height }}
+      >
+        No chart series available.
+      </div>
+    );
+  }
+
   if (variant === "bar") {
     return (
       <div className={cn("w-full", className)} style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="#27364b" strokeDasharray="3 3" strokeOpacity={0.5} vertical={false} />
+            <CartesianGrid stroke="#28364A" strokeDasharray="3 3" strokeOpacity={0.55} vertical={false} />
             <XAxis
               dataKey="label"
               tickFormatter={(v: string) => (isDateLabel ? formatDate(v, { style: "short" }) : v)}
-              tick={{ fill: "#718096", fontSize: 11 }}
-              axisLine={{ stroke: "#27364b" }}
+              tick={{ fill: "#93A7C0", fontSize: 11 }}
+              axisLine={{ stroke: "#28364A" }}
               tickLine={false}
               minTickGap={24}
             />
             <YAxis
               tickFormatter={formatTickY}
-              tick={{ fill: "#718096", fontSize: 11 }}
+              tick={{ fill: "#93A7C0", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={52}
             />
             <Tooltip
-              cursor={{ fill: "#202e43", opacity: 0.4 }}
+              cursor={{ fill: "#1C2A3E", opacity: 0.45 }}
               content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null;
                 const val = Number(payload[0].value ?? 0);
@@ -94,7 +108,7 @@ export function PerformanceChart({
             />
             <Bar dataKey="value" radius={[3, 3, 0, 0]} isAnimationActive={false}>
               {data.map((entry, idx) => (
-                <Cell key={idx} fill={entry.value >= 0 ? "#31c48d" : "#f16c75"} />
+                <Cell key={idx} fill={entry.value >= 0 ? "#32C48D" : "#EF6464"} />
               ))}
             </Bar>
           </BarChart>

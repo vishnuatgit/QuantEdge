@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { Code2, FlaskConical, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Code2, FlaskConical, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -165,13 +165,22 @@ function ConditionBuilder({
     onChange(conditions.filter((c) => c.id !== id));
   };
 
+  const moveRow = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= conditions.length) return;
+    const next = [...conditions];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    onChange(next);
+  };
+
   return (
     <Card className="border-border bg-card">
       <CardHeader className="flex flex-row items-center justify-between pb-3">
         <div>
           <CardTitle className="text-sm font-semibold">{title}</CardTitle>
           <CardDescription className="text-xs">
-            Visual rule blocks · demonstration condition composer
+            Visual rule blocks · keyboard-accessible ordering &amp; AND/OR logic
           </CardDescription>
         </div>
         <Button type="button" variant="outline" size="xs" onClick={addRow}>
@@ -355,17 +364,41 @@ function ConditionBuilder({
                 </>
               )}
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => removeRow(cond.id)}
-                disabled={conditions.length <= 1}
-                className="ml-auto text-subtle hover:text-negative"
-                aria-label="Remove condition"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
+              <div className="ml-auto flex items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => moveRow(idx, -1)}
+                  disabled={idx === 0}
+                  className="text-subtle hover:text-foreground"
+                  aria-label={`Move condition ${idx + 1} up`}
+                >
+                  <ArrowUp className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => moveRow(idx, 1)}
+                  disabled={idx === conditions.length - 1}
+                  className="text-subtle hover:text-foreground"
+                  aria-label={`Move condition ${idx + 1} down`}
+                >
+                  <ArrowDown className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => removeRow(cond.id)}
+                  disabled={conditions.length <= 1}
+                  className="text-subtle hover:text-negative"
+                  aria-label={`Remove condition ${idx + 1}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
             </div>
           );
         })}
@@ -469,7 +502,7 @@ export default function StrategyLabPage() {
       <PageHeader
         title="Strategy Lab"
         description="Design systematic entry/exit rules, position sizing and risk guardrails using the visual condition builder."
-        badge={<StatusBadge label="Visual Prototype Builder" tone="brand" dot />}
+        badge={<StatusBadge label="Backend-Persisted Visual Builder" tone="brand" dot />}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={resetBuilder}>
@@ -483,6 +516,61 @@ export default function StrategyLabPage() {
           </>
         }
       />
+
+      {/* Guided 5-Step Progress Indicator */}
+      <ol
+        aria-label="Strategy build workflow"
+        className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-5"
+      >
+        {[
+          { step: 1, label: "Details", ok: Boolean(watched.name && watched.name.length >= 3) },
+          { step: 2, label: "Entry Rules", ok: entryConditions.length > 0 },
+          { step: 3, label: "Exit Rules", ok: exitConditions.length > 0 },
+          { step: 4, label: "Risk & Sizing", ok: (watched.stopLossPct ?? 0) > 0 && (watched.takeProfitPct ?? 0) > (watched.stopLossPct ?? 0) },
+          { step: 5, label: "Save & Backtest", ok: true },
+        ].map((item) => (
+          <li
+            key={item.step}
+            className="flex items-center gap-2 rounded-md border border-border/70 bg-surface/70 px-2.5 py-2"
+          >
+            <span
+              className={
+                item.ok
+                  ? "flex size-5 shrink-0 items-center justify-center rounded-full bg-positive/15 font-mono text-[10px] font-semibold text-positive"
+                  : "flex size-5 shrink-0 items-center justify-center rounded-full bg-warning/15 font-mono text-[10px] font-semibold text-warning"
+              }
+            >
+              {item.step}
+            </span>
+            <span className="truncate font-medium text-foreground">{item.label}</span>
+          </li>
+        ))}
+      </ol>
+
+      {/* Live Rule Validation Feedback */}
+      {(watched.takeProfitPct ?? 0) <= (watched.stopLossPct ?? 0) ? (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-warning"
+        >
+          <AlertTriangle className="size-4 shrink-0" />
+          <span>
+            Risk/reward check: Take Profit ({watched.takeProfitPct}%) is less than or equal to Stop
+            Loss ({watched.stopLossPct}%). Consider widening your target or tightening your stop.
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-lg border border-positive/30 bg-positive/8 px-3.5 py-2 text-xs text-positive">
+          <CheckCircle2 className="size-4 shrink-0" />
+          <span>
+            Rule validation passed · R:R ratio{" "}
+            <strong className="num">
+              {((watched.takeProfitPct ?? 1) / Math.max(watched.stopLossPct ?? 1, 0.1)).toFixed(2)}:1
+            </strong>{" "}
+            · Ready to save &amp; backtest.
+          </span>
+        </div>
+      )}
 
       {/* Plain-English Live Strategy Summary (Hick's Law — instant clarity for beginners & quants) */}
       <div className="rounded-xl border border-primary/30 bg-primary/8 px-4 py-3 text-xs">
@@ -738,7 +826,7 @@ export default function StrategyLabPage() {
                 Compiled Rule Specification
               </CardTitle>
               <CardDescription className="text-xs">
-                Human-readable pseudocode preview (visual only)
+                Persisted visual rule specification (executable in Backtesting Studio)
               </CardDescription>
             </CardHeader>
             <CardContent>

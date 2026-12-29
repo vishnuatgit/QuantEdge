@@ -11,10 +11,22 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider defaultOpen>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <AppSidebar />
       <SidebarInset className="min-w-0 bg-background">
         <AppHeader />
-        <main className="mx-auto w-full max-w-[1480px] flex-1 px-5 py-6 sm:px-8">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1480px] flex-1 px-5 py-6 outline-none sm:px-8"
+        >
+          {children}
+        </main>
         <SearchDialog />
         <GuideDrawer />
       </SidebarInset>

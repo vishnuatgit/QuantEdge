@@ -49,35 +49,62 @@ export function EquityCurveChart({
   );
 
   const isPositive = (data[data.length - 1]?.equity ?? 0) >= firstEq;
-  const strokeColor = isPositive ? "#54d6c4" : "#f16c75";
+  const strokeColor = isPositive ? "#55D6C2" : "#EF6464";
+
+  if (data.length === 0) {
+    return (
+      <div
+        className={cn(
+          "flex w-full items-center justify-center rounded-md border border-dashed border-border bg-surface-2/30 text-xs text-muted-foreground",
+          className,
+        )}
+        style={{ height }}
+      >
+        No equity curve data available for the selected range.
+      </div>
+    );
+  }
 
   return (
-    <div className={cn("w-full", className)} style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-          <defs>
-            <linearGradient id="qeEquityFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity={0.22} />
-              <stop offset="100%" stopColor={strokeColor} stopOpacity={0.01} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid stroke="#27364b" strokeDasharray="3 3" strokeOpacity={0.5} vertical={false} />
-          <XAxis
-            dataKey="date"
-            tickFormatter={(v: string) => (isIntraday ? formatTime(v) : formatDate(v, { style: "short" }))}
-            tick={{ fill: "#718096", fontSize: 11 }}
-            axisLine={{ stroke: "#27364b" }}
-            tickLine={false}
-            minTickGap={36}
-          />
-          <YAxis
-            tickFormatter={(v: number) => formatMoney(v, { currency, compact: true, decimals: 1 })}
-            tick={{ fill: "#718096", fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-            width={68}
-            domain={["auto", "auto"]}
-          />
+    <div className={cn("w-full space-y-2", className)}>
+      <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-3.5 rounded-full" style={{ backgroundColor: strokeColor }} />
+          Portfolio (Simulated)
+        </span>
+        {showBenchmark && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0 w-3.5 border-t border-dashed border-[#7194FF]" />
+            NIFTY 50 (Rebased)
+          </span>
+        )}
+      </div>
+      <div className="w-full" style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
+            <defs>
+              <linearGradient id="qeEquityFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={strokeColor} stopOpacity={0.22} />
+                <stop offset="100%" stopColor={strokeColor} stopOpacity={0.01} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid stroke="#28364A" strokeDasharray="3 3" strokeOpacity={0.55} vertical={false} />
+            <XAxis
+              dataKey="date"
+              tickFormatter={(v: string) => (isIntraday ? formatTime(v) : formatDate(v, { style: "short" }))}
+              tick={{ fill: "#93A7C0", fontSize: 11 }}
+              axisLine={{ stroke: "#28364A" }}
+              tickLine={false}
+              minTickGap={36}
+            />
+            <YAxis
+              tickFormatter={(v: number) => formatMoney(v, { currency, compact: true, decimals: 1 })}
+              tick={{ fill: "#93A7C0", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              width={68}
+              domain={["auto", "auto"]}
+            />
           <Tooltip
             content={({ active, payload, label }) => {
               if (!active || !payload?.length) return null;
@@ -126,7 +153,7 @@ export function EquityCurveChart({
             <Area
               type="monotone"
               dataKey="benchmark"
-              stroke="#7194ff"
+              stroke="#7194FF"
               strokeWidth={1.5}
               strokeDasharray="4 4"
               fill="none"
@@ -141,11 +168,12 @@ export function EquityCurveChart({
             strokeWidth={2}
             fill="url(#qeEquityFill)"
             dot={false}
-            activeDot={{ r: 4, fill: strokeColor, stroke: "#0b1020", strokeWidth: 2 }}
+            activeDot={{ r: 4, fill: strokeColor, stroke: "#0B1220", strokeWidth: 2 }}
             isAnimationActive={false}
           />
-        </AreaChart>
-      </ResponsiveContainer>
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }

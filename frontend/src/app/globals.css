@@ -25,6 +25,7 @@
   --color-negative: var(--qe-negative);
   --color-warning: var(--qe-warning);
   --color-info: var(--qe-info);
+  --color-secondary-accent: var(--qe-secondary-accent);
   --color-brand: var(--qe-brand);
   --color-subtle: var(--qe-text-muted);
 
@@ -73,14 +74,32 @@
   --qe-surface-2: #1c2a3e;
   --qe-elevated: #23344d;
   --qe-brand: #55d6c2;
-  --qe-info: #7194ff;
+  --qe-secondary-accent: #7194ff;
+  --qe-info: #5c9ded;
   --qe-positive: #32c48d;
   --qe-negative: #ef6464;
-  --qe-warning: #e8b45b;
+  --qe-warning: #e9b45b;
   --qe-text: #f3f6fc;
   --qe-text-secondary: #a7b7c9;
-  --qe-text-muted: #72839a;
-  --qe-border: #25354b;
+  /* Elevated muted text for WCAG 2.2 AA >= 4.9:1 on #1C2A3E and >= 5.9:1 on #151F30 */
+  --qe-text-muted: #8fa3bc;
+  --qe-border: #28364a;
+
+  /* 4px-based spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Typography scale */
+  --text-page-title: 1.5rem;
+  --text-section-title: 1rem;
+  --text-kpi: 1.5rem;
+  --text-body: 0.875rem;
+  --text-label: 0.75rem;
 
   --panel-pad: 1rem;
   --cell-py: 0.55rem;
@@ -139,6 +158,17 @@
 :root.reduce-motion *::after {
   animation-duration: 0s !important;
   transition-duration: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @layer base {

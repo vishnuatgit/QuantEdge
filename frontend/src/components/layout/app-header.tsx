@@ -178,8 +178,9 @@ export function AppHeader() {
                   ))}
                 </div>
                 <p className="text-[11px] leading-relaxed text-subtle">
-                  Snapshot frozen as of {DEMO_AS_OF_LABEL}. No live exchange feeds are connected in
-                  Phase 1.
+                  Snapshot frozen as of {DEMO_AS_OF_LABEL}. Sample and split-adjusted Kaggle NSE
+                  datasets are active; configure licensed NSE/BSE/TrueData keys in{" "}
+                  <code>backend/.env</code> for live feeds.
                 </p>
               </div>
             </PopoverContent>
