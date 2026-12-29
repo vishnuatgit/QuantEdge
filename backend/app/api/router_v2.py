@@ -729,6 +729,12 @@ def get_option_chain(
     use_spot = spot
     if use_spot is None:
         try:
+            q_nse = get_provider("nse_market_watch").get_quotes([symbol])
+            use_spot = float(q_nse[0].last_price) if q_nse else None
+        except Exception:
+            use_spot = None
+    if use_spot is None:
+        try:
             q = get_provider("quantedge_sample").get_quotes([symbol])
             use_spot = float(q[0].last_price) if q else 24500.0
         except Exception:

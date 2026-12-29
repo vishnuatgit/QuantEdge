@@ -1131,7 +1131,31 @@ export default function ExecutionCenterPage() {
             </div>
 
             <div>
-              <div className="eyebrow mb-2">Recent Simulated Orders ({orders.length})</div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="eyebrow">Recent Simulated Orders ({orders.length})</div>
+                {orders.some((o) => o.status === "OPEN" || o.status === "PARTIALLY_FILLED") && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    disabled={busy || offline}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const res = await quantEdgeApi.cancelAllPaperOrders();
+                        toast.warning(`Emergency Cancel-All: cancelled ${res.cancelled_count} open order(s)`);
+                        await refresh();
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Failed to cancel open orders");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Cancel All Open
+                  </Button>
+                )}
+              </div>
               {orders.length === 0 ? (
                 <p className="rounded border border-dashed border-border p-3 text-subtle">
                   No orders recorded in this account yet.

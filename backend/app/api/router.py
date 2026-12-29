@@ -18,6 +18,7 @@ from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_
 from app.core.config import get_settings
 from app.core.database import get_db, get_schema_revision
 from app.execution.paper_engine import (
+    cancel_all_open_orders,
     cancel_paper_order,
     evaluate_deployed_strategies,
     match_open_orders_and_revalue,
@@ -1147,6 +1148,44 @@ def patch_paper_order(
         return {"id": order.id, "status": order.status, "quantity": order.quantity, "limit_price": float(order.limit_price) if order.limit_price else None}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/paper/orders/cancel-all")
+def cancel_all_paper_orders(
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
+    ids = cancel_all_open_orders(db, account_id=account.id)
+    if ids:
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="paper_order:cancel_all",
+            resource_type="paper_account",
+            resource_id=account.id,
+            details={"cancelled_count": len(ids), "cancelled_order_ids": ids},
+        )
+        db.add(
+            NotificationModel(
+                id=f"ntf-{uuid.uuid4().hex[:8]}",
+                workspace_id=ctx.workspace_id,
+                category="risk",
+                severity="warning",
+                title=f"Emergency Cancel-All: {len(ids)} Order(s) Cancelled",
+                message=f"Cancelled open paper order(s) on {account.id}: {', '.join(ids[:5])}.",
+                href="/orders",
+                read=False,
+            )
+        )
+        db.commit()
+    return {
+        "account_id": account.id,
+        "cancelled_count": len(ids),
+        "cancelled_order_ids": ids,
+    }
 
 
 @router.delete("/paper/orders/{order_id}")

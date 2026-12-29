@@ -12,7 +12,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { quantEdgeApi, type BackendAuditChainStatus, type BackendSecurityPosture } from "@/lib/api-client";
+import {
+  quantEdgeApi,
+  type BackendAuditChainStatus,
+  type BackendSecurityPosture,
+  type ComplianceReadinessResponse,
+} from "@/lib/api-client";
 
 interface SessionItem {
   id: string;
@@ -45,6 +50,7 @@ export function SecuritySessionsTab() {
   const [posture, setPosture] = React.useState<BackendSecurityPosture | null>(null);
   const [verifyingChain, setVerifyingChain] = React.useState(false);
   const [chainCheck, setChainCheck] = React.useState<BackendAuditChainStatus | null>(null);
+  const [compliance, setCompliance] = React.useState<ComplianceReadinessResponse | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -54,6 +60,12 @@ export function SecuritySessionsTab() {
         if (!active) return;
         setPosture(res);
         setChainCheck(res.audit_chain);
+      })
+      .catch(() => {});
+    quantEdgeApi
+      .getComplianceReadiness()
+      .then((res) => {
+        if (active) setCompliance(res);
       })
       .catch(() => {});
     return () => {
@@ -432,6 +444,51 @@ export function SecuritySessionsTab() {
                 );
               })}
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {compliance && (
+        <Card className="border-border bg-card">
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <ShieldCheck className="size-4 text-primary" />
+                  SEBI Retail Algo &amp; 15-System Platform Readiness
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Architecture coverage across all 15 institutional modules (v{compliance.app_version})
+                </CardDescription>
+              </div>
+              <StatusBadge label={`${compliance.active_systems_count} / 15 Systems`} tone="positive" dot />
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {compliance.sebi_controls.map((c) => (
+                <div
+                  key={c.id}
+                  className="space-y-1 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 font-medium text-foreground">{c.control}</span>
+                    <StatusBadge
+                      label={c.status}
+                      tone={
+                        c.status === "PASS"
+                          ? "positive"
+                          : c.status === "BROKER_SIDE"
+                            ? "info"
+                            : "warning"
+                      }
+                    />
+                  </div>
+                  <p className="text-[11px] text-subtle">{c.note}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-subtle">{compliance.disclaimer}</p>
           </CardContent>
         </Card>
       )}

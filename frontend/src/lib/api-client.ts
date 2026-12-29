@@ -509,6 +509,11 @@ export const quantEdgeApi = {
   }) => request<Record<string, unknown>>("/paper/orders", { method: "POST", body: JSON.stringify(body) }),
   cancelPaperOrder: (orderId: string) =>
     request<{ id: string; status: string }>(`/paper/orders/${encodeURIComponent(orderId)}`, { method: "DELETE" }),
+  cancelAllPaperOrders: () =>
+    request<{ account_id: string; cancelled_count: number; cancelled_order_ids: string[] }>(
+      "/paper/orders/cancel-all",
+      { method: "POST" },
+    ),
   matchPaperOrders: (body?: { provider_id?: string; shock_bps?: number; price_overrides?: Record<string, number> }) =>
     request<{
       account_id: string;
@@ -678,6 +683,9 @@ export const quantEdgeApi = {
       lot_size: number;
       pcr_oi: number;
       max_pain_strike: number;
+      atm_straddle_price?: number;
+      expected_move_pts?: number;
+      expected_move_pct?: number;
       data_source_type: string;
       disclaimer: string;
       chain: {
@@ -912,7 +920,168 @@ export const quantEdgeApi = {
     }),
   verifyAuditLogs: () => request<BackendAuditChainStatus>("/admin/audit-logs/verify"),
   getSecurityPosture: () => request<BackendSecurityPosture>("/security/posture"),
+  getMarketRegime: (providerId = "quantedge_sample") =>
+    request<MarketRegimeResponse>(
+      `/intelligence/market-regime?provider_id=${encodeURIComponent(providerId)}`,
+    ),
+  getStrategyHealth: (providerId = "quantedge_sample") =>
+    request<StrategyHealthResponse>(
+      `/intelligence/strategy-health?provider_id=${encodeURIComponent(providerId)}`,
+    ),
+  getQuantScreener: (params?: { preset?: string; search?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.preset) qs.set("preset", params.preset);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    return request<QuantScreenerResponse>(
+      `/intelligence/screener${qs.toString() ? `?${qs.toString()}` : ""}`,
+    );
+  },
+  askQuantAssistant: (question: string) =>
+    request<QuantAssistantResponse>("/intelligence/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+  optimizePortfolio: (body: {
+    symbols?: string[];
+    method: "equal_weight" | "risk_parity" | "min_variance" | "max_sharpe";
+    capital_inr?: number;
+    max_weight?: number;
+    target_volatility?: number;
+    provider_id?: string;
+  }) =>
+    request<PortfolioOptimizeResponse>("/portfolio/optimize", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getComplianceReadiness: () => request<ComplianceReadinessResponse>("/compliance/readiness"),
 };
+
+export interface MarketRegimeResponse {
+  regime: string;
+  label: string;
+  confidence: number;
+  summary: string;
+  metrics: {
+    vol_20d_pct: number;
+    vol_60d_pct: number;
+    ema_spread_pct: number;
+    return_20d_pct: number;
+    breadth_hl_ratio: number;
+    nifty50_advances: number;
+    nifty50_declines: number;
+    nifty50_ltp: number;
+    nifty50_change_pct: number;
+  };
+  recommended_families: string[];
+  data_sources: string[];
+}
+
+export interface StrategyHealthItem {
+  id: string;
+  name: string;
+  category: string;
+  lifecycle_status: string;
+  health_score: number | null;
+  health_status: "HEALTHY" | "WATCH" | "DEGRADED" | "UNTESTED";
+  regime_fit: "HIGH" | "MEDIUM" | "LOW";
+  sharpe_ratio: number | null;
+  max_drawdown: number | null;
+  total_return: number | null;
+  alerts: string[];
+  recommendation: string;
+}
+
+export interface StrategyHealthResponse {
+  regime: string;
+  regime_label: string;
+  summary: { total: number; healthy: number; watch: number; degraded: number; untested: number };
+  strategies: StrategyHealthItem[];
+}
+
+export interface QuantScreenerRow {
+  symbol: string;
+  instrument_id: string;
+  ltp: number;
+  change_pct: number;
+  volume: number;
+  value_cr: number;
+  week52_high: number;
+  week52_low: number;
+  dist_from_52w_high_pct: number;
+  dist_from_52w_low_pct: number;
+  intraday_range_pct: number;
+  chng_30d_pct: number;
+  chng_365d_pct: number;
+  preopen_gap_pct: number;
+  preopen_imbalance_qty: number;
+  ffm_cap_cr: number;
+  momentum_score: number;
+  anomaly_tags: string[];
+  data_classification: string;
+}
+
+export interface QuantScreenerResponse {
+  as_of: string;
+  data_classification: string;
+  preset: string;
+  total_universe: number;
+  matched_count: number;
+  counts: {
+    all: number;
+    near_52w_high: number;
+    near_52w_low: number;
+    momentum_leaders: number;
+    high_turnover: number;
+    unusual_activity: number;
+  };
+  stocks: QuantScreenerRow[];
+}
+
+export interface QuantAssistantResponse {
+  question: string;
+  intent: string;
+  answer: string;
+  highlights: { label: string; value: string; tone: "positive" | "negative" | "warning" | "info" | "neutral" }[];
+  citations: { source: string; classification: string }[];
+  suggested_followups: string[];
+  disclaimer: string;
+}
+
+export interface PortfolioOptimizeResponse {
+  method: string;
+  capital_inr: number;
+  invested_capital_inr: number;
+  cash_reserve_inr: number;
+  cash_reserve_pct: number;
+  expected_annual_return: number;
+  expected_annual_volatility: number;
+  expected_sharpe: number;
+  diversification_ratio: number;
+  target_volatility: number;
+  max_weight: number;
+  allocations: {
+    instrument_id: string;
+    symbol: string;
+    weight_pct: number;
+    target_inr: number;
+    reference_price: number;
+    price_source: string;
+    estimated_shares: number;
+    annualized_vol: number;
+  }[];
+  disclaimer: string;
+}
+
+export interface ComplianceReadinessResponse {
+  app_version: string;
+  workspace_id: string;
+  active_systems_count: number;
+  systems: { id: number; name: string; status: string; detail: string }[];
+  sebi_controls: { id: string; control: string; status: string; note: string }[];
+  audit_chain_intact: boolean;
+  disclaimer: string;
+}
 
 export interface NsePulse52WItem {
   symbol: string;

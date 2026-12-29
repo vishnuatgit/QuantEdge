@@ -23,6 +23,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Star,
   Store,
   Terminal,
@@ -49,6 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Command Center", href: "/command-center", icon: LayoutDashboard, description: "Unified ₹10L paper account & 6M portfolio simulator", requiredPermission: "dashboard:read" },
       { title: "Markets", href: "/markets", icon: CandlestickChart, description: "NSE & BSE multi-asset market monitor", requiredPermission: "market_data:read" },
+      { title: "Quant Intelligence", href: "/intelligence", icon: Sparkles, description: "Market regime, strategy health, NIFTY 50 screener & data-grounded Q&A", requiredPermission: "dashboard:read" },
       { title: "Watchlists", href: "/watchlists", icon: Star, description: "Custom symbol watchlists", requiredPermission: "market_data:read", modes: ["hybrid", "developer"] },
     ],
   },
@@ -61,6 +63,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Strategy Library", href: "/strategies", icon: Library, description: "Workspace strategies & lifecycle management", requiredPermission: "dashboard:read", modes: ["hybrid", "developer"] },
       { title: "Parameter Optimizer", href: "/optimizer", icon: Sliders, description: "Walk-forward IS/OOS anti-overfitting optimizer", requiredPermission: "backtest:run", modes: ["hybrid", "developer"] },
       { title: "Algorithm Library", href: "/algorithms", icon: Cpu, description: "25+ operational trend, momentum, volatility & statistical algorithms", requiredPermission: "market_data:read", modes: ["hybrid", "developer"] },
+      { title: "Options Terminal", href: "/options", icon: Layers, description: "Strike-wise option chain, Black-Scholes Greeks, IV solver & payoff lab", requiredPermission: "market_data:read", modes: ["hybrid", "developer"] },
     ],
   },
   {

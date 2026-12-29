@@ -353,6 +353,28 @@ def cancel_paper_order(
     return order
 
 
+def cancel_all_open_orders(
+    db: Session,
+    account_id: str,
+) -> list[str]:
+    """Cancel every OPEN or PARTIALLY_FILLED order for the given account."""
+    rows = list(
+        db.scalars(
+            select(PaperOrderModel).where(
+                PaperOrderModel.account_id == account_id,
+                PaperOrderModel.status.in_(["OPEN", "PARTIALLY_FILLED"]),
+            )
+        )
+    )
+    cancelled_ids: list[str] = []
+    for order in rows:
+        order.status = "CANCELLED"
+        cancelled_ids.append(order.id)
+    if cancelled_ids:
+        db.commit()
+    return cancelled_ids
+
+
 def match_open_orders_and_revalue(
     db: Session,
     account_id: str,

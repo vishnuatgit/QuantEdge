@@ -4,9 +4,11 @@ import { expect, test } from "@playwright/test";
 const ALL_DASHBOARD_ROUTES = [
   "/command-center",
   "/markets",
+  "/intelligence",
   "/watchlists",
   "/strategy-lab",
   "/algorithms",
+  "/options",
   "/strategies",
   "/marketplace",
   "/optimizer",

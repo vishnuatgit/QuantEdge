@@ -191,6 +191,14 @@ def generate_analytical_option_chain(
             best_strike = settle
 
     pcr_oi = round(total_pe_oi / max(1, total_ce_oi), 3)
+    atm_row = min(rows, key=lambda r: abs(r["strike"] - atm)) if rows else None
+    atm_straddle = (
+        round(float(atm_row["ce"]["price"]) + float(atm_row["pe"]["price"]), 2)
+        if atm_row
+        else 0.0
+    )
+    expected_move_pts = round(atm_straddle * 0.85, 2)
+    expected_move_pct = round((expected_move_pts / max(float(spot), 1e-4)) * 100.0, 2)
     return {
         "symbol": symbol,
         "spot": round(spot, 2),
@@ -202,6 +210,9 @@ def generate_analytical_option_chain(
         "total_pe_oi": total_pe_oi,
         "pcr_oi": pcr_oi,
         "max_pain_strike": best_strike,
+        "atm_straddle_price": atm_straddle,
+        "expected_move_pts": expected_move_pts,
+        "expected_move_pct": expected_move_pct,
         "data_source_type": "ANALYTICAL_BLACK_SCHOLES",
         "disclaimer": "Theoretical Black-Scholes pricing with deterministic illustrative OI — not a live NSE/BSE F&O feed.",
         "chain": rows,

@@ -120,6 +120,56 @@ export const SCREEN_GUIDES: Record<string, ScreenGuide> = {
       { label: "Backtest Selected Stock", href: "/backtesting" },
     ],
   },
+  "/intelligence": {
+    href: "/intelligence",
+    title: "Quant Intelligence",
+    category: "Workspace",
+    tagline: "Market regime classifier, strategy health monitor, NIFTY 50 anomaly screener & grounded Q&A.",
+    bestFor: "Turning raw NSE snapshots and workspace backtests into actionable systematic decisions.",
+    steps: [
+      "Ask the data-grounded assistant a question (or click any prompt chip) to get cited numbers.",
+      "Check the Market Regime card to see whether the market favors Trend, Mean Reversion, or Defensive strategies.",
+      "Review Strategy Health scores to spot degraded or untested strategies before paper deployment.",
+      "Filter NIFTY 50 constituents by 52W extremes, momentum, turnover, or pre-open anomalies and star symbols to watch.",
+    ],
+    proTips: [
+      "All Q&A answers are computed deterministically from stored CSV snapshots and your ledger — zero hallucinations.",
+    ],
+    modeTips: {
+      visual: "Start with the one-click Q&A prompt chips to understand market breadth in plain English.",
+      hybrid: "Align strategy deployment with the active regime and monitor Watch/Degraded alerts weekly.",
+      developer: "Query /api/v1/intelligence/* endpoints directly to automate morning research digests.",
+    },
+    nextSteps: [
+      { label: "Options Terminal", href: "/options" },
+      { label: "Paper Execution", href: "/execution" },
+    ],
+  },
+  "/options": {
+    href: "/options",
+    title: "Options Terminal",
+    category: "Strategies",
+    tagline: "Strike-wise option chain, ATM straddle expected move, Greeks/IV solver & payoff lab.",
+    bestFor: "Evaluating defined-risk F&O structures, volatility skew, and expiry breakevens safely.",
+    steps: [
+      "Select an underlying (NIFTY 50 automatically uses the official NSE CSV spot when available), expiry days, and Base IV.",
+      "Inspect the strike-wise Option Chain with ATM highlighting, PCR (OI), Max Pain, and ATM Straddle expected move.",
+      "Switch to Strategy Payoff Lab to simulate Iron Condor, Bull Call Spread, Straddle, or Covered Call expiry curves.",
+      "Use the Greeks & IV Solver to invert implied volatility from an observed option price.",
+    ],
+    proTips: [
+      "All options analytics are clearly tagged ANALYTICAL_BLACK_SCHOLES — no live F&O execution.",
+    ],
+    modeTips: {
+      visual: "Start with Iron Condor or Bull Call Spread to see capped risk/reward payoff curves.",
+      hybrid: "Compare expected move (0.85 × ATM straddle) against your short strike cushion.",
+      developer: "Integrate /api/v1/options/chain and /api/v1/options/analyze into custom volatility scripts.",
+    },
+    nextSteps: [
+      { label: "Quant Intelligence", href: "/intelligence" },
+      { label: "Portfolio Optimizer", href: "/portfolio" },
+    ],
+  },
   "/watchlists": {
     href: "/watchlists",
     title: "Watchlists",

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, TrendingUp, Wallet } from "lucide-react";
+import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, Sliders, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import { AllocationChart } from "@/components/charts/allocation-chart";
@@ -14,12 +14,15 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { PositionsTable } from "@/components/tables/positions-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
   quantEdgeApi,
   type BackendPosition,
   type BackendRiskAnalytics,
   type PaperAccountSnapshot,
+  type PortfolioOptimizeResponse,
 } from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
 import type { AllocationSlice, Position } from "@/types";
@@ -55,6 +58,34 @@ export default function PortfolioOverviewPage() {
   const [positions, setPositions] = React.useState<BackendPosition[]>([]);
   const [risk, setRisk] = React.useState<BackendRiskAnalytics | null>(null);
   const [offline, setOffline] = React.useState(false);
+
+  // Portfolio Allocation Optimizer state
+  const [optMethod, setOptMethod] = React.useState<
+    "equal_weight" | "risk_parity" | "min_variance" | "max_sharpe"
+  >("risk_parity");
+  const [optTargetVolPct, setOptTargetVolPct] = React.useState("14");
+  const [optMaxWeightPct, setOptMaxWeightPct] = React.useState("25");
+  const [optBusy, setOptBusy] = React.useState(false);
+  const [optResult, setOptResult] = React.useState<PortfolioOptimizeResponse | null>(null);
+
+  const handleRunOptimizer = async (methodOverride?: "equal_weight" | "risk_parity" | "min_variance" | "max_sharpe") => {
+    const useMethod = methodOverride ?? optMethod;
+    setOptBusy(true);
+    try {
+      const res = await quantEdgeApi.optimizePortfolio({
+        method: useMethod,
+        capital_inr: account?.total_equity ?? 1_000_000,
+        target_volatility: Math.max(0.03, Math.min(0.6, (Number(optTargetVolPct) || 14) / 100)),
+        max_weight: Math.max(0.15, Math.min(1.0, (Number(optMaxWeightPct) || 25) / 100)),
+      });
+      setOptResult(res);
+      toast.success(`Computed ${useMethod.replaceAll("_", " ")} allocation`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Portfolio optimization failed");
+    } finally {
+      setOptBusy(false);
+    }
+  };
 
   const loadData = React.useCallback(async () => {
     try {
@@ -325,6 +356,180 @@ export default function PortfolioOverviewPage() {
           <PositionsTable positions={tablePositions} />
         )}
       </div>
+
+      {/* Institutional Portfolio Allocation Optimizer */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Sliders className="size-4 text-primary" />
+                Institutional Portfolio Allocation Optimizer
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Covariance-based long-only allocation with conservative volatility targeting (never levered above 100%)
+              </CardDescription>
+            </div>
+            <StatusBadge label="v2.0 Capital Allocator" tone="info" dot />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="space-y-1">
+              <div className="eyebrow">Optimization Method</div>
+              <div
+                role="group"
+                aria-label="Portfolio optimization method"
+                className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+              >
+                {(
+                  [
+                    { id: "risk_parity", label: "Risk Parity" },
+                    { id: "min_variance", label: "Min Variance" },
+                    { id: "max_sharpe", label: "Max Sharpe" },
+                    { id: "equal_weight", label: "Equal Weight" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={optMethod === m.id}
+                    onClick={() => setOptMethod(m.id)}
+                    className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                      optMethod === m.id
+                        ? "bg-surface text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="w-28 space-y-1">
+                <Label htmlFor="opt-target-vol" className="text-[11px] text-muted-foreground">
+                  Target Vol (%)
+                </Label>
+                <Input
+                  id="opt-target-vol"
+                  type="number"
+                  min={4}
+                  max={50}
+                  step={1}
+                  value={optTargetVolPct}
+                  onChange={(e) => setOptTargetVolPct(e.target.value)}
+                  className="h-8 bg-surface-2 text-xs num"
+                />
+              </div>
+              <div className="w-28 space-y-1">
+                <Label htmlFor="opt-max-weight" className="text-[11px] text-muted-foreground">
+                  Max Weight (%)
+                </Label>
+                <Input
+                  id="opt-max-weight"
+                  type="number"
+                  min={15}
+                  max={100}
+                  step={5}
+                  value={optMaxWeightPct}
+                  onChange={(e) => setOptMaxWeightPct(e.target.value)}
+                  className="h-8 bg-surface-2 text-xs num"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={optBusy || offline}
+                onClick={() => void handleRunOptimizer()}
+              >
+                {optBusy ? "Optimizing..." : "Optimize ₹10L Allocation"}
+              </Button>
+            </div>
+          </div>
+
+          {optResult && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 num">
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Exp. Return</div>
+                  <div className="mt-0.5 font-semibold text-positive">
+                    {formatPercent(optResult.expected_annual_return)}
+                  </div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Exp. Volatility</div>
+                  <div className="mt-0.5 font-semibold text-foreground">
+                    {formatPercent(optResult.expected_annual_volatility, { signed: false })}
+                  </div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Exp. Sharpe</div>
+                  <div className="mt-0.5 font-semibold text-foreground">
+                    {optResult.expected_sharpe.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Diversification</div>
+                  <div className="mt-0.5 font-semibold text-primary">
+                    {optResult.diversification_ratio.toFixed(2)}×
+                  </div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Cash Reserve</div>
+                  <div className="mt-0.5 font-semibold text-foreground">
+                    {formatMoney(optResult.cash_reserve_inr, { decimals: 0 })} ({optResult.cash_reserve_pct.toFixed(1)}%)
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-surface-2 text-[10px] font-semibold text-subtle uppercase">
+                    <tr>
+                      <th className="px-3 py-2">Instrument</th>
+                      <th className="px-3 py-2 text-right">Target Weight</th>
+                      <th className="px-3 py-2 text-right">Target INR</th>
+                      <th className="px-3 py-2 text-right">Ref Price</th>
+                      <th className="px-3 py-2 text-right">Est. Shares</th>
+                      <th className="px-3 py-2 text-right">Ann. Vol</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50 num">
+                    {optResult.allocations.map((a) => (
+                      <tr key={a.instrument_id} className="hover:bg-surface-2/40">
+                        <td className="px-3 py-2 font-semibold text-foreground">
+                          {a.symbol}{" "}
+                          <span className="ml-1 rounded bg-surface-2 px-1 py-0.5 text-[9px] font-medium text-subtle">
+                            {a.price_source === "CSV_IMPORTED" ? "NSE CSV" : "SIM"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold text-primary">
+                          {a.weight_pct.toFixed(2)}%
+                        </td>
+                        <td className="px-3 py-2 text-right text-foreground">
+                          {formatMoney(a.target_inr, { decimals: 0 })}
+                        </td>
+                        <td className="px-3 py-2 text-right text-muted-foreground">
+                          ₹{a.reference_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="px-3 py-2 text-right font-medium text-foreground">
+                          {a.estimated_shares}
+                        </td>
+                        <td className="px-3 py-2 text-right text-muted-foreground">
+                          {a.annualized_vol.toFixed(1)}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-subtle">{optResult.disclaimer}</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
