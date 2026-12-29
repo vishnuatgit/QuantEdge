@@ -70,6 +70,7 @@ export default function ExecutionCenterPage() {
   const [confirmKillOpen, setConfirmKillOpen] = React.useState(false);
 
   // Order ticket state
+  const [quoteProvider, setQuoteProvider] = React.useState<"nse_market_watch" | "quantedge_sample">("nse_market_watch");
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [side, setSide] = React.useState<"BUY" | "SELL">("BUY");
   const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT">("MARKET");
@@ -78,13 +79,15 @@ export default function ExecutionCenterPage() {
   const [stopPrice, setStopPrice] = React.useState("");
   const [riskStopPct, setRiskStopPct] = React.useState(2);
   const [refPrice, setRefPrice] = React.useState<number | null>(null);
+  const [quoteMissing, setQuoteMissing] = React.useState(false);
   const [preview, setPreview] = React.useState<BackendOrderPreviewResponse | null>(null);
 
   const numLimit = Number(limitPrice);
   const numStop = Number(stopPrice);
   const needsLimit = orderType === "LIMIT" || orderType === "STOP_LIMIT";
   const needsStop = orderType === "STOP" || orderType === "STOP_LIMIT";
-  const previewParamsMissing = (needsLimit && !(numLimit > 0)) || (needsStop && !(numStop > 0));
+  const previewParamsMissing =
+    quoteMissing || (needsLimit && !(numLimit > 0)) || (needsStop && !(numStop > 0));
 
   React.useEffect(() => {
     let active = true;
@@ -100,6 +103,7 @@ export default function ExecutionCenterPage() {
           quantity: Math.max(1, quantity),
           limit_price: needsLimit && numLimit > 0 ? numLimit : undefined,
           stop_price: needsStop && numStop > 0 ? numStop : undefined,
+          provider_id: quoteProvider,
         })
         .then((res) => {
           if (active) setPreview(res);
@@ -121,6 +125,7 @@ export default function ExecutionCenterPage() {
     numStop,
     needsLimit,
     needsStop,
+    quoteProvider,
     previewParamsMissing,
     activeWorkspace.id,
     activeUserId,
@@ -130,19 +135,27 @@ export default function ExecutionCenterPage() {
   React.useEffect(() => {
     let active = true;
     quantEdgeApi
-      .getQuotes([instrumentId], "quantedge_sample")
+      .getQuotes([instrumentId], quoteProvider)
       .then((res) => {
         if (!active) return;
         const first = res.quotes[0] as { last_price?: number } | undefined;
-        setRefPrice(typeof first?.last_price === "number" ? first.last_price : null);
+        if (typeof first?.last_price === "number") {
+          setRefPrice(first.last_price);
+          setQuoteMissing(false);
+        } else {
+          setRefPrice(null);
+          setQuoteMissing(true);
+        }
       })
       .catch(() => {
-        if (active) setRefPrice(null);
+        if (!active) return;
+        setRefPrice(null);
+        setQuoteMissing(true);
       });
     return () => {
       active = false;
     };
-  }, [instrumentId]);
+  }, [instrumentId, quoteProvider]);
 
   const roundTick = (price: number) => (Math.round(price * 20) / 20).toFixed(2);
   const availableCash = account?.available_cash ?? 1_000_000;
@@ -193,7 +206,7 @@ export default function ExecutionCenterPage() {
       } else {
         setLimitPrice("");
         quantEdgeApi
-          .getQuotes([preset.instrumentId], "quantedge_sample")
+          .getQuotes([preset.instrumentId], quoteProvider)
           .then((res) => {
             const q = res.quotes[0] as { last_price?: number } | undefined;
             if (typeof q?.last_price === "number") {
@@ -284,7 +297,7 @@ export default function ExecutionCenterPage() {
         quantity: Number(quantity),
         limit_price: needsLimit && limitPrice ? Number(limitPrice) : undefined,
         stop_price: needsStop && stopPrice ? Number(stopPrice) : undefined,
-        provider_id: "quantedge_sample",
+        provider_id: quoteProvider,
       });
       if (res.status === "REJECTED") {
         toast.error(`Order Rejected: ${String(res.rejection_reason ?? "Risk check failed")}`);
@@ -705,6 +718,36 @@ export default function ExecutionCenterPage() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="exec-price-feed" className="text-xs">Price Feed</Label>
+                <Select
+                  value={quoteProvider}
+                  onValueChange={(v) => setQuoteProvider(v as "nse_market_watch" | "quantedge_sample")}
+                >
+                  <SelectTrigger id="exec-price-feed" aria-label="Order price feed" className="h-8 bg-surface-2 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="nse_market_watch">Official NSE Snapshot (CSV_IMPORTED)</SelectItem>
+                    <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {quoteMissing && quoteProvider === "nse_market_watch" && (
+                  <div className="flex items-center justify-between gap-2 rounded border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-warning">
+                      Symbol not in uploaded NSE NIFTY 50 CSV snapshot
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuoteProvider("quantedge_sample")}
+                      className="shrink-0 font-semibold text-foreground underline hover:text-primary"
+                    >
+                      Switch to Sample Dataset
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1">

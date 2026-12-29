@@ -887,7 +887,7 @@ export const quantEdgeApi = {
     }),
   getNseMarketPulse: () => request<NseMarketPulseResponse>("/market-data/nse-pulse"),
   uploadNseMarketPulse: (
-    feedType: "gainers" | "losers" | "52w_high" | "52w_low",
+    feedType: "gainers" | "losers" | "52w_high" | "52w_low" | "nifty50" | "preopen",
     csvContent: string,
   ) =>
     request<NseMarketPulseResponse & { uploaded_feed: string; uploaded_rows: number }>(
@@ -942,6 +942,51 @@ export interface NsePulseMoverItem {
   data_classification: string;
 }
 
+export interface NsePulseNifty50Item {
+  symbol: string;
+  is_index: boolean;
+  open: number;
+  high: number;
+  low: number;
+  prev_close: number;
+  ltp: number;
+  indicative_vwap: number | null;
+  change: number;
+  change_pct: number;
+  volume: number;
+  value_inr: number;
+  value_cr: number;
+  week52_high: number;
+  week52_low: number;
+  chng_30d_pct: number;
+  chng_365d_pct: number;
+  exchange: string;
+  data_classification: string;
+}
+
+export interface NsePulsePreOpenItem {
+  symbol: string;
+  prev_close: number;
+  best_bid_qty: number;
+  best_bid_price: number;
+  best_ask_price: number;
+  best_ask_qty: number;
+  bid_ask_spread: number;
+  change: number;
+  change_pct: number;
+  final_price: number;
+  final_volume: number;
+  value_inr: number;
+  value_cr: number;
+  ffm_cap_inr: number;
+  ffm_cap_cr: number;
+  imbalance_qty: number;
+  week52_high: number;
+  week52_low: number;
+  exchange: string;
+  data_classification: string;
+}
+
 export interface NseMarketPulseResponse {
   as_of: string;
   exchange: string;
@@ -956,11 +1001,24 @@ export interface NseMarketPulseResponse {
     top_loser: NsePulseMoverItem | null;
     gainers_turnover_cr: number;
     losers_turnover_cr: number;
+    nifty50_index?: NsePulseNifty50Item | null;
+    nifty50_count?: number;
+    nifty50_advances?: number;
+    nifty50_declines?: number;
+    nifty50_unchanged?: number;
+    nifty50_total_turnover_cr?: number;
+    preopen_count?: number;
+    preopen_total_value_cr?: number;
+    preopen_top_gap_up?: NsePulsePreOpenItem | null;
+    preopen_top_gap_down?: NsePulsePreOpenItem | null;
   };
   top_gainers: NsePulseMoverItem[];
   top_losers: NsePulseMoverItem[];
   week52_highs: NsePulse52WItem[];
   week52_lows: NsePulse52WItem[];
+  nifty50_index?: NsePulseNifty50Item | null;
+  nifty50_constituents?: NsePulseNifty50Item[];
+  preopen_market?: NsePulsePreOpenItem[];
 }
 
 export interface AuthSessionPayload {

@@ -46,7 +46,9 @@ export default function DataSourcesPage() {
 
   // NSE Market Pulse CSV snapshot uploader state
   const [pulseSnapshot, setPulseSnapshot] = React.useState<NseMarketPulseResponse | null>(null);
-  const [pulseFeedType, setPulseFeedType] = React.useState<"gainers" | "losers" | "52w_high" | "52w_low">("gainers");
+  const [pulseFeedType, setPulseFeedType] = React.useState<
+    "gainers" | "losers" | "52w_high" | "52w_low" | "nifty50" | "preopen"
+  >("nifty50");
   const [pulseFile, setPulseFile] = React.useState<File | null>(null);
   const [pulseUploading, setPulseUploading] = React.useState(false);
 
@@ -486,11 +488,12 @@ export default function DataSourcesPage() {
             <div>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <Upload className="size-4 text-primary" />
-                Update NSE Market Pulse CSV Snapshot (52W High/Low, Gainers, Losers)
+                Update NSE Market Pulse CSV Snapshot (6 Official Feeds)
               </CardTitle>
               <CardDescription className="mt-1 text-xs">
-                Upload fresh official NSE India Market Pulse CSV exports to update live breadth on{" "}
-                <code>/command-center</code> and <code>/markets#nse-pulse</code>. Stored as{" "}
+                Upload fresh official NSE India CSV exports (NIFTY 50 Market Watch, Pre-Open Book,
+                Top Gainers/Losers, 52W High/Low) to update <code>/command-center</code>,{" "}
+                <code>/markets</code>, and <code>/execution</code>. Stored as{" "}
                 <code>CSV_IMPORTED</code>.
               </CardDescription>
             </div>
@@ -507,6 +510,8 @@ export default function DataSourcesPage() {
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs">
               <StatusBadge label={`NSE · ${pulseSnapshot.data_classification}`} tone="info" dot />
               <span className="text-muted-foreground tabular-nums">
+                <strong className="text-foreground">{pulseSnapshot.summary.nifty50_count ?? 0}</strong> NIFTY 50 ·{" "}
+                <strong className="text-foreground">{pulseSnapshot.summary.preopen_count ?? 0}</strong> Pre-Open ·{" "}
                 <strong className="text-foreground">{pulseSnapshot.summary.high_52w_count}</strong> 52W Highs ·{" "}
                 <strong className="text-foreground">{pulseSnapshot.summary.low_52w_count}</strong> 52W Lows ·{" "}
                 <strong className="text-foreground">{pulseSnapshot.top_gainers.length}</strong> Gainers ·{" "}
@@ -516,19 +521,23 @@ export default function DataSourcesPage() {
             </div>
           )}
 
-          <form onSubmit={handlePulseUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <div className="space-y-1">
+          <form onSubmit={handlePulseUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="min-w-0 space-y-1 sm:col-span-4">
               <Label htmlFor="pulse-feed-type" className="text-xs">Feed Type</Label>
               <Select
                 value={pulseFeedType}
                 onValueChange={(v) =>
-                  setPulseFeedType(v as "gainers" | "losers" | "52w_high" | "52w_low")
+                  setPulseFeedType(
+                    v as "gainers" | "losers" | "52w_high" | "52w_low" | "nifty50" | "preopen",
+                  )
                 }
               >
-                <SelectTrigger id="pulse-feed-type" className="h-8 bg-surface-2 text-xs">
+                <SelectTrigger id="pulse-feed-type" className="h-8 w-full min-w-0 bg-surface-2 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="nifty50">NIFTY 50 Market Watch</SelectItem>
+                  <SelectItem value="preopen">Pre-Open Book (NIFTY 50)</SelectItem>
                   <SelectItem value="gainers">Top Gainers</SelectItem>
                   <SelectItem value="losers">Top Losers</SelectItem>
                   <SelectItem value="52w_high">52-Week Highs</SelectItem>
@@ -537,18 +546,18 @@ export default function DataSourcesPage() {
               </Select>
             </div>
 
-            <div className="space-y-1 sm:col-span-2">
+            <div className="min-w-0 space-y-1 sm:col-span-5">
               <Label htmlFor="pulse-csv-file" className="text-xs">NSE Market Pulse CSV</Label>
               <Input
                 id="pulse-csv-file"
                 type="file"
                 accept=".csv,text/csv"
                 onChange={(e) => setPulseFile(e.target.files?.[0] ?? null)}
-                className="h-8 bg-surface-2 text-xs"
+                className="h-8 w-full min-w-0 bg-surface-2 text-xs"
               />
             </div>
 
-            <div className="flex items-end">
+            <div className="flex items-end sm:col-span-3">
               <Button
                 type="submit"
                 size="sm"

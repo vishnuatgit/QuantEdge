@@ -28,6 +28,7 @@ interface InstRow {
   last_price?: number;
   change_pct?: number;
   volume?: number;
+  quote_source?: "CSV_IMPORTED" | "SIMULATED";
 }
 
 export default function MarketsPage() {
@@ -46,10 +47,22 @@ export default function MarketsPage() {
       const instRes = await quantEdgeApi.listInstruments();
       const raw = instRes.instruments as unknown as InstRow[];
       const ids = raw.map((r) => r.id);
-      const qRes = await quantEdgeApi.getQuotes(ids, "quantedge_sample").catch(() => ({ quotes: [] }));
-      const qMap = new Map<string, { last_price: number; change_pct: number; volume: number }>();
+      const nseIds = ids.filter((id) => id.startsWith("NSE:"));
+      const [qRes, nseRes] = await Promise.all([
+        quantEdgeApi.getQuotes(ids, "quantedge_sample").catch(() => ({ quotes: [] })),
+        nseIds.length > 0
+          ? quantEdgeApi.getQuotes(nseIds, "nse_market_watch").catch(() => ({ quotes: [] }))
+          : Promise.resolve({ quotes: [] }),
+      ]);
+      const qMap = new Map<
+        string,
+        { last_price: number; change_pct: number; volume: number; quote_source: "CSV_IMPORTED" | "SIMULATED" }
+      >();
       for (const q of qRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
-        qMap.set(q.instrument_id, q);
+        qMap.set(q.instrument_id, { ...q, quote_source: "SIMULATED" });
+      }
+      for (const q of nseRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
+        qMap.set(q.instrument_id, { ...q, quote_source: "CSV_IMPORTED" });
       }
       setInstruments(
         raw.map((r) => {
@@ -59,6 +72,7 @@ export default function MarketsPage() {
             last_price: q?.last_price,
             change_pct: q?.change_pct,
             volume: q?.volume,
+            quote_source: q?.quote_source,
           };
         }),
       );
@@ -75,21 +89,35 @@ export default function MarketsPage() {
       .then(async (instRes) => {
         if (!active) return;
         const raw = instRes.instruments as unknown as InstRow[];
-        const qRes = await quantEdgeApi
-          .getQuotes(
-            raw.map((r) => r.id),
-            "quantedge_sample",
-          )
-          .catch(() => ({ quotes: [] }));
+        const ids = raw.map((r) => r.id);
+        const nseIds = ids.filter((id) => id.startsWith("NSE:"));
+        const [qRes, nseRes] = await Promise.all([
+          quantEdgeApi.getQuotes(ids, "quantedge_sample").catch(() => ({ quotes: [] })),
+          nseIds.length > 0
+            ? quantEdgeApi.getQuotes(nseIds, "nse_market_watch").catch(() => ({ quotes: [] }))
+            : Promise.resolve({ quotes: [] }),
+        ]);
         if (!active) return;
-        const qMap = new Map<string, { last_price: number; change_pct: number; volume: number }>();
+        const qMap = new Map<
+          string,
+          { last_price: number; change_pct: number; volume: number; quote_source: "CSV_IMPORTED" | "SIMULATED" }
+        >();
         for (const q of qRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
-          qMap.set(q.instrument_id, q);
+          qMap.set(q.instrument_id, { ...q, quote_source: "SIMULATED" });
+        }
+        for (const q of nseRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
+          qMap.set(q.instrument_id, { ...q, quote_source: "CSV_IMPORTED" });
         }
         setInstruments(
           raw.map((r) => {
             const q = qMap.get(r.id);
-            return { ...r, last_price: q?.last_price, change_pct: q?.change_pct, volume: q?.volume };
+            return {
+              ...r,
+              last_price: q?.last_price,
+              change_pct: q?.change_pct,
+              volume: q?.volume,
+              quote_source: q?.quote_source,
+            };
           }),
         );
         setOffline(false);
@@ -244,9 +272,18 @@ export default function MarketsPage() {
                   )}
                 >
                   <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span className="font-semibold text-foreground">{inst.symbol}</span>
                       <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle">{inst.exchange}</span>
+                      {inst.quote_source === "CSV_IMPORTED" ? (
+                        <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">
+                          NSE CSV
+                        </span>
+                      ) : inst.quote_source === "SIMULATED" ? (
+                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[9px] font-medium text-subtle">
+                          SIM
+                        </span>
+                      ) : null}
                     </div>
                     <div className="max-w-[200px] truncate text-[11px] text-subtle">{inst.name}</div>
                   </td>

@@ -22,11 +22,11 @@ import { Input } from "@/components/ui/input";
 import { quantEdgeApi, type NseMarketPulseResponse } from "@/lib/api-client";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 
-type PulseView = "gainers" | "losers" | "52w_high" | "52w_low";
+type PulseView = "nifty50" | "preopen" | "gainers" | "losers" | "52w_high" | "52w_low";
 
 export function NseMarketPulsePanel() {
   const [pulse, setPulse] = React.useState<NseMarketPulseResponse | null>(null);
-  const [view, setView] = React.useState<PulseView>("gainers");
+  const [view, setView] = React.useState<PulseView>("nifty50");
   const [query, setQuery] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -103,6 +103,14 @@ export function NseMarketPulsePanel() {
       ),
     [pulse, q],
   );
+  const filteredNifty50 = React.useMemo(
+    () => (pulse?.nifty50_constituents ?? []).filter((r) => !q || r.symbol.toLowerCase().includes(q)),
+    [pulse, q],
+  );
+  const filteredPreopen = React.useMemo(
+    () => (pulse?.preopen_market ?? []).filter((r) => !q || r.symbol.toLowerCase().includes(q)),
+    [pulse, q],
+  );
 
   if (error) {
     return (
@@ -169,6 +177,72 @@ export function NseMarketPulsePanel() {
       </CardHeader>
 
       <CardContent className="space-y-4">
+        {/* Official NIFTY 50 Snapshot Strip */}
+        {pulse.nifty50_index && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <div>
+                <div className="text-[10px] font-semibold tracking-wider text-primary uppercase">
+                  NIFTY 50 · Official CSV Snapshot
+                </div>
+                <div className="mt-0.5 flex items-baseline gap-2 num">
+                  <span className="text-xl font-bold text-foreground">
+                    {pulse.nifty50_index.ltp.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      pulse.nifty50_index.change >= 0 ? "text-positive" : "text-negative"
+                    }`}
+                  >
+                    {pulse.nifty50_index.change >= 0 ? "+" : ""}
+                    {pulse.nifty50_index.change.toFixed(2)} (
+                    {formatPercent(pulse.nifty50_index.change_pct / 100)})
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[11px] sm:grid-cols-4 num">
+              <div>
+                <span className="text-subtle">O / H / L</span>
+                <div className="font-medium text-foreground">
+                  {pulse.nifty50_index.open.toLocaleString("en-IN")} /{" "}
+                  {pulse.nifty50_index.high.toLocaleString("en-IN")} /{" "}
+                  {pulse.nifty50_index.low.toLocaleString("en-IN")}
+                </div>
+              </div>
+              <div>
+                <span className="text-subtle">Indicative VWAP</span>
+                <div className="font-medium text-foreground">
+                  {pulse.nifty50_index.indicative_vwap
+                    ? pulse.nifty50_index.indicative_vwap.toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                      })
+                    : "—"}
+                </div>
+              </div>
+              <div>
+                <span className="text-subtle">52W Range</span>
+                <div className="font-medium text-foreground">
+                  {pulse.nifty50_index.week52_low.toLocaleString("en-IN")} –{" "}
+                  {pulse.nifty50_index.week52_high.toLocaleString("en-IN")}
+                </div>
+              </div>
+              <div>
+                <span className="text-subtle">Turnover / Breadth</span>
+                <div className="font-medium text-foreground">
+                  ₹{pulse.nifty50_index.value_cr.toLocaleString("en-IN")} Cr ·{" "}
+                  <span className="text-positive">{summary.nifty50_advances ?? 0}A</span> /{" "}
+                  <span className="text-negative">{summary.nifty50_declines ?? 0}D</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Breadth & Key Stats */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-lg border border-border/70 bg-surface-2/50 p-3">
@@ -243,6 +317,8 @@ export function NseMarketPulsePanel() {
           >
             {(
               [
+                { id: "nifty50", label: `NIFTY 50 (${pulse.nifty50_constituents?.length ?? 0})` },
+                { id: "preopen", label: `Pre-Open Book (${pulse.preopen_market?.length ?? 0})` },
                 { id: "gainers", label: `Top Gainers (${pulse.top_gainers.length})` },
                 { id: "losers", label: `Top Losers (${pulse.top_losers.length})` },
                 { id: "52w_high", label: `52W Highs (${pulse.week52_highs.length})` },
@@ -282,7 +358,148 @@ export function NseMarketPulsePanel() {
 
         {/* Tables */}
         <div className="max-h-[420px] overflow-auto rounded-lg border border-border">
-          {view === "gainers" || view === "losers" ? (
+          {view === "nifty50" ? (
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-surface-2 text-[11px] font-semibold text-subtle uppercase">
+                <tr>
+                  <th className="px-3 py-2">Symbol</th>
+                  <th className="px-3 py-2 text-right">Open</th>
+                  <th className="px-3 py-2 text-right">High</th>
+                  <th className="px-3 py-2 text-right">Low</th>
+                  <th className="px-3 py-2 text-right">LTP (₹)</th>
+                  <th className="px-3 py-2 text-right">% Chg</th>
+                  <th className="px-3 py-2 text-right">Volume</th>
+                  <th className="px-3 py-2 text-right">Value (Cr)</th>
+                  <th className="hidden px-3 py-2 text-right lg:table-cell">52W L / H</th>
+                  <th className="hidden px-3 py-2 text-right md:table-cell">30D %</th>
+                  <th className="hidden px-3 py-2 text-right md:table-cell">365D %</th>
+                  <th className="px-3 py-2 text-right">Watch</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {filteredNifty50.map((row) => (
+                  <tr key={row.symbol} className="hover:bg-surface-2/40">
+                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.open, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.high, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.low, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium num text-foreground">
+                      {formatPrice(row.ltp, "INR")}
+                    </td>
+                    <td
+                      className={`px-3 py-2 text-right font-semibold num ${
+                        row.change_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.change_pct / 100)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatCompact(row.volume)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-foreground">
+                      ₹{row.value_cr.toFixed(2)}
+                    </td>
+                    <td className="hidden px-2.5 py-2 text-right num text-subtle xl:table-cell">
+                      {row.week52_low.toLocaleString("en-IN")} /{" "}
+                      {row.week52_high.toLocaleString("en-IN")}
+                    </td>
+                    <td
+                      className={`hidden px-3 py-2 text-right num md:table-cell ${
+                        row.chng_30d_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.chng_30d_pct / 100)}
+                    </td>
+                    <td
+                      className={`hidden px-3 py-2 text-right num md:table-cell ${
+                        row.chng_365d_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.chng_365d_pct / 100)}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Add NSE:${row.symbol} to watchlist`}
+                        onClick={() => void handleWatchSymbol(row.symbol)}
+                      >
+                        <Star className="size-3.5 text-subtle hover:text-primary" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : view === "preopen" ? (
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-surface-2 text-[11px] font-semibold text-subtle uppercase">
+                <tr>
+                  <th className="px-3 py-2">Symbol</th>
+                  <th className="px-3 py-2 text-right">Prev Close</th>
+                  <th className="px-3 py-2 text-right">Best Bid (Qty @ ₹)</th>
+                  <th className="px-3 py-2 text-right">Best Ask (₹ @ Qty)</th>
+                  <th className="px-3 py-2 text-right">Final Open (₹)</th>
+                  <th className="px-3 py-2 text-right">% Chg</th>
+                  <th className="px-3 py-2 text-right">Final Vol</th>
+                  <th className="px-3 py-2 text-right">Value (Cr)</th>
+                  <th className="hidden px-2.5 py-2 text-right xl:table-cell">FFM Cap (Cr)</th>
+                  <th className="px-3 py-2 text-right">Watch</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {filteredPreopen.map((row) => (
+                  <tr key={row.symbol} className="hover:bg-surface-2/40">
+                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.prev_close, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-positive">
+                      {row.best_bid_qty.toLocaleString("en-IN")} @ {row.best_bid_price.toFixed(2)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-negative">
+                      {row.best_ask_price.toFixed(2)} @ {row.best_ask_qty.toLocaleString("en-IN")}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium num text-foreground">
+                      {formatPrice(row.final_price, "INR")}
+                    </td>
+                    <td
+                      className={`px-3 py-2 text-right font-semibold num ${
+                        row.change_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.change_pct / 100)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatCompact(row.final_volume)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-foreground">
+                      ₹{row.value_cr.toFixed(2)}
+                    </td>
+                    <td className="hidden px-2.5 py-2 text-right num text-subtle xl:table-cell">
+                      ₹{Math.round(row.ffm_cap_cr).toLocaleString("en-IN")}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Add NSE:${row.symbol} to watchlist`}
+                        onClick={() => void handleWatchSymbol(row.symbol)}
+                      >
+                        <Star className="size-3.5 text-subtle hover:text-primary" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : view === "gainers" || view === "losers" ? (
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-surface-2 text-[11px] font-semibold text-subtle uppercase">
                 <tr>
@@ -453,7 +670,35 @@ export function NseMarketPulseSummaryCard() {
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {pulse.nifty50_index && (
+          <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-primary uppercase">NIFTY 50 Index</span>
+              <span className="font-mono text-[10px] text-subtle">MW-NIFTY-50</span>
+            </div>
+            <div className="flex items-baseline gap-2 num">
+              <span className="text-base font-bold text-foreground">
+                {pulse.nifty50_index.ltp.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              </span>
+              <span
+                className={`text-xs font-semibold ${
+                  pulse.nifty50_index.change_pct >= 0 ? "text-positive" : "text-negative"
+                }`}
+              >
+                {formatPercent(pulse.nifty50_index.change_pct / 100)}
+              </span>
+            </div>
+            <div className="flex justify-between text-[11px] text-muted-foreground num">
+              <span>
+                <strong className="text-positive">{summary.nifty50_advances ?? 0}</strong> Adv ·{" "}
+                <strong className="text-negative">{summary.nifty50_declines ?? 0}</strong> Dec
+              </span>
+              <span>₹{pulse.nifty50_index.value_cr.toLocaleString("en-IN")} Cr</span>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-2 rounded-lg border border-border/60 bg-surface-2/40 p-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-foreground">52-Week Extremes</span>
