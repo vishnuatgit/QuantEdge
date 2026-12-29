@@ -20,9 +20,9 @@ Every tool, library, database, monitoring component, and data source in this com
   - Add an **Active Sessions & Security** tab inside `/settings` wired to `/auth/sessions`, `/auth/sessions/revoke-all`, and password change.
   - Add downloadable CSV paper-account ledger and trade history statements (stdlib, $0).
 
-- **Day 4 — Legal Free Indian EOD Data Pipeline & NSE/BSE Exchange Calendar**
-  - Build a validated official **NSE/BSE publicly downloadable EOD Bhavcopy CSV** importer + reusable corporate-action (split/bonus) adjuster with unit tests.
-  - Bundle a static `Asia/Kolkata` NSE/BSE trading holiday calendar and `09:15–15:30 IST` session gate.
+- **Day 4 ✅ DONE — Legal Free Indian EOD Data Pipeline & NSE/BSE Exchange Calendar**
+  - Built official **NSE/BSE publicly downloadable EOD Bhavcopy CSV** importer (`bhavcopy_importer.py`, auto-detects `nse_udiff`, `bse_udiff`, `nse_legacy`, and `bse_legacy` schemas with strict NSE/BSE identity separation) + reusable backward split/bonus corporate-action adjuster (`corporate_actions.py`, reused by `ingest_kaggle_nifty50.py`).
+  - Added static `Asia/Kolkata` NSE/BSE trading holiday calendar (2025–2027) & `09:15–15:30 IST` session gate (`exchange_calendar.py`), optional `enforce_market_hours` gate in paper trading, new API routes (`/market-data/calendar`, `/market-data/corporate-actions`, `/market-data/import-bhavcopy`), and live UI on `/data-sources`.
 
 - **Day 5 — Background Paper-Trading Worker & Hardened Python Sandbox**
   - Add a free Redis-coordinated background worker loop to automatically match open `LIMIT`/`STOP`/`STOP_LIMIT` orders, mark positions to market, and run deployed paper strategies independently of the UI.

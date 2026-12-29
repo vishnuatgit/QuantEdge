@@ -3,6 +3,10 @@
 from sqlalchemy.orm import Session
 
 from app.market_data.base import DataUnavailableError, MarketDataProvider, OHLCVBar, ProviderMetadata
+from app.market_data.bhavcopy_importer import (
+    EOD_BHAVCOPY_PROVIDER_METADATA,
+    read_eod_bhavcopy_candles,
+)
 from app.market_data.csv_adapter import CSV_PROVIDER_METADATA, read_imported_candles
 from app.market_data.licensed_adapters import BSEOfficialAdapter, NSEOfficialAdapter, TrueDataAdapter
 from app.market_data.sample_adapter import INDIAN_INSTRUMENT_CATALOG, SampleHistoricalAdapter
@@ -26,6 +30,7 @@ def list_provider_metadata() -> list[ProviderMetadata]:
         _nse_adapter.metadata,
         _bse_adapter.metadata,
         _truedata_adapter.metadata,
+        EOD_BHAVCOPY_PROVIDER_METADATA,
         CSV_PROVIDER_METADATA,
         _sample_adapter.metadata,
     ]
@@ -51,6 +56,8 @@ def fetch_historical_bars(
     """
     if provider_id == "csv_imported":
         return read_imported_candles(db, instrument_id, timeframe, start_date, end_date)
+    if provider_id == "eod_bhavcopy":
+        return read_eod_bhavcopy_candles(db, instrument_id, timeframe, start_date, end_date)
     provider = get_provider(provider_id)
     return provider.get_historical_ohlcv(instrument_id, timeframe, start_date, end_date)
 

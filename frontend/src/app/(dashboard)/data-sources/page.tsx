@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Database, RefreshCw, Upload } from "lucide-react";
+import { AlertTriangle, Calendar, Database, FileSpreadsheet, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -17,20 +17,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { quantEdgeApi, type BackendProviderMeta } from "@/lib/api-client";
+import {
+  quantEdgeApi,
+  type BackendBhavcopyImportResponse,
+  type BackendMarketCalendarResponse,
+  type BackendProviderMeta,
+} from "@/lib/api-client";
 
 export default function DataSourcesPage() {
   const [providers, setProviders] = React.useState<BackendProviderMeta[]>([]);
+  const [calendar, setCalendar] = React.useState<BackendMarketCalendarResponse | null>(null);
   const [offline, setOffline] = React.useState(false);
+
+  // Single-instrument OHLCV CSV state
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [timeframe, setTimeframe] = React.useState("1d");
   const [file, setFile] = React.useState<File | null>(null);
   const [uploading, setUploading] = React.useState(false);
 
+  // Official NSE/BSE EOD Bhavcopy CSV state
+  const [bhavFile, setBhavFile] = React.useState<File | null>(null);
+  const [tradeDate, setTradeDate] = React.useState("");
+  const [applyCorpActions, setApplyCorpActions] = React.useState(true);
+  const [bhavUploading, setBhavUploading] = React.useState(false);
+  const [bhavSummary, setBhavSummary] = React.useState<BackendBhavcopyImportResponse | null>(null);
+
   const load = React.useCallback(async () => {
     try {
-      const res = await quantEdgeApi.getProviders();
-      setProviders(res.providers);
+      const [provRes, calRes] = await Promise.all([
+        quantEdgeApi.getProviders(),
+        quantEdgeApi.getMarketCalendar(),
+      ]);
+      setProviders(provRes.providers);
+      setCalendar(calRes);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -39,11 +58,11 @@ export default function DataSourcesPage() {
 
   React.useEffect(() => {
     let active = true;
-    quantEdgeApi
-      .getProviders()
-      .then((res) => {
+    Promise.all([quantEdgeApi.getProviders(), quantEdgeApi.getMarketCalendar()])
+      .then(([provRes, calRes]) => {
         if (!active) return;
-        setProviders(res.providers);
+        setProviders(provRes.providers);
+        setCalendar(calRes);
         setOffline(false);
       })
       .catch(() => {
@@ -53,6 +72,27 @@ export default function DataSourcesPage() {
       active = false;
     };
   }, []);
+
+  const handleBhavcopyUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bhavFile) return;
+    setBhavUploading(true);
+    try {
+      const res = await quantEdgeApi.importBhavcopy(bhavFile, {
+        tradeDate: tradeDate.trim() || undefined,
+        applyCorporateActions: applyCorpActions,
+      });
+      setBhavSummary(res);
+      toast.success(
+        `Imported ${res.inserted_rows} ${res.exchange} EOD bars (${res.detected_format})`,
+      );
+      setBhavFile(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bhavcopy import failed");
+    } finally {
+      setBhavUploading(false);
+    }
+  };
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,11 +111,19 @@ export default function DataSourcesPage() {
     }
   };
 
+  const session = calendar?.session;
+  const sessionTone =
+    session?.nse_equity === "OPEN"
+      ? "positive"
+      : session?.nse_equity === "PRE_OPEN" || session?.nse_equity === "POST_CLOSE"
+        ? "warning"
+        : "neutral";
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Data Sources"
-        description="Provider-independent Indian market data adapters (NSE, BSE, TrueData, CSV Importer, Sample Dataset) with strict provenance."
+        description="Provider-independent Indian market data adapters (NSE, BSE, TrueData, Official EOD Bhavcopy, CSV Importer, Sample Dataset) with strict provenance."
         badge={
           <StatusBadge
             label={offline ? "Backend Offline" : `${providers.length} Registered Adapters`}
@@ -96,9 +144,73 @@ export default function DataSourcesPage() {
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <p className="text-muted-foreground">
             Backend not reachable. Start FastAPI (`uvicorn app.main:app --port 8000`) to inspect
-            licensed provider status and import historical CSV datasets.
+            licensed provider status, IST holiday calendar, and import historical CSV datasets.
           </p>
         </div>
+      )}
+
+      {/* IST Market Session & Official NSE/BSE Holiday Calendar */}
+      {calendar && session && (
+        <Card className="border-border bg-card">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <Calendar className="size-4 text-primary" />
+                  NSE / BSE Exchange Calendar ({calendar.year}) · Asia/Kolkata
+                </CardTitle>
+                <CardDescription className="mt-1 text-xs">{session.session_hours}</CardDescription>
+              </div>
+              <StatusBadge
+                label={
+                  session.holiday_name
+                    ? `${session.nse_equity} · ${session.holiday_name}`
+                    : session.nse_equity
+                }
+                tone={sessionTone}
+                dot
+              />
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="rounded-md border border-border bg-surface-2 px-3 py-2">
+                <div className="text-[11px] text-subtle">Current IST Time</div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-foreground tabular-nums">
+                  {session.timestamp_ist.replace("T", " ").slice(0, 19)} IST
+                </div>
+              </div>
+              <div className="rounded-md border border-border bg-surface-2 px-3 py-2">
+                <div className="text-[11px] text-subtle">Previous Trading Day</div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-foreground tabular-nums">
+                  {session.previous_trading_day}
+                </div>
+              </div>
+              <div className="rounded-md border border-border bg-surface-2 px-3 py-2">
+                <div className="text-[11px] text-subtle">Next Trading Day</div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-foreground tabular-nums">
+                  {session.next_trading_day}
+                </div>
+              </div>
+            </div>
+
+            <div className="max-h-36 overflow-y-auto rounded-md border border-border bg-surface-2 p-2">
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {calendar.holidays.map((h) => (
+                  <div
+                    key={h.date}
+                    className="flex items-center justify-between gap-2 rounded border border-border/60 bg-card px-2.5 py-1.5"
+                  >
+                    <span className="truncate font-medium text-foreground">{h.name}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-subtle tabular-nums">
+                      {h.date}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Provider Cards */}
@@ -153,12 +265,90 @@ export default function DataSourcesPage() {
         ))}
       </div>
 
+      {/* Official NSE / BSE EOD Bhavcopy Archive Importer */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <FileSpreadsheet className="size-4 text-primary" />
+            Import Official NSE / BSE EOD Bhavcopy CSV (Free Public Archives)
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Auto-detects <code>NSE UDiFF</code>, <code>NSE Legacy CM</code>, and{" "}
+            <code>BSE Legacy Equity</code> Bhavcopy schemas. Zero scraping — download official EOD
+            reports manually and ingest them here as verified <code>END_OF_DAY</code> bars.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <form onSubmit={handleBhavcopyUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="space-y-1 sm:col-span-2">
+              <Label className="text-xs">Bhavcopy CSV File</Label>
+              <Input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => setBhavFile(e.target.files?.[0] ?? null)}
+                className="h-8 bg-surface-2 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">Trade Date (legacy BSE only)</Label>
+              <Input
+                type="date"
+                value={tradeDate}
+                onChange={(e) => setTradeDate(e.target.value)}
+                className="h-8 bg-surface-2 text-xs tabular-nums"
+              />
+            </div>
+
+            <div className="flex items-end">
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full"
+                disabled={!bhavFile || bhavUploading || offline}
+              >
+                <Upload className="size-3.5" />
+                {bhavUploading ? "Importing..." : "Import Bhavcopy"}
+              </Button>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground sm:col-span-4">
+              <input
+                type="checkbox"
+                checked={applyCorpActions}
+                onChange={(e) => setApplyCorpActions(e.target.checked)}
+                className="size-4 accent-primary"
+              />
+              Apply verified NSE split &amp; bonus backward corporate-action adjustment
+            </label>
+          </form>
+
+          {bhavSummary && (
+            <div className="rounded-md border border-border bg-surface-2 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge label={bhavSummary.data_source_type} tone="positive" dot />
+                <span className="font-mono text-[11px] text-foreground">
+                  {bhavSummary.exchange} · {bhavSummary.detected_format}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                  Inserted: <strong className="text-foreground">{bhavSummary.inserted_rows}</strong>{" "}
+                  · Duplicates skipped:{" "}
+                  <strong className="text-foreground">{bhavSummary.skipped_duplicates}</strong> ·
+                  Unmatched symbols:{" "}
+                  <strong className="text-foreground">{bhavSummary.unmatched_count}</strong>
+                </span>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Validated CSV Historical Dataset Importer */}
       <Card className="border-border bg-card">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-sm font-semibold">
             <Upload className="size-4 text-primary" />
-            Import Historical OHLCV CSV Dataset
+            Import Single-Instrument OHLCV CSV Dataset
           </CardTitle>
           <CardDescription className="text-xs">
             Required columns: <code>timestamp,open,high,low,close,volume</code>. Validates OHLC

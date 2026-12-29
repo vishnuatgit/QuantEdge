@@ -14,29 +14,12 @@ from app.market_data.base import (
     QuoteSnapshot,
 )
 
-IST = ZoneInfo("Asia/Kolkata")
+from app.market_data.exchange_calendar import IST, get_indian_market_session
 
 
 def indian_equity_session_status() -> dict:
-    """Compute IST market session status (09:15–15:30 IST, Mon–Fri)."""
-    now_ist = datetime.now(IST)
-    weekday = now_ist.weekday()
-    hhmm = now_ist.hour * 60 + now_ist.minute
-    if weekday >= 5:
-        status = "CLOSED_WEEKEND"
-    elif 9 * 60 <= hhmm < 9 * 60 + 15:
-        status = "PRE_OPEN"
-    elif 9 * 60 + 15 <= hhmm <= 15 * 60 + 30:
-        status = "OPEN"
-    else:
-        status = "CLOSED"
-    return {
-        "timezone": "Asia/Kolkata",
-        "timestamp_ist": now_ist.isoformat(),
-        "nse_equity": status,
-        "bse_equity": status,
-        "session_hours": "09:15–15:30 IST (Mon–Fri, excluding exchange holidays)",
-    }
+    """Compute IST market session status (09:15–15:30 IST, Mon–Fri, excluding NSE/BSE holidays)."""
+    return get_indian_market_session()
 
 
 class NSEOfficialAdapter(MarketDataProvider):

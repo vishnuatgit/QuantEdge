@@ -320,6 +320,45 @@ export interface BackendJournalEntry {
   created_at: string;
 }
 
+export interface BackendMarketSession {
+  timezone: string;
+  timestamp_ist: string;
+  trading_date: string;
+  is_trading_day: boolean;
+  holiday_name: string | null;
+  nse_equity: string;
+  bse_equity: string;
+  is_session_open: boolean;
+  session_hours: string;
+  next_trading_day: string;
+  previous_trading_day: string;
+}
+
+export interface BackendHoliday {
+  date: string;
+  name: string;
+  weekday: string;
+}
+
+export interface BackendMarketCalendarResponse {
+  session: BackendMarketSession;
+  year: number;
+  holidays: BackendHoliday[];
+}
+
+export interface BackendBhavcopyImportResponse {
+  exchange: string;
+  detected_format: string;
+  data_provider: string;
+  data_source_type: string;
+  corporate_actions_applied: boolean;
+  inserted_rows: number;
+  skipped_duplicates: number;
+  unmatched_count: number;
+  unmatched_instruments: string[];
+  validation_warnings: string[];
+}
+
 export const quantEdgeApi = {
   health: () => request<{ status: string; service: string; currency: string; timezone: string }>("/health"),
   getPaperAccount: () => request<PaperAccountSnapshot>("/paper/account"),
@@ -381,6 +420,24 @@ export const quantEdgeApi = {
       method: "DELETE",
     }),
   getProviders: () => request<{ providers: BackendProviderMeta[] }>("/market-data/providers"),
+  getMarketCalendar: (year?: number) =>
+    request<BackendMarketCalendarResponse>(
+      year ? `/market-data/calendar?year=${year}` : "/market-data/calendar",
+    ),
+  importBhavcopy: (
+    file: File,
+    options?: { exchangeHint?: string; tradeDate?: string; applyCorporateActions?: boolean },
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (options?.exchangeHint) fd.append("exchange_hint", options.exchangeHint);
+    if (options?.tradeDate) fd.append("trade_date", options.tradeDate);
+    fd.append("apply_corporate_actions", String(options?.applyCorporateActions ?? true));
+    return request<BackendBhavcopyImportResponse>("/market-data/import-bhavcopy", {
+      method: "POST",
+      body: fd,
+    });
+  },
   importCsv: (instrumentId: string, timeframe: string, file: File) => {
     const fd = new FormData();
     fd.append("instrument_id", instrumentId);

@@ -24,6 +24,7 @@ from app.accounting.ledger import (
     record_sell_fill,
 )
 from app.backtesting.engine import bars_to_dataframe
+from app.market_data.exchange_calendar import assert_session_open
 from app.market_data.registry import fetch_historical_bars, get_provider
 from app.models.entities import (
     InstrumentModel,
@@ -43,8 +44,8 @@ def _get_reference_price(
     db: Session, instrument_id: str, provider_id: str = "quantedge_sample"
 ) -> tuple[Decimal, str]:
     """Fetch reference market price + its data_source_type from the selected provider."""
-    if provider_id == "csv_imported":
-        bars = fetch_historical_bars(db, "csv_imported", instrument_id, timeframe="1d")
+    if provider_id in {"csv_imported", "eod_bhavcopy"}:
+        bars = fetch_historical_bars(db, provider_id, instrument_id, timeframe="1d")
         return bars[-1].close, bars[-1].data_source_type.value
     provider = get_provider(provider_id)
     quotes = provider.get_quotes([instrument_id])
@@ -67,6 +68,7 @@ def place_paper_order(
     partial_fill_ratio: float = 1.0,
     provider_id: str = "quantedge_sample",
     account_id: str | None = None,
+    enforce_market_hours: bool = False,
 ) -> PaperOrderModel:
     """Place and (when immediately marketable) simulate-fill a paper order."""
     account = get_or_create_default_account(db, account_id=account_id or DEFAULT_ACCOUNT_ID)
@@ -109,6 +111,33 @@ def place_paper_order(
             )
 
     order_id = f"ORD-{uuid.uuid4().hex[:10].upper()}"
+    if enforce_market_hours:
+        try:
+            assert_session_open()
+        except ValueError as exc:
+            rejected = PaperOrderModel(
+                id=order_id,
+                account_id=account.id,
+                instrument_id=inst.id,
+                symbol=inst.symbol,
+                exchange=inst.exchange,
+                side=side_u,
+                order_type=otype_u,
+                quantity=quantity,
+                filled_quantity=0,
+                limit_price=limit_price,
+                stop_price=stop_price,
+                status="REJECTED",
+                rejection_reason=str(exc),
+                strategy_id=strategy_id,
+                idempotency_key=idempotency_key,
+                data_source_type=source_type,
+            )
+            db.add(rejected)
+            db.commit()
+            db.refresh(rejected)
+            return rejected
+
     est_price = limit_price if (otype_u == "LIMIT" and limit_price) else ref_price
     est_costs = calculate_equity_costs(Decimal(quantity) * est_price, side=side_u, exchange=inst.exchange)
 

@@ -27,7 +27,10 @@ from app.iam.rbac import (
     require_permission,
 )
 from app.market_data.base import DataUnavailableError
+from app.market_data.bhavcopy_importer import import_bhavcopy_csv
+from app.market_data.corporate_actions import list_all_corporate_actions
 from app.market_data.csv_adapter import validate_and_import_csv
+from app.market_data.exchange_calendar import get_indian_market_session, list_holidays
 from app.market_data.registry import fetch_historical_bars, get_provider, list_provider_metadata
 from app.models.entities import (
     BacktestRunModel,
@@ -165,6 +168,7 @@ class OrderCreateRequest(BaseModel):
     slippage_bps: float = Field(default=4.0, ge=0.0, le=100.0)
     partial_fill_ratio: float = Field(default=1.0, gt=0.0, le=1.0)
     provider_id: str = "quantedge_sample"
+    enforce_market_hours: bool = False
 
 
 class OrderModifyRequest(BaseModel):
@@ -388,6 +392,71 @@ async def import_csv_dataset(
             resource_type="historical_dataset",
             resource_id=instrument_id,
             details={"timeframe": timeframe, "inserted_rows": summary.get("inserted_rows", 0)},
+        )
+        db.commit()
+        return summary
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/market-data/calendar")
+def get_market_calendar(
+    year: int | None = Query(default=None, ge=2025, le=2027),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
+    session = get_indian_market_session()
+    target_year = year or int(session["trading_date"][:4])
+    return {
+        "session": session,
+        "year": target_year,
+        "holidays": list_holidays(target_year),
+    }
+
+
+@router.get("/market-data/corporate-actions")
+def get_corporate_actions(
+    symbol: str | None = Query(default=None),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
+    items = list_all_corporate_actions(symbol=symbol)
+    return {
+        "count": len(items),
+        "corporate_actions": items,
+    }
+
+
+@router.post("/market-data/import-bhavcopy")
+async def import_bhavcopy_dataset(
+    file: UploadFile = File(...),
+    exchange_hint: str | None = Form(default=None),
+    trade_date: str | None = Form(default=None),
+    apply_corporate_actions: bool = Form(default=True),
+    ctx: AuthContext = Depends(require_permission("experiment:manage")),
+    db: Session = Depends(get_db),
+):
+    content = (await file.read()).decode("utf-8", errors="replace")
+    try:
+        summary = import_bhavcopy_csv(
+            db,
+            csv_text=content,
+            exchange_hint=exchange_hint,
+            trade_date=trade_date or None,
+            apply_corporate_actions=apply_corporate_actions,
+        )
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="market_data:import_bhavcopy",
+            resource_type="eod_bhavcopy",
+            resource_id=summary["data_provider"],
+            details={
+                "exchange": summary["exchange"],
+                "detected_format": summary["detected_format"],
+                "inserted_rows": summary["inserted_rows"],
+                "skipped_duplicates": summary["skipped_duplicates"],
+            },
         )
         db.commit()
         return summary
@@ -931,6 +1000,7 @@ def create_paper_order(
             partial_fill_ratio=payload.partial_fill_ratio,
             provider_id=payload.provider_id,
             account_id=account.id,
+            enforce_market_hours=payload.enforce_market_hours,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

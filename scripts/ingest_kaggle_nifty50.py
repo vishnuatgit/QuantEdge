@@ -26,6 +26,7 @@ sys.path.insert(0, BACKEND_DIR)
 os.chdir(BACKEND_DIR)
 
 from app.core.database import SessionLocal, init_db  # noqa: E402
+from app.market_data.corporate_actions import cumulative_adjustment_factor  # noqa: E402
 from app.market_data.registry import seed_instruments  # noqa: E402
 from app.models.entities import HistoricalCandleModel  # noqa: E402
 
@@ -50,27 +51,9 @@ NSE_SYMBOLS = [
 MIN_DATE = "2016-01-01"
 DATA_PROVIDER_SLUG = "kaggle:rohanrao/nifty50-stock-market-data"
 
-# Verified NSE split / bonus corporate action factors (ex_date, divisor).
-# Prices strictly prior to ex_date are divided by the cumulative product of
-# subsequent factors; volumes are multiplied by the same factor.
-CORPORATE_ACTIONS: dict[str, list[tuple[str, float]]] = {
-    "RELIANCE": [("2017-09-07", 2.0)],          # 1:1 bonus
-    "HDFCBANK": [("2019-09-19", 2.0)],          # 2:1 split
-    "INFY": [("2018-09-04", 2.0)],              # 1:1 bonus
-    "TCS": [("2018-05-31", 2.0)],               # 1:1 bonus
-    "ITC": [("2016-07-01", 1.5)],               # 1:2 bonus
-    "LT": [("2017-07-13", 1.5)],                # 1:2 bonus
-    "WIPRO": [("2017-06-13", 2.0), ("2019-03-06", 4.0 / 3.0)],  # 1:1 + 1:3 bonus
-    "BAJFINANCE": [("2016-09-08", 10.0)],       # 5:1 split + 1:1 bonus
-}
-
 
 def _adjustment_factor(symbol: str, date_str: str) -> float:
-    factor = 1.0
-    for ex_date, mult in CORPORATE_ACTIONS.get(symbol, []):
-        if date_str < ex_date:
-            factor *= mult
-    return factor
+    return cumulative_adjustment_factor(symbol, date_str)
 
 
 def main() -> None:
