@@ -326,7 +326,7 @@ def seed_iam(db: Session) -> None:
                     tags=["options", "greeks", "black-scholes"],
                     findings=[
                         "Short-gamma Iron Condor benefits from positive daily Theta when spot stays within short wings.",
-                        "Replace analytical model with licensed NSE F&O chain WebSocket in Month-1 production phase.",
+                        "Connect a licensed NSE F&O chain feed in backend/.env for live exchange option-chain quotes.",
                     ],
                     cells=9,
                 ),

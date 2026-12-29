@@ -1,4 +1,4 @@
-"""Free, zero-dependency structured JSON logging, request tracing & Prometheus /metrics."""
+"""Structured JSON logging, request tracing & Prometheus /metrics."""
 
 from collections import defaultdict
 from datetime import datetime, timezone

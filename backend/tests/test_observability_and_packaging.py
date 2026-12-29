@@ -1,4 +1,4 @@
-"""Days 6 & 7 Verification Suite: Structured JSON logging, X-Request-Id tracing,
+"""Observability & Packaging Verification Suite: Structured JSON logging, X-Request-Id tracing,
 Prometheus /metrics exposition, non-root Dockerfiles, GitHub Actions CI & prod Compose."""
 
 import json

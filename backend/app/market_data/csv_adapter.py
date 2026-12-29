@@ -179,6 +179,6 @@ CSV_PROVIDER_METADATA = ProviderMetadata(
     supported_exchanges=["NSE", "BSE"],
     supported_frequencies=["1m", "5m", "15m", "30m", "1h", "1d"],
     source_type=DataSourceType.IMPORTED,
-    docs_url="https://github.com/vishnuatgit/QuantEdge/blob/feat/functional-algotrading-prototype/docs/architecture/MARKET_DATA_ARCHITECTURE.md",
+    docs_url="https://github.com/vishnuatgit/QuantEdge",
     status_message="Ready — upload validated OHLCV CSV files for any NSE/BSE instrument",
 )

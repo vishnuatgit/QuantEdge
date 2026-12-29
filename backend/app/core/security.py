@@ -1,5 +1,5 @@
 """
-Free, Zero-Dependency Defense-in-Depth Security Middleware:
+Defense-in-Depth Security Middleware:
   1. Payload size cap (HTTP 413): 10 MB for CSV/Bhavcopy uploads, 1 MB for JSON API calls.
   2. CSRF Origin/Referer protection on state-changing requests (HTTP 403).
   3. Tiered sliding-window rate limiting (auth / compute+orders / general API) with

@@ -1,4 +1,4 @@
-"""Thread-safe in-process WebSocket broadcast hub for live paper-trading updates ($0 deps)."""
+"""Thread-safe in-process WebSocket broadcast hub for live paper-trading updates."""
 
 from __future__ import annotations
 

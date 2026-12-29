@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     cors_origin_regex: str = ""
 
-    # Free, self-hosted authentication & session security (stdlib scrypt + HS256 JWT)
+    # Self-hosted authentication & session security (stdlib scrypt + HS256 JWT)
     jwt_secret_key: str = DEV_JWT_SECRET_DEFAULT
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # Block cross-origin state-changing requests via Origin/Referer policy
     csrf_protect_origins: bool = True
 
-    # Autonomous background paper-trading worker (free stdlib asyncio + optional Redis OSS lock)
+    # Autonomous background paper-trading worker (stdlib asyncio + optional Redis lock)
     paper_worker_enabled: bool = True
     paper_worker_interval_seconds: int = 30
     paper_worker_enforce_market_hours: bool = False

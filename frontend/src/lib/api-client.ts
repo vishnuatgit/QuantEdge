@@ -861,7 +861,7 @@ export const quantEdgeApi = {
       "/settings",
       { method: "PATCH", body: JSON.stringify(body) },
     ),
-  /* Day-1 Free Self-Hosted Auth (scrypt + HS256 JWT + HttpOnly refresh cookie) */
+  /* Self-Hosted Auth (scrypt + HS256 JWT + HttpOnly refresh cookie) */
   authRegister: (body: { display_name: string; email: string; password: string; default_mode?: string }) =>
     request<AuthSessionPayload>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   authLogin: (body: { email: string; password: string; totp_code?: string }) =>

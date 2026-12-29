@@ -540,7 +540,7 @@ export const SCREEN_GUIDES: Record<string, ScreenGuide> = {
     modeTips: {
       visual: "Just know that 'IMPORTED' means real historical CSV data and 'SIMULATED' means demo data.",
       hybrid: "Always double-check whether your dataset is split-adjusted before running multi-year backtests.",
-      developer: "Configure licensed API keys in .env during Month-1 production rollout (see ONE_MONTH_PRODUCTION_ROADMAP.md).",
+      developer: "Configure licensed exchange/vendor API keys in backend/.env to enable live market data feeds.",
     },
     nextSteps: [
       { label: "Backtest Imported Data", href: "/backtesting" },
@@ -686,7 +686,7 @@ export const SCREEN_GUIDES: Record<string, ScreenGuide> = {
     modeTips: {
       visual: "Use this to preview which ecosystem tools QuantEdge connects to.",
       hybrid: "Enable analytics tools you plan to use during research.",
-      developer: "Follow docs/ONE_MONTH_PRODUCTION_ROADMAP.md Week 2 to wire live TrueData/NSE WebSockets.",
+      developer: "Configure licensed TrueData, NSE, or BSE credentials in backend/.env to enable real-time market feeds.",
     },
     nextSteps: [
       { label: "Data Sources", href: "/data-sources" },

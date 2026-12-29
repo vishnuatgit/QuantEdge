@@ -1,4 +1,4 @@
-# Free self-hosted observability overlay (Prometheus OSS + Grafana OSS)
+# Self-hosted observability overlay (Prometheus + Grafana)
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 #   Prometheus UI: http://localhost:9090

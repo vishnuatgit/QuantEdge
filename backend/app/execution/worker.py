@@ -1,8 +1,8 @@
-"""Free, zero-dependency Redis-coordinated background paper-trading worker.
+"""Redis-coordinated background paper-trading worker.
 
-Coordinates across multiple replicas with a lightweight raw-RESP Redis OSS lock
+Coordinates across multiple replicas with a lightweight raw-RESP Redis lock
 (`SET key owner NX PX ttl`) and falls back gracefully to an in-process threading
-lock when Redis is offline locally — requiring zero paid queue/broker services.
+lock when Redis is offline locally.
 """
 
 import asyncio

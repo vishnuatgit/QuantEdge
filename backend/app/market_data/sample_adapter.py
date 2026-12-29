@@ -137,7 +137,7 @@ class SampleHistoricalAdapter(MarketDataProvider):
             supported_exchanges=["NSE", "BSE"],
             supported_frequencies=["1d", "1h", "15m", "5m"],
             source_type=DataSourceType.SIMULATED,
-            docs_url="https://github.com/vishnuatgit/QuantEdge/blob/feat/functional-algotrading-prototype/docs/architecture/MARKET_DATA_ARCHITECTURE.md",
+            docs_url="https://github.com/vishnuatgit/QuantEdge",
             status_message="Active sample dataset for local dev/testing (clearly labelled SIMULATED)",
         )
 

@@ -1,4 +1,4 @@
-# Multi-stage hardened non-root Next.js production image ($0 OSS stack)
+# Multi-stage hardened non-root Next.js production image
 FROM node:22-alpine AS builder
 
 WORKDIR /app

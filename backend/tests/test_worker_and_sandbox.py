@@ -1,4 +1,4 @@
-"""Day-5 Verification Suite: Free background paper-trading worker & hardened Python sandbox."""
+"""Worker & Sandbox Verification Suite: Background paper-trading worker & hardened Python sandbox."""
 
 import pandas as pd
 import pytest
@@ -24,7 +24,7 @@ from app.strategies.python_sandbox import (
 
 
 @pytest.fixture()
-def day5_env():
+def worker_env():
     reset_rate_limiter()
     engine = create_engine(
         "sqlite://",
@@ -56,8 +56,8 @@ def day5_env():
     reset_rate_limiter()
 
 
-def test_paper_worker_cycle_runs_across_workspaces_and_respects_kill_switch(day5_env, monkeypatch):
-    TestingSession, _client = day5_env
+def test_paper_worker_cycle_runs_across_workspaces_and_respects_kill_switch(worker_env, monkeypatch):
+    TestingSession, _client = worker_env
     with TestingSession() as db:
         place_paper_order(
             db=db,
@@ -89,8 +89,8 @@ def test_paper_worker_cycle_runs_across_workspaces_and_respects_kill_switch(day5
         assert res_closed["workspaces_processed"] == 0
 
 
-def test_paper_worker_api_status_run_now_and_toggle(day5_env):
-    _TestingSession, client = day5_env
+def test_paper_worker_api_status_run_now_and_toggle(worker_env):
+    _TestingSession, client = worker_env
     status_res = client.get("/api/v1/paper/worker/status")
     assert status_res.status_code == 200
     body = status_res.json()
@@ -161,8 +161,8 @@ def test_hardened_sandbox_blocks_dunder_escapes_disallowed_imports_and_oversize(
     assert out["buy_signals"] == 9
 
 
-def test_container_sandbox_command_builder_and_status_endpoint(day5_env):
-    _TestingSession, client = day5_env
+def test_container_sandbox_command_builder_and_status_endpoint(worker_env):
+    _TestingSession, client = worker_env
     cmd = build_container_sandbox_cmd("docker", "python:3.11-slim", memory_mb=256)
     for required_flag in (
         "--rm",

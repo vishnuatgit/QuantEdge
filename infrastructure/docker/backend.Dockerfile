@@ -1,4 +1,4 @@
-# Multi-stage hardened non-root FastAPI + Alembic + Worker image ($0 OSS stack)
+# Multi-stage hardened non-root FastAPI + Alembic + Worker image
 FROM python:3.11-slim AS builder
 
 WORKDIR /build

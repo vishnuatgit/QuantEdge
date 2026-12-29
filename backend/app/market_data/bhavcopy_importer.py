@@ -43,7 +43,7 @@ EOD_BHAVCOPY_PROVIDER_METADATA = ProviderMetadata(
     docs_url="https://www.nseindia.com/all-reports",
     status_message=(
         "Ready — upload official NSE (UDiFF / Legacy) or BSE EOD Bhavcopy CSVs "
-        "(free public archives)"
+        "(official public archives)"
     ),
 )
 

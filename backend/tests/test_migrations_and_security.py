@@ -1,5 +1,5 @@
-"""Day-2 Verification Suite: Alembic migrations, TimescaleDB hypertable DDL, CSRF Origin policy,
-production safety startup guard, /health readiness metadata, and free prod env generator."""
+"""Migrations & Security Verification Suite: Alembic migrations, TimescaleDB hypertable DDL, CSRF Origin policy,
+production safety startup guard, /health readiness metadata, and prod env generator."""
 
 import importlib.util
 from pathlib import Path
@@ -143,7 +143,7 @@ def test_timescaledb_hypertable_postgresql_ddl_path():
 
 
 @pytest.fixture()
-def day2_client():
+def migrations_client():
     reset_rate_limiter()
     engine = create_engine(
         "sqlite://",
@@ -174,9 +174,9 @@ def day2_client():
     reset_rate_limiter()
 
 
-def test_csrf_origin_policy_and_health_readiness(day2_client: TestClient):
+def test_csrf_origin_policy_and_health_readiness(migrations_client: TestClient):
     # Cross-origin state-changing POST is blocked with 403
-    blocked = day2_client.post(
+    blocked = migrations_client.post(
         "/api/v1/auth/login",
         headers={"Origin": "https://evil.example.com"},
         json={"email": "vishnu@quantedge.demo", "password": "wrong"},
@@ -185,7 +185,7 @@ def test_csrf_origin_policy_and_health_readiness(day2_client: TestClient):
     assert "CSRF" in blocked.json()["detail"]
 
     # Trusted Origin is allowed through CSRF check (401 for bad creds, never 403)
-    trusted = day2_client.post(
+    trusted = migrations_client.post(
         "/api/v1/auth/login",
         headers={"Origin": "http://localhost:3000"},
         json={"email": "vishnu@quantedge.demo", "password": "wrong"},
@@ -193,14 +193,14 @@ def test_csrf_origin_policy_and_health_readiness(day2_client: TestClient):
     assert trusted.status_code == 401
 
     # Cookie auth endpoint blocks untrusted Referer when Origin is absent
-    bad_ref = day2_client.post(
+    bad_ref = migrations_client.post(
         "/api/v1/auth/refresh",
         headers={"Referer": "https://evil.example.com/attack"},
     )
     assert bad_ref.status_code == 403
 
     # Safe GET /health is allowed from any origin and reports readiness metadata
-    health = day2_client.get(
+    health = migrations_client.get(
         "/api/v1/health",
         headers={"Origin": "https://evil.example.com"},
     )

@@ -1,4 +1,4 @@
-"""Free, zero-dependency CSV statement renderers for paper-account ledger & executions."""
+"""Zero-dependency CSV statement renderers for paper-account ledger & executions."""
 
 import csv
 from decimal import Decimal

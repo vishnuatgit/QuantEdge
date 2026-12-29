@@ -72,7 +72,7 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     category: "strategy",
     severity: "warning",
     title: "RSI Reversal paused by guardrail",
-    message: "Three consecutive stop-outs in IT constituents triggered the prototype review pause.",
+    message: "Three consecutive stop-outs in IT constituents triggered the strategy review pause.",
     timestamp: "2026-12-28T09:55:00+05:30",
     read: true,
     href: "/strategies",
@@ -168,7 +168,7 @@ export const INITIAL_DATA_PROVIDERS: DataProvider[] = [
 ];
 
 export const INITIAL_INTEGRATIONS: Integration[] = [
-  { id: "int-zerodha", name: "Zerodha Kite", category: "Brokerages", description: "Indian equities, F&O and paper order routing specification (Phase 2 roadmap).", status: "available", region: "India (NSE / BSE)", capabilities: ["Paper Orders", "Positions", "Holdings"], initials: "ZK", color: "#54d6c4" },
+  { id: "int-zerodha", name: "Zerodha Kite", category: "Brokerages", description: "Indian equities, F&O and paper order routing integration.", status: "available", region: "India (NSE / BSE)", capabilities: ["Paper Orders", "Positions", "Holdings"], initials: "ZK", color: "#54d6c4" },
   { id: "int-ibkr", name: "Interactive Brokers", category: "Brokerages", description: "Multi-currency global equities, futures and FX execution gateway.", status: "available", region: "Global", capabilities: ["Multi-Asset", "FX", "Margin"], initials: "IB", color: "#7194ff" },
   { id: "int-alpaca", name: "Alpaca Markets", category: "Brokerages", description: "Commission-free US equities and paper trading sandbox API.", status: "connected", region: "United States", capabilities: ["Paper Sandbox", "US Equities", "Webhooks"], initials: "AL", color: "#e8b45b" },
   { id: "int-polygon", name: "Polygon.io", category: "Market Data", description: "High-frequency US market data, aggregates and corporate events.", status: "connected", region: "United States", capabilities: ["OHLCV", "Snapshots", "Dividends"], initials: "PG", color: "#b48cf2" },

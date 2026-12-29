@@ -1,4 +1,4 @@
-"""Standalone CLI entrypoint for QuantEdge's free background paper-trading worker.
+"""Standalone CLI entrypoint for QuantEdge's background paper-trading worker.
 
 Usage:
   python -m app.execution.worker_cli --once

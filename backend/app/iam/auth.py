@@ -1,7 +1,7 @@
 """
 QuantEdge Defense-in-Depth Authentication & Session Security Engine.
 
-100% free, zero-dependency Python stdlib cryptography:
+Zero-dependency Python stdlib cryptography:
   - Password hashing: `hashlib.scrypt` (N=16384, r=8, p=1, dklen=32) with 16-byte random salt
     (falls back to OWASP PBKDF2-HMAC-SHA256 600,000 rounds if scrypt is unavailable).
   - Password policy: rejects weak / common passwords & requires length + character diversity.

@@ -270,30 +270,30 @@ export default function DataSourcesPage() {
         </Card>
       )}
 
-      {/* Where to Get Free, Legal Real Indian Market Data */}
+      {/* Official Indian Market Data Sources */}
       <Card className="border-border bg-card">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-sm font-semibold">
             <Database className="size-4 text-primary" />
-            Where to Get Free, Legal Real Indian Market Data
+            Official Indian Market Data Sources
           </CardTitle>
           <CardDescription className="text-xs">
-            QuantEdge never scrapes undocumented exchange endpoints. Use official free public EOD archives now, or plug in a licensed live API later.
+            QuantEdge never scrapes undocumented exchange endpoints. Use official public EOD archives or connect a licensed live data feed.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2">
           {[
             {
-              title: "NSE India Official Daily Bhavcopy (Free EOD CSV)",
-              badge: "FREE · OFFICIAL",
+              title: "NSE India Official Daily Bhavcopy (EOD CSV)",
+              badge: "PUBLIC · OFFICIAL",
               tone: "positive" as const,
               desc: "Capital Market → CM-UDiFF Common Bhavcopy. Upload directly in the Bhavcopy Importer below.",
               href: "https://www.nseindia.com/all-reports",
               cta: "Open NSE All Reports",
             },
             {
-              title: "BSE India Official Daily Bhavcopy (Free EOD CSV)",
-              badge: "FREE · OFFICIAL",
+              title: "BSE India Official Daily Bhavcopy (EOD CSV)",
+              badge: "PUBLIC · OFFICIAL",
               tone: "positive" as const,
               desc: "Equity Bhavcopy CSV (matches BSE scrip codes like 500325). Pass Trade Date for legacy files.",
               href: "https://www.bseindia.com/markets/MarketInfo/BhavCopy.aspx",
@@ -308,8 +308,8 @@ export default function DataSourcesPage() {
               cta: "View Dataset on Kaggle",
             },
             {
-              title: "Licensed Live / Intraday Feeds (Optional Later)",
-              badge: "PAID · REAL-TIME",
+              title: "Licensed Live / Intraday Feeds",
+              badge: "LICENSED · REAL-TIME",
               tone: "neutral" as const,
               desc: "NSE Data & Analytics, BSE Market Data, TrueData, or broker APIs (Kite Connect, Upstox, Fyers, Dhan).",
               href: "https://www.nseindia.com/static/market-data/real-time-data-subscription",
@@ -400,7 +400,7 @@ export default function DataSourcesPage() {
             <div>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <FileSpreadsheet className="size-4 text-primary" />
-                Import Official NSE / BSE EOD Bhavcopy CSV (Free Public Archives)
+                Import Official NSE / BSE EOD Bhavcopy CSV
               </CardTitle>
               <CardDescription className="mt-1 text-xs">
                 Auto-detects <code>NSE UDiFF</code>, <code>NSE Legacy CM</code>, and{" "}

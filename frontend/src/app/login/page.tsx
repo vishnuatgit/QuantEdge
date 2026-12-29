@@ -114,7 +114,7 @@ export default function LoginPage() {
               <StatusBadge label="scrypt + HS256 JWT" tone="positive" dot />
             </div>
             <CardDescription className="text-xs">
-              100% free self-hosted authentication with rotating HttpOnly refresh cookies and
+              Self-hosted authentication with rotating HttpOnly refresh cookies and
               rate-limited login protection.
             </CardDescription>
           </CardHeader>

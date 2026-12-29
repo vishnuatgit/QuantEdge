@@ -47,7 +47,7 @@ export function EmptyState({
 
 export function ErrorState({
   title = "Unable to display section",
-  description = "An unexpected rendering issue occurred in this prototype view.",
+  description = "An unexpected rendering issue occurred in this view.",
   onRetry,
   className,
 }: {

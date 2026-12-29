@@ -1,4 +1,4 @@
-"""Day-1 Free Self-Hosted Auth Test Suite — scrypt, HS256 JWT, HttpOnly refresh rotation, strict prod mode, OWASP headers & rate limit."""
+"""Self-Hosted Auth Test Suite — scrypt, HS256 JWT, HttpOnly refresh rotation, strict prod mode, OWASP headers & rate limit."""
 
 import pytest
 from fastapi.testclient import TestClient

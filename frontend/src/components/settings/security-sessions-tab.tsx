@@ -460,7 +460,7 @@ export function SecuritySessionsTab() {
                   Defense-in-Depth Security Posture &amp; Audit Chain
                 </CardTitle>
                 <CardDescription className="mt-1 text-xs">
-                  Active zero-cost security controls + SHA-256 hash-chained tamper-evident audit trail
+                  Active defense-in-depth security controls + SHA-256 hash-chained tamper-evident audit trail
                 </CardDescription>
               </div>
               <Button
@@ -574,7 +574,7 @@ export function SecuritySessionsTab() {
                 Two-Factor Authentication (TOTP Authenticator App)
               </CardTitle>
               <CardDescription className="text-xs">
-                Free RFC 6238 HMAC-SHA1 2FA compatible with Google Authenticator, Authy &amp; 1Password — zero SMS fees
+                RFC 6238 HMAC-SHA1 2FA compatible with Google Authenticator, Authy &amp; 1Password
               </CardDescription>
             </div>
             <StatusBadge

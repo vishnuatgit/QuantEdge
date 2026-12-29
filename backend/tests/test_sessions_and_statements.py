@@ -1,4 +1,4 @@
-"""Day-3 Verification Suite: Password change, individual session revocation, user isolation,
+"""Sessions & Statements Verification Suite: Password change, individual session revocation, user isolation,
 and downloadable CSV paper-account ledger & execution statement exports."""
 
 import csv
@@ -20,7 +20,7 @@ from app.strategies.engine import seed_default_strategies
 
 
 @pytest.fixture()
-def day3_client():
+def sessions_client():
     reset_rate_limiter()
     engine = create_engine(
         "sqlite://",
@@ -51,9 +51,9 @@ def day3_client():
     reset_rate_limiter()
 
 
-def test_change_password_and_session_revocation(day3_client: TestClient):
+def test_change_password_and_session_revocation(sessions_client: TestClient):
     # Register user_a (session 1)
-    reg_a = day3_client.post(
+    reg_a = sessions_client.post(
         "/api/v1/auth/register",
         json={
             "display_name": "Ananya Rao",
@@ -70,7 +70,7 @@ def test_change_password_and_session_revocation(day3_client: TestClient):
     }
 
     # Login user_a again (session 2)
-    log_a2 = day3_client.post(
+    log_a2 = sessions_client.post(
         "/api/v1/auth/login",
         json={"email": "ananya@quantedge.test", "password": "OldPassword#2026"},
     )
@@ -79,25 +79,25 @@ def test_change_password_and_session_revocation(day3_client: TestClient):
     assert token_a1 and token_a2 and token_a1 != token_a2
 
     # List sessions -> 2 active sessions (newest first)
-    ses = day3_client.get("/api/v1/auth/sessions", headers=hdr_a)
+    ses = sessions_client.get("/api/v1/auth/sessions", headers=hdr_a)
     assert ses.status_code == 200
     sessions = ses.json()["sessions"]
     assert len(sessions) == 2
     # Revoke older session (session 1)
     older_id = sessions[-1]["id"]
-    rev = day3_client.post(f"/api/v1/auth/sessions/{older_id}/revoke", headers=hdr_a)
+    rev = sessions_client.post(f"/api/v1/auth/sessions/{older_id}/revoke", headers=hdr_a)
     assert rev.status_code == 200
     assert rev.json()["revoked"] is True
 
     # Revoked token_a1 fails refresh; token_a2 still refreshes cleanly
-    r1 = day3_client.post("/api/v1/auth/refresh", json={"refresh_token": token_a1})
+    r1 = sessions_client.post("/api/v1/auth/refresh", json={"refresh_token": token_a1})
     assert r1.status_code == 401
-    r2 = day3_client.post("/api/v1/auth/refresh", json={"refresh_token": token_a2})
+    r2 = sessions_client.post("/api/v1/auth/refresh", json={"refresh_token": token_a2})
     assert r2.status_code == 200
     token_a2_rotated = r2.cookies.get("qe_refresh_token")
 
     # Cross-user isolation: user_b cannot revoke user_a's session
-    reg_b = day3_client.post(
+    reg_b = sessions_client.post(
         "/api/v1/auth/register",
         json={
             "display_name": "Vikram Sen",
@@ -110,18 +110,18 @@ def test_change_password_and_session_revocation(day3_client: TestClient):
         "Authorization": f"Bearer {reg_b.json()['access_token']}",
         "X-Workspace-Id": reg_b.json()["workspace_id"],
     }
-    cross = day3_client.post(f"/api/v1/auth/sessions/{sessions[0]['id']}/revoke", headers=hdr_b)
+    cross = sessions_client.post(f"/api/v1/auth/sessions/{sessions[0]['id']}/revoke", headers=hdr_b)
     assert cross.status_code == 404
 
     # Change password validation checks
-    bad_cur = day3_client.post(
+    bad_cur = sessions_client.post(
         "/api/v1/auth/change-password",
         headers=hdr_a,
         json={"current_password": "WrongPassword", "new_password": "NewPassword#2027"},
     )
     assert bad_cur.status_code == 401
 
-    same_pw = day3_client.post(
+    same_pw = sessions_client.post(
         "/api/v1/auth/change-password",
         headers=hdr_a,
         json={"current_password": "OldPassword#2026", "new_password": "OldPassword#2026"},
@@ -129,7 +129,7 @@ def test_change_password_and_session_revocation(day3_client: TestClient):
     assert same_pw.status_code == 400
 
     # Valid password change revokes prior sessions & updates credentials
-    ok_pw = day3_client.post(
+    ok_pw = sessions_client.post(
         "/api/v1/auth/change-password",
         headers=hdr_a,
         json={
@@ -143,33 +143,33 @@ def test_change_password_and_session_revocation(day3_client: TestClient):
     assert ok_pw.json()["revoked_other_sessions"] >= 1
 
     # Old password fails; new password succeeds; rotated prior session is revoked
-    old_login = day3_client.post(
+    old_login = sessions_client.post(
         "/api/v1/auth/login",
         json={"email": "ananya@quantedge.test", "password": "OldPassword#2026"},
     )
     assert old_login.status_code == 401
 
-    new_login = day3_client.post(
+    new_login = sessions_client.post(
         "/api/v1/auth/login",
         json={"email": "ananya@quantedge.test", "password": "NewPassword#2027"},
     )
     assert new_login.status_code == 200
 
-    revoked_prior = day3_client.post(
+    revoked_prior = sessions_client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": token_a2_rotated},
     )
     assert revoked_prior.status_code == 401
 
 
-def test_csv_ledger_and_executions_statement_export(day3_client: TestClient):
+def test_csv_ledger_and_executions_statement_export(sessions_client: TestClient):
     # Formula injection guard on free-text fields
     assert _safe_csv_text("=CMD|' /C calc'!A0") == "'=CMD|' /C calc'!A0"
     assert _safe_csv_text("+1+1") == "'+1+1"
     assert _safe_csv_text("Normal note") == "Normal note"
 
     # Execute a BUY and partial SELL on the default workspace account
-    buy = day3_client.post(
+    buy = sessions_client.post(
         "/api/v1/paper/orders",
         json={
             "instrument_id": "NSE:RELIANCE",
@@ -181,7 +181,7 @@ def test_csv_ledger_and_executions_statement_export(day3_client: TestClient):
     assert buy.status_code == 200, buy.text
     assert buy.json()["status"] == "FILLED"
 
-    sell = day3_client.post(
+    sell = sessions_client.post(
         "/api/v1/paper/orders",
         json={
             "instrument_id": "NSE:RELIANCE",
@@ -194,7 +194,7 @@ def test_csv_ledger_and_executions_statement_export(day3_client: TestClient):
     assert sell.json()["status"] == "FILLED"
 
     # Ledger CSV export
-    led = day3_client.get("/api/v1/paper/ledger/export")
+    led = sessions_client.get("/api/v1/paper/ledger/export")
     assert led.status_code == 200
     assert "text/csv" in led.headers.get("content-type", "")
     disp = led.headers.get("content-disposition", "")
@@ -212,7 +212,7 @@ def test_csv_ledger_and_executions_statement_export(day3_client: TestClient):
     assert float(buy_row["cash_balance_after_inr"]) > 0
 
     # Executions / trades CSV export
-    trd = day3_client.get("/api/v1/paper/executions/export")
+    trd = sessions_client.get("/api/v1/paper/executions/export")
     assert trd.status_code == 200
     assert "text/csv" in trd.headers.get("content-type", "")
     assert "quantedge-trades-" in trd.headers.get("content-disposition", "")

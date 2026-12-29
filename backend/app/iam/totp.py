@@ -1,4 +1,4 @@
-"""Pure Python stdlib RFC 6238 TOTP Two-Factor Authentication & single-use recovery codes ($0 deps)."""
+"""Pure Python stdlib RFC 6238 TOTP Two-Factor Authentication & single-use recovery codes."""
 
 from __future__ import annotations
 

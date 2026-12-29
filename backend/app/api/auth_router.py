@@ -1,5 +1,5 @@
 """
-QuantEdge Day-1 Free Authentication API Router (`/api/v1/auth`).
+QuantEdge Authentication & MFA API Router (`/api/v1/auth`).
 
 Provides:
   - POST /api/v1/auth/register         — Creates user + isolated ₹10L workspace + issues JWT & HttpOnly cookie

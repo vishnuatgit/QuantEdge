@@ -1,4 +1,4 @@
-"""Day-4 Verification Suite: Asia/Kolkata NSE/BSE exchange calendar & session gate,
+"""EOD Bhavcopy & Calendar Verification Suite: Asia/Kolkata NSE/BSE exchange calendar & session gate,
 reusable split/bonus corporate-action adjuster, official NSE/BSE EOD Bhavcopy CSV importer,
 and new API endpoints."""
 
@@ -36,7 +36,7 @@ from app.strategies.engine import seed_default_strategies
 
 
 @pytest.fixture()
-def day4_db_and_client():
+def eod_db_and_client():
     reset_rate_limiter()
     engine = create_engine(
         "sqlite://",
@@ -141,8 +141,8 @@ def test_corporate_action_backward_adjustment_math():
     assert cumulative_adjustment_factor("WIPRO", "2019-03-06") == 1.0
 
 
-def test_bhavcopy_importer_nse_udiff_nse_legacy_bse_legacy_and_dedup(day4_db_and_client):
-    TestingSession, _client = day4_db_and_client
+def test_bhavcopy_importer_nse_udiff_nse_legacy_bse_legacy_and_dedup(eod_db_and_client):
+    TestingSession, _client = eod_db_and_client
     with TestingSession() as db:
         # 1. NSE UDiFF format (includes SM series to skip + unmatched ticker)
         udiff_csv = "\n".join(
@@ -206,8 +206,8 @@ def test_bhavcopy_importer_nse_udiff_nse_legacy_bse_legacy_and_dedup(day4_db_and
         assert bse_bars[0].close == Decimal("1309.00")
 
 
-def test_day4_api_endpoints_calendar_corporate_actions_and_bhavcopy_upload(day4_db_and_client, monkeypatch):
-    TestingSession, client = day4_db_and_client
+def test_api_endpoints_calendar_corporate_actions_and_bhavcopy_upload(eod_db_and_client, monkeypatch):
+    TestingSession, client = eod_db_and_client
 
     # Calendar endpoint
     cal = client.get("/api/v1/market-data/calendar?year=2026")

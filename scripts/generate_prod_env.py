@@ -1,4 +1,4 @@
-"""Generate a hardened, zero-cost production .env file using Python stdlib secrets."""
+"""Generate a hardened production .env file using Python stdlib secrets."""
 
 import argparse
 from pathlib import Path

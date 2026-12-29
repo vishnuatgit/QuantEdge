@@ -1,4 +1,4 @@
-# Free Full-Stack Render.com Blueprint for QuantEdge
+# Full-Stack Render.com Blueprint for QuantEdge
 # Services: PostgreSQL (quantedge-db) + FastAPI Backend (quantedge-backend) + Next.js Frontend (quantedge-frontend)
 # Deploy: https://render.com/deploy?repo=https://github.com/vishnuatgit/QuantEdge
 
