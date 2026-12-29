@@ -61,9 +61,9 @@ export function AppHeader() {
           >
             {(
               [
-                { id: "visual", label: "Visual" },
-                { id: "hybrid", label: "Hybrid" },
-                { id: "developer", label: "Developer" },
+                { id: "visual", label: "Beginner" },
+                { id: "hybrid", label: "Intermediate" },
+                { id: "developer", label: "Advanced" },
               ] as const
             ).map((m) => (
               <button
@@ -71,7 +71,7 @@ export function AppHeader() {
                 type="button"
                 onClick={() => {
                   setExperienceMode(m.id);
-                  toast.info(`Switched to ${m.label} Experience Mode`);
+                  toast.info(`Switched to ${m.label} Experience`);
                 }}
                 className={
                   experienceMode === m.id

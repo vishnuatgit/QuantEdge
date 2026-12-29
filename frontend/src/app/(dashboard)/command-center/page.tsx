@@ -4,13 +4,24 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  BookOpen,
   Briefcase,
   CheckCircle2,
+  Code2,
+  Cpu,
+  Database,
   FlaskConical,
+  GitCompareArrows,
+  GraduationCap,
   Layers,
   Play,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Store,
+  Terminal,
   TrendingUp,
   Wallet,
 } from "lucide-react";
@@ -36,8 +47,37 @@ const INDIAN_BENCHMARKS = ["NIFTY50", "BANKNIFTY", "SENSEX", "INDIAVIX", "RELIAN
 
 type SimMode = "macd_portfolio" | "ensemble";
 
+const EXPERIENCE_CARDS = [
+  {
+    id: "visual" as const,
+    title: "Beginner",
+    subtitle: "No-code visual builder & guided ₹10L practice",
+    icon: GraduationCap,
+  },
+  {
+    id: "hybrid" as const,
+    title: "Intermediate",
+    subtitle: "Multi-indicator strategies, optimizer & risk analytics",
+    icon: Sliders,
+  },
+  {
+    id: "developer" as const,
+    title: "Advanced Algo",
+    subtitle: "Python SDK, AST sandbox, experiments & REST APIs",
+    icon: Code2,
+  },
+];
+
 export default function CommandCenterPage() {
-  const { activeWorkspace, settings, watchlists, strategies } = useQuantEdge();
+  const {
+    activeWorkspace,
+    settings,
+    watchlists,
+    strategies,
+    experienceMode,
+    setExperienceMode,
+    activeRoleId,
+  } = useQuantEdge();
 
   const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
   const [experiments, setExperiments] = React.useState<BackendExperimentSummary[]>([]);
@@ -96,7 +136,7 @@ export default function CommandCenterPage() {
       .then(([acct, exps, pbt]) => {
         if (!active) return;
         setAccount(acct);
-        setExperiments(exps.experiments.slice(0, 5));
+        setExperiments(exps.experiments.slice(0, 6));
         setSimCurve(pbt.equity_curve);
         setSimMetrics(pbt.metrics);
         setBackendOnline(true);
@@ -115,369 +155,668 @@ export default function CommandCenterPage() {
   const simRet = simMetrics?.total_return ?? 0;
 
   return (
-    <div className="space-y-7">
-      {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-border/70 pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+    <div className="space-y-6">
+      {/* Unified Experience Level Switcher (Always visible so users can switch screens instantly) */}
+      <div className="flex flex-col gap-4 border-b border-border/70 pb-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                {experienceMode === "visual"
+                  ? "Beginner Trading Studio"
+                  : experienceMode === "hybrid"
+                    ? "Systematic Trader Command Center"
+                    : "Quant & Algo Engineering Terminal"}
+              </h1>
+              <StatusBadge
+                label={
+                  backendOnline === true
+                    ? "Live Backend · ₹10L Paper Account"
+                    : backendOnline === false
+                      ? "Backend Offline"
+                      : "Connecting..."
+                }
+                tone={backendOnline ? "positive" : "warning"}
+                dot
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {DEMO_AS_OF_LABEL} · NSE &amp; BSE India · Workspace:{" "}
+              <span className="font-medium text-foreground">{activeWorkspace.name}</span> · Role:{" "}
+              <code className="text-primary">{activeRoleId}</code>
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              Command Center
-            </h1>
-            <StatusBadge
-              label={
-                backendOnline === true
-                  ? "Live Backend · ₹10L Paper Account"
-                  : backendOnline === false
-                    ? "Backend Offline"
-                    : "Connecting..."
-              }
-              tone={backendOnline ? "positive" : "warning"}
-              dot
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/execution">
+                <Layers className="size-3.5" />
+                Paper Account
+              </Link>
+            </Button>
+            <Button size="sm" asChild>
+              <Link href={experienceMode === "developer" ? "/python-workspace" : "/backtesting"}>
+                {experienceMode === "developer" ? (
+                  <>
+                    <Code2 className="size-3.5" />
+                    Python Workspace
+                  </>
+                ) : (
+                  <>
+                    <FlaskConical className="size-3.5" />
+                    Run Backtest
+                  </>
+                )}
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        {/* 3 Distinct Experience Mode Selector Cards */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {EXPERIENCE_CARDS.map((card) => {
+            const Icon = card.icon;
+            const active = experienceMode === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => {
+                  setExperienceMode(card.id);
+                  toast.info(`Switched screen to ${card.title} Experience`);
+                }}
+                className={cn(
+                  "flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all",
+                  active
+                    ? "border-primary/60 bg-primary/10 shadow-[inset_0_1px_0_0_rgba(85,214,194,0.2)]"
+                    : "border-border/80 bg-card hover:border-border hover:bg-surface-2/60",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-9 shrink-0 items-center justify-center rounded-lg border",
+                    active
+                      ? "border-primary/40 bg-primary/20 text-primary"
+                      : "border-border bg-surface-2 text-muted-foreground",
+                  )}
+                >
+                  <Icon className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-foreground">{card.title}</span>
+                    {active && (
+                      <span className="rounded bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground uppercase">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground">{card.subtitle}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* SCREEN 1: BEGINNER / VISUAL MODE                                      */}
+      {/* ===================================================================== */}
+      {experienceMode === "visual" && (
+        <div className="space-y-6">
+          {/* Simple 3-Card Financial Summary */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <MetricCard
+              label="Your Practice Money (Paper)"
+              value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
+              delta="100% risk-free virtual ₹10 Lakhs"
+              deltaTone="positive"
+              icon={Wallet}
+            />
+            <MetricCard
+              label="Practice Profit / Loss"
+              value={formatMoney(account?.net_pnl ?? 0, { decimals: 2, signed: true })}
+              delta={account?.reconciliation.reconciled ? "All trades verified" : "Ready to start"}
+              deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
+              icon={TrendingUp}
+            />
+            <MetricCard
+              label="Safety Guardrails"
+              value={account?.risk_limits.kill_switch_active ? "Paused" : "Protected"}
+              delta="Max ₹10,000 daily loss cap"
+              deltaTone="positive"
+              sublabel="No real money"
+              icon={ShieldCheck}
             />
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {DEMO_AS_OF_LABEL} · NSE &amp; BSE India · Workspace:{" "}
-            <span className="font-medium text-foreground">{activeWorkspace.name}</span> · Timezone:
-            Asia/Kolkata
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/execution">
-              <Layers className="size-3.5" />
-              Place Paper Order
-            </Link>
-          </Button>
-          <Button size="sm" asChild>
-            <Link href="/backtesting">
-              <FlaskConical className="size-3.5" />
-              Backtesting Studio
-            </Link>
-          </Button>
-        </div>
-      </div>
 
-      {/* Section 1: Live ₹10,00,000 Paper Account KPIs */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="eyebrow">Live Paper Account (QE-PAPER-INR-001)</span>
-            <span className="h-px w-8 bg-border" />
-            <span className="text-[11px] text-subtle">Real-time ledger state · INR</span>
-          </div>
-          <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">
-            Manage Account &amp; Reset →
-          </Link>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Paper Account Equity"
-          value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
-          delta={account ? formatPercent(account.total_return_pct) : "₹10,00,000 initial"}
-          deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
-          sublabel="INR · Simulated"
-          icon={Briefcase}
-        />
-        <MetricCard
-          label="Available Cash"
-          value={formatMoney(account?.available_cash ?? 1_000_000, { decimals: 2 })}
-          delta={`${formatPercent(1 - (account?.exposure_pct ?? 0), { signed: false, decimals: 1 })} cash`}
-          sublabel="70% exposure cap"
-          icon={Wallet}
-        />
-        <MetricCard
-          label="Net P&L (After Costs)"
-          value={formatMoney(account?.net_pnl ?? 0, { decimals: 2, signed: true })}
-          delta={account?.reconciliation.reconciled ? "Ledger Reconciled" : "Paper Ledger"}
-          deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
-          sublabel={`Costs ${formatMoney(account?.total_trading_costs ?? 0)}`}
-          icon={TrendingUp}
-        />
-        <MetricCard
-          label="Positions & Risk Cap"
-          value={`${account?.open_positions_count ?? 0} / ${account?.risk_limits.max_open_positions ?? 10}`}
-          delta={
-            account?.risk_limits.kill_switch_active
-              ? "KILL SWITCH ACTIVE"
-              : `${strategies.filter((s) => s.status === "active").length} active strategies`
-          }
-          deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "positive"}
-          sublabel={`₹${(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")} daily cap`}
-          icon={account?.risk_limits.kill_switch_active ? ShieldAlert : CheckCircle2}
-        />
-        </div>
-      </section>
-
-      {/* Section 2: Historical Research Simulation (Separate from Live Paper Account) */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="eyebrow">Historical Research Simulation</span>
-            <span className="h-px w-8 bg-border" />
-            <span className="text-[11px] text-subtle">Chronological 6M backtest · SAMPLE_DATASET</span>
-          </div>
-          <Link href="/optimizer" className="text-[11px] font-medium text-primary hover:underline">
-            Walk-Forward Optimizer →
-          </Link>
-        </div>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="border-border bg-card xl:col-span-8">
-          <CardHeader className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm font-semibold">
-                  6-Month ₹10,00,000 Systematic Portfolio Simulation
-                </CardTitle>
-                {simMetrics && (
-                  <StatusBadge
-                    label={`${formatPercent(simRet)} (${formatMoney(simPnl, { decimals: 0, signed: true })})`}
-                    tone={simPnl >= 0 ? "positive" : "negative"}
-                    className="num"
-                  />
-                )}
-              </div>
-              <CardDescription className="text-xs">
-                Computed live by Python event-driven engine (15 NSE equities, next-bar-open fills,
-                Indian statutory costs, SAMPLE_DATASET)
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex rounded-md border border-border bg-surface-2 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => void runSimulation("macd_portfolio")}
-                  className={cn(
-                    "rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    simMode === "macd_portfolio"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  MACD Momentum
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void runSimulation("ensemble")}
-                  className={cn(
-                    "rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    simMode === "ensemble"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  3-Strategy Ensemble
-                </button>
-              </div>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={simLoading}
-                onClick={() => {
-                  void runSimulation(simMode);
-                  toast.info("Recomputed 6-month ₹10L portfolio simulation");
-                }}
-              >
-                {simLoading ? <RefreshCw className="size-3 animate-spin" /> : <Play className="size-3" />}
-                Run
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {simCurve.length > 0 ? (
-              <EquityCurveChart data={simCurve} currency="INR" showBenchmark height={290} />
-            ) : (
-              <div className="flex h-[290px] items-center justify-center rounded-md border border-dashed border-border text-xs text-subtle">
-                {backendOnline === false
-                  ? "Start the FastAPI backend on port 8000 to run the live 6-month ₹10L simulation."
-                  : "Computing 6-month ₹10,00,000 portfolio equity curve..."}
-              </div>
-            )}
-            {simMetrics && (
-              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
-                  <div className="text-[10px] text-subtle uppercase">Ending Equity</div>
-                  <div className="font-semibold text-foreground num">
-                    {formatMoney(simFinal, { decimals: 0 })}
-                  </div>
-                </div>
-                <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
-                  <div className="text-[10px] text-subtle uppercase">Sharpe Ratio</div>
-                  <div className="font-semibold text-foreground num">
-                    {formatRatio(simMetrics.sharpe_ratio ?? 0)}
-                  </div>
-                </div>
-                <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
-                  <div className="text-[10px] text-subtle uppercase">Max Drawdown</div>
-                  <div className="font-semibold text-negative num">
-                    {formatPercent(simMetrics.max_drawdown ?? 0)}
-                  </div>
-                </div>
-                <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
-                  <div className="text-[10px] text-subtle uppercase">Closed Trades</div>
-                  <div className="font-semibold text-foreground num">
-                    {simMetrics.total_trades ?? 0}
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Quick Actions & Guided Workflow */}
-        <Card className="border-border bg-card xl:col-span-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Systematic Research Workflow</CardTitle>
-            <CardDescription className="text-xs">
-              Jump directly to any stage of your quant trading lifecycle
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5 text-xs">
-            {[
-              {
-                step: "01",
-                title: "Market Data & CSV Import",
-                desc: "NSE/BSE adapters & validated OHLCV upload",
-                href: "/data-sources",
-              },
-              {
-                step: "02",
-                title: "Strategy Development",
-                desc: "Visual builder, Marketplace or Python SDK",
-                href: "/strategy-lab",
-              },
-              {
-                step: "03",
-                title: "Event-Driven Backtesting",
-                desc: "Next-bar-open fills & Indian statutory costs",
-                href: "/backtesting",
-              },
-              {
-                step: "04",
-                title: "Validation & Optimization",
-                desc: "70/30 IS/OOS walk-forward & Monte Carlo",
-                href: "/optimizer",
-              },
-              {
-                step: "05",
-                title: "Paper Deployment",
-                desc: "₹10L account, kill switch & reconciled ledger",
-                href: "/execution",
-              },
-              {
-                step: "06",
-                title: "Performance Monitoring",
-                desc: `${experiments.length} saved runs & attribution analytics`,
-                href: "/performance",
-              },
-            ].map((item) => (
-              <Link
-                key={item.step}
-                href={item.href}
-                className="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-surface-2"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[11px] font-semibold text-primary">
-                    {item.step}
-                  </span>
-                  <div>
-                    <div className="font-medium text-foreground">{item.title}</div>
-                    <div className="text-[11px] text-subtle">{item.desc}</div>
-                  </div>
-                </div>
-                <ArrowUpRight className="size-3.5 shrink-0 text-subtle" />
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-        </div>
-      </section>
-
-      {/* Market Overview + Watchlist */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="border-border bg-card">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <div>
-              <CardTitle className="text-sm font-semibold">Indian Market Benchmarks</CardTitle>
-              <CardDescription className="text-xs">NSE &amp; BSE sample snapshot</CardDescription>
-            </div>
-            <Link
-              href="/markets"
-              className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
-            >
-              All Markets
-              <ArrowUpRight className="size-3" />
-            </Link>
-          </CardHeader>
-          <CardContent className="divide-y divide-border/50">
-            {INDIAN_BENCHMARKS.map((sym) => {
-              const inst = getInstrument(sym);
-              if (!inst) return null;
-              return (
-                <Link
-                  key={sym}
-                  href={`/markets?symbol=${encodeURIComponent(sym)}`}
-                  className="flex items-center justify-between py-2 text-xs hover:bg-surface-2/40"
-                >
-                  <div>
-                    <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
-                    <div className="text-[11px] text-subtle">{inst.exchange}</div>
-                  </div>
-                  <div className="text-right num">
-                    <div className="font-medium text-foreground">
-                      {formatPrice(inst.price, inst.currency, inst.decimals)}
-                    </div>
-                    <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>
-                      {formatPercent(inst.changePct)}
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </CardContent>
-        </Card>
-
-        {primaryWatchlist && (
-          <Card className="border-border bg-card">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <div>
-                <CardTitle className="text-sm font-semibold">{primaryWatchlist.name}</CardTitle>
-                <CardDescription className="text-xs">Quick watchlist monitor</CardDescription>
-              </div>
-              <Link
-                href="/watchlists"
-                className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
-              >
-                Manage
-                <ArrowUpRight className="size-3" />
-              </Link>
-            </CardHeader>
-            <CardContent className="divide-y divide-border/50">
-              {primaryWatchlist.symbols.slice(0, 6).map((sym) => {
-                const inst = getInstrument(sym);
-                if (!inst) return null;
+          {/* 3 Guided Big Action Cards */}
+          <section className="space-y-3">
+            <span className="eyebrow">Start in 3 Simple Steps — Zero Coding Needed</span>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {[
+                {
+                  step: "Step 1",
+                  title: "Pick a Ready-Made Strategy",
+                  desc: "Browse proven templates like EMA Crossover or RSI Dip Buyer explained in plain English and clone in one click.",
+                  cta: "Explore Marketplace",
+                  href: "/marketplace",
+                  icon: Store,
+                },
+                {
+                  step: "Step 2",
+                  title: "Build Rules Visually",
+                  desc: "Use simple IF / AND / THEN blocks (e.g., IF RSI < 30 THEN BUY) with built-in stop-loss protection.",
+                  cta: "Open Visual Builder",
+                  href: "/strategy-lab",
+                  icon: Sparkles,
+                },
+                {
+                  step: "Step 3",
+                  title: "Practice with ₹10,00,000",
+                  desc: "Place simulated NSE equity orders, see real Indian brokerage & tax impact, and reset your balance anytime.",
+                  cta: "Try Paper Trading",
+                  href: "/execution",
+                  icon: Layers,
+                },
+              ].map((item) => {
+                const Icon = item.icon;
                 return (
-                  <div key={sym} className="flex items-center justify-between py-2 text-xs">
-                    <div>
-                      <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
-                      <div className="max-w-[160px] truncate text-[11px] text-subtle">
-                        {inst.name}
+                  <Card key={item.step} className="qe-panel flex flex-col justify-between">
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between">
+                        <span className="rounded bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary uppercase">
+                          {item.step}
+                        </span>
+                        <Icon className="size-4 text-primary" />
                       </div>
-                    </div>
-                    <div className="text-right num">
-                      <div className="font-medium text-foreground">
-                        {formatPrice(inst.price, inst.currency, inst.decimals)}
-                      </div>
-                      <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>
-                        {formatPercent(inst.changePct)}
-                      </div>
-                    </div>
-                  </div>
+                      <CardTitle className="pt-2 text-base font-semibold">{item.title}</CardTitle>
+                      <CardDescription className="text-xs leading-relaxed">
+                        {item.desc}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-2">
+                      <Button size="sm" variant="outline" asChild className="w-full">
+                        <Link href={item.href}>
+                          {item.cta}
+                          <ArrowUpRight className="size-3.5" />
+                        </Link>
+                      </Button>
+                    </CardContent>
+                  </Card>
                 );
               })}
-            </CardContent>
-          </Card>
-        )}
-      </div>
+            </div>
+          </section>
+
+          {/* Plain-English 6-Month Preview + Learning Strip */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <Card className="qe-panel xl:col-span-8">
+              <CardHeader className="pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">
+                      How ₹10,00,000 Performed in a 6-Month Practice Test
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Sample NSE dataset · includes simulated Indian brokerage &amp; taxes (not a
+                      future guarantee)
+                    </CardDescription>
+                  </div>
+                  {simMetrics && (
+                    <StatusBadge
+                      label={`${formatPercent(simRet)} (${formatMoney(simPnl, { decimals: 0, signed: true })})`}
+                      tone={simPnl >= 0 ? "positive" : "negative"}
+                      className="num"
+                    />
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {simCurve.length > 0 && (
+                  <EquityCurveChart data={simCurve} currency="INR" showBenchmark height={250} />
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="qe-panel xl:col-span-4">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <BookOpen className="size-4 text-primary" />
+                  Beginner Glossary
+                </CardTitle>
+                <CardDescription className="text-xs">Key terms in plain English</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                {[
+                  {
+                    term: "Backtesting",
+                    meaning:
+                      "Testing your trading rules on past prices to see how they would have behaved before risking anything.",
+                  },
+                  {
+                    term: "Stop-Loss",
+                    meaning:
+                      "An automatic safety exit that sells a stock if it drops by a set % (e.g. 3%) to cap your loss.",
+                  },
+                  {
+                    term: "Max Drawdown",
+                    meaning:
+                      "The largest temporary peak-to-bottom dip your portfolio experienced—lower means a smoother ride.",
+                  },
+                ].map((g) => (
+                  <div key={g.term} className="rounded-lg border border-border/60 bg-surface-2/40 p-3">
+                    <div className="font-semibold text-foreground">{g.term}</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                      {g.meaning}
+                    </p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SCREEN 2: INTERMEDIATE / HYBRID MODE                                  */}
+      {/* ===================================================================== */}
+      {experienceMode === "hybrid" && (
+        <div className="space-y-7">
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="eyebrow">Live Paper Account (QE-PAPER-INR-001)</span>
+                <span className="h-px w-8 bg-border" />
+                <span className="text-[11px] text-subtle">Real-time ledger state · INR</span>
+              </div>
+              <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">
+                Manage Account &amp; Reset →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricCard
+                label="Paper Account Equity"
+                value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
+                delta={account ? formatPercent(account.total_return_pct) : "₹10,00,000 initial"}
+                deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
+                sublabel="INR · Simulated"
+                icon={Briefcase}
+              />
+              <MetricCard
+                label="Available Cash"
+                value={formatMoney(account?.available_cash ?? 1_000_000, { decimals: 2 })}
+                delta={`${formatPercent(1 - (account?.exposure_pct ?? 0), { signed: false, decimals: 1 })} cash`}
+                sublabel="70% exposure cap"
+                icon={Wallet}
+              />
+              <MetricCard
+                label="Net P&L (After Costs)"
+                value={formatMoney(account?.net_pnl ?? 0, { decimals: 2, signed: true })}
+                delta={account?.reconciliation.reconciled ? "Ledger Reconciled" : "Paper Ledger"}
+                deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
+                sublabel={`Costs ${formatMoney(account?.total_trading_costs ?? 0)}`}
+                icon={TrendingUp}
+              />
+              <MetricCard
+                label="Positions & Risk Cap"
+                value={`${account?.open_positions_count ?? 0} / ${account?.risk_limits.max_open_positions ?? 10}`}
+                delta={
+                  account?.risk_limits.kill_switch_active
+                    ? "KILL SWITCH ACTIVE"
+                    : `${strategies.filter((s) => s.status === "active").length} active strategies`
+                }
+                deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "positive"}
+                sublabel={`₹${(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")} daily cap`}
+                icon={account?.risk_limits.kill_switch_active ? ShieldAlert : CheckCircle2}
+              />
+            </div>
+          </section>
+
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="eyebrow">Historical Research Simulation</span>
+                <span className="h-px w-8 bg-border" />
+                <span className="text-[11px] text-subtle">Chronological 6M backtest · SAMPLE_DATASET</span>
+              </div>
+              <Link href="/optimizer" className="text-[11px] font-medium text-primary hover:underline">
+                Walk-Forward Optimizer →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+              <Card className="qe-panel xl:col-span-8">
+                <CardHeader className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="text-sm font-semibold">
+                        6-Month ₹10,00,000 Systematic Portfolio Simulation
+                      </CardTitle>
+                      {simMetrics && (
+                        <StatusBadge
+                          label={`${formatPercent(simRet)} (${formatMoney(simPnl, { decimals: 0, signed: true })})`}
+                          tone={simPnl >= 0 ? "positive" : "negative"}
+                          className="num"
+                        />
+                      )}
+                    </div>
+                    <CardDescription className="text-xs">
+                      Next-bar-open fills + Indian statutory costs (brokerage, STT, GST, stamp duty)
+                    </CardDescription>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex rounded-md border border-border bg-surface-2 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void runSimulation("macd_portfolio")}
+                        className={cn(
+                          "rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          simMode === "macd_portfolio"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        MACD Momentum
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void runSimulation("ensemble")}
+                        className={cn(
+                          "rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          simMode === "ensemble"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        3-Strategy Ensemble
+                      </button>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={simLoading}
+                      onClick={() => void runSimulation(simMode)}
+                    >
+                      {simLoading ? <RefreshCw className="size-3 animate-spin" /> : <Play className="size-3" />}
+                      Run
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {simCurve.length > 0 && (
+                    <EquityCurveChart data={simCurve} currency="INR" showBenchmark height={280} />
+                  )}
+                  {simMetrics && (
+                    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                      <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
+                        <div className="text-[10px] text-subtle uppercase">Ending Equity</div>
+                        <div className="font-semibold text-foreground num">{formatMoney(simFinal, { decimals: 0 })}</div>
+                      </div>
+                      <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
+                        <div className="text-[10px] text-subtle uppercase">Sharpe Ratio</div>
+                        <div className="font-semibold text-foreground num">{formatRatio(simMetrics.sharpe_ratio ?? 0)}</div>
+                      </div>
+                      <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
+                        <div className="text-[10px] text-subtle uppercase">Max Drawdown</div>
+                        <div className="font-semibold text-negative num">{formatPercent(simMetrics.max_drawdown ?? 0)}</div>
+                      </div>
+                      <div className="rounded border border-border/60 bg-surface-2/40 px-2.5 py-1.5">
+                        <div className="text-[10px] text-subtle uppercase">Closed Trades</div>
+                        <div className="font-semibold text-foreground num">{simMetrics.total_trades ?? 0}</div>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="qe-panel xl:col-span-4">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold">Systematic Research Workflow</CardTitle>
+                  <CardDescription className="text-xs">End-to-end quant lifecycle</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  {[
+                    { step: "01", title: "Market Data & CSV Import", desc: "NSE/BSE adapters & OHLCV upload", href: "/data-sources" },
+                    { step: "02", title: "Strategy Development", desc: "Visual builder or Marketplace", href: "/strategy-lab" },
+                    { step: "03", title: "Event-Driven Backtesting", desc: "IS/OOS 70/30 & Monte Carlo", href: "/backtesting" },
+                    { step: "04", title: "Walk-Forward Optimizer", desc: "Anti-overfitting parameter grid", href: "/optimizer" },
+                    { step: "05", title: "Paper Deployment", desc: "₹10L account & kill switch", href: "/execution" },
+                    { step: "06", title: "Performance Monitoring", desc: `${experiments.length} saved experiments`, href: "/performance" },
+                  ].map((item) => (
+                    <Link
+                      key={item.step}
+                      href={item.href}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface-2/40 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-surface-2"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono text-[11px] font-semibold text-primary">{item.step}</span>
+                        <div>
+                          <div className="font-medium text-foreground">{item.title}</div>
+                          <div className="text-[11px] text-subtle">{item.desc}</div>
+                        </div>
+                      </div>
+                      <ArrowUpRight className="size-3.5 shrink-0 text-subtle" />
+                    </Link>
+                  ))}
+                </CardContent>
+              </Card>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card className="qe-panel">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Indian Market Benchmarks</CardTitle>
+                  <CardDescription className="text-xs">NSE &amp; BSE sample snapshot</CardDescription>
+                </div>
+                <Link href="/markets" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
+                  All Markets <ArrowUpRight className="size-3" />
+                </Link>
+              </CardHeader>
+              <CardContent className="divide-y divide-border/50">
+                {INDIAN_BENCHMARKS.map((sym) => {
+                  const inst = getInstrument(sym);
+                  if (!inst) return null;
+                  return (
+                    <Link key={sym} href={`/markets?symbol=${encodeURIComponent(sym)}`} className="flex items-center justify-between py-2 text-xs hover:bg-surface-2/40">
+                      <div>
+                        <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
+                        <div className="text-[11px] text-subtle">{inst.exchange}</div>
+                      </div>
+                      <div className="text-right num">
+                        <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
+                        <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </CardContent>
+            </Card>
+
+            {primaryWatchlist && (
+              <Card className="qe-panel">
+                <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">{primaryWatchlist.name}</CardTitle>
+                    <CardDescription className="text-xs">Quick watchlist monitor</CardDescription>
+                  </div>
+                  <Link href="/watchlists" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
+                    Manage <ArrowUpRight className="size-3" />
+                  </Link>
+                </CardHeader>
+                <CardContent className="divide-y divide-border/50">
+                  {primaryWatchlist.symbols.slice(0, 6).map((sym) => {
+                    const inst = getInstrument(sym);
+                    if (!inst) return null;
+                    return (
+                      <div key={sym} className="flex items-center justify-between py-2 text-xs">
+                        <div>
+                          <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
+                          <div className="max-w-[160px] truncate text-[11px] text-subtle">{inst.name}</div>
+                        </div>
+                        <div className="text-right num">
+                          <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
+                          <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SCREEN 3: ADVANCED ALGO / DEVELOPER & QUANT TERMINAL                  */}
+      {/* ===================================================================== */}
+      {experienceMode === "developer" && (
+        <div className="space-y-6">
+          {/* Compact Institutional Telemetry Bar */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <MetricCard
+              label="Paper Equity (INR)"
+              value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
+              delta={account?.reconciliation.reconciled ? "Ledger Δ ₹0.00" : "Check Ledger"}
+              deltaTone="positive"
+              icon={Terminal}
+            />
+            <MetricCard
+              label="Persisted Experiments"
+              value={String(experiments.length)}
+              delta="IS/OOS + Monte Carlo"
+              sublabel="SQLite / PG"
+              icon={GitCompareArrows}
+            />
+            <MetricCard
+              label="Causal Algorithm Engine"
+              value="25 Operational"
+              delta="Zero look-ahead verified"
+              deltaTone="positive"
+              sublabel="NumPy + Pandas"
+              icon={Cpu}
+            />
+            <MetricCard
+              label="Execution Sandbox Policy"
+              value="AST Validated"
+              delta={backendOnline ? "FastAPI :8000 OK" : "API Offline"}
+              deltaTone={backendOnline ? "positive" : "warning"}
+              sublabel="RBAC enforced"
+              icon={Code2}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            {/* Left: Python Strategy SDK Quick Launch + Direct Quant Tools */}
+            <div className="space-y-4 xl:col-span-6">
+              <Card className="qe-panel">
+                <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                      <Code2 className="size-4 text-primary" />
+                      QuantEdge Python Strategy SDK
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Causal signal contract validated via AST before sandboxed worker execution
+                    </CardDescription>
+                  </div>
+                  <Button size="xs" asChild>
+                    <Link href="/python-workspace">Open Editor →</Link>
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-background p-3.5 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                    <code>{`def generate_signals(df: pd.DataFrame, params: dict) -> pd.Series:
+    fast = df["close"].ewm(span=params["fast_period"], adjust=False).mean()
+    slow = df["close"].ewm(span=params["slow_period"], adjust=False).mean()
+    buy  = (fast > slow) & (fast.shift(1) <= slow.shift(1))
+    sell = (fast < slow) & (fast.shift(1) >= slow.shift(1))
+    return pd.Series(0, index=df.index).mask(buy, 1).mask(sell, -1)`}</code>
+                  </pre>
+                </CardContent>
+              </Card>
+
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { title: "Walk-Forward Optimizer", desc: "70/30 IS/OOS robustness grid", href: "/optimizer", icon: Sliders },
+                  { title: "Algorithm Catalogue", desc: "25 causal indicators + stats", href: "/algorithms", icon: Cpu },
+                  { title: "CSV OHLCV Ingestion", desc: "Strict OHLC bounds validator", href: "/data-sources", icon: Database },
+                  { title: "REST & OpenAPI Docs", desc: "Live Swagger on :8000/docs", href: "/developer-api", icon: Terminal },
+                ].map((tool) => {
+                  const Icon = tool.icon;
+                  return (
+                    <Link
+                      key={tool.href}
+                      href={tool.href}
+                      className="qe-panel flex items-start gap-2.5 p-3.5 transition-colors hover:border-primary/40"
+                    >
+                      <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <div>
+                        <div className="text-xs font-semibold text-foreground">{tool.title}</div>
+                        <div className="text-[11px] text-subtle">{tool.desc}</div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right: Persisted Experiments + Governance Quick Access */}
+            <Card className="qe-panel xl:col-span-6">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Recent Backtest Experiments</CardTitle>
+                  <CardDescription className="text-xs">
+                    Persisted runs from <code>GET /api/v1/backtests</code>
+                  </CardDescription>
+                </div>
+                <Link href="/experiments" className="text-xs font-medium text-primary hover:underline">
+                  All Experiments →
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-3 overflow-x-auto text-xs">
+                {experiments.length === 0 ? (
+                  <p className="rounded border border-dashed border-border p-4 text-center text-subtle">
+                    No persisted experiments yet. Run a backtest in Backtesting Studio.
+                  </p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="border-b border-border text-[10px] text-subtle uppercase">
+                        <th className="py-1.5">Run ID</th>
+                        <th className="py-1.5">Strategy</th>
+                        <th className="py-1.5">Symbol</th>
+                        <th className="py-1.5 text-right">Return</th>
+                        <th className="py-1.5 text-right">Sharpe</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {experiments.map((exp) => (
+                        <tr key={exp.run_id}>
+                          <td className="py-2 font-mono text-[11px] text-foreground">{exp.run_id}</td>
+                          <td className="py-2 text-muted-foreground">{exp.strategy_name}</td>
+                          <td className="py-2 font-mono text-[11px]">{exp.instrument_id}</td>
+                          <td
+                            className={`py-2 text-right font-semibold num ${
+                              (exp.metrics.total_return ?? 0) >= 0 ? "text-positive" : "text-negative"
+                            }`}
+                          >
+                            {formatPercent(exp.metrics.total_return ?? 0)}
+                          </td>
+                          <td className="py-2 text-right num">
+                            {formatRatio(exp.metrics.sharpe_ratio ?? 0)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
 
       <p className="text-right text-[11px] text-subtle">
         Signed in as {settings.displayName} · Simulated paper trading environment · No live brokerage
