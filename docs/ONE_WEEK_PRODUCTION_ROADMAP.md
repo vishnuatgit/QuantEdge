@@ -1,6 +1,6 @@
 # QuantEdge — 100% Free & Open-Source Production Roadmap ($0 Stack)
 
-> **Actual Build Timeline (`v1.0.0`):** Project started **2026-12-28** (core architecture, multi-persona QuantEdge 2.0, demo readiness & Laws of UX). All **7 production hardening milestones (M1–M7)** originally budgeted across a 7-day / 1-month schedule were **compressed, completed, verified (`39/39` Pytest, `31/31` Next.js routes, full 27-route Playwright + WCAG 2.2 AA CI sweep, Prometheus/Grafana OSS overlay), and released as `v1.0.0` on 2026-12-29** at **$0/month software cost**.
+> **Actual Build Timeline (`v1.0.1`):** Project started **2026-12-28** (core architecture, multi-persona QuantEdge 2.0, demo readiness & Laws of UX). All **7 production hardening milestones (M1–M7)** originally budgeted across a 7-day / 1-month schedule were **compressed, completed, verified (`42/42` Pytest, `31/31` Next.js routes, full 27-route Playwright + WCAG 2.2 AA CI sweep, Prometheus/Grafana OSS overlay, real `29 Dec 2026` NSE Market Pulse integration), and released on 2026-12-29** at **$0/month software cost**.
 
 Every tool, library, database, CI runner, monitoring component, and data source in this stack is **100% free and open-source**.
 
@@ -46,6 +46,7 @@ Every tool, library, database, CI runner, monitoring component, and data source 
 
 - **UX & Smooth Scrolling (`75edaef`):** Smooth scroll progress bar, Back-to-Top pill, smart auto-fill order ticket (`/execution`), 1-click Backtesting presets (`/backtesting`), and free legal real-data guide + sample NSE UDiFF CSV download (`/data-sources`).
 - **Financial Data Visualizations (`05aea19`):** Interactive Candlestick + Volume + SMA 20/EMA 50 chart (`/markets`), Trade Return Distribution & Per-Trade Net P&L charts (`/backtesting`), zoomable Equity Curve (`₹`/`%` toggle + Active Alpha tooltip), and Drawdown trough markers.
+- **Real NSE Market Pulse Integration (`b278c33` + `v1.0.1`):** Integrated official `29 Dec 2026` NSE India CSV snapshots (`54` 52W highs, `263` 52W lows, `20` top gainers, `20` top losers) with `CSV_IMPORTED` provenance, breadth ratio analytics (`0.205×`), 1-click watchlist add & refresh on `/markets#nse-pulse`, compact breadth card on `/command-center`, and self-service CSV uploader at `/data-sources#nse-pulse-upload`.
 
 ---
 

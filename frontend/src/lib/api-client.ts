@@ -825,6 +825,17 @@ export const quantEdgeApi = {
       body: JSON.stringify({ paused }),
     }),
   getNseMarketPulse: () => request<NseMarketPulseResponse>("/market-data/nse-pulse"),
+  uploadNseMarketPulse: (
+    feedType: "gainers" | "losers" | "52w_high" | "52w_low",
+    csvContent: string,
+  ) =>
+    request<NseMarketPulseResponse & { uploaded_feed: string; uploaded_rows: number }>(
+      "/market-data/nse-pulse/upload",
+      {
+        method: "POST",
+        body: JSON.stringify({ feed_type: feedType, csv_content: csvContent }),
+      },
+    ),
 };
 
 export interface NsePulse52WItem {

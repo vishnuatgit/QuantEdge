@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Calendar, Database, Download, ExternalLink, FileSpreadsheet, RefreshCw, Upload } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ArrowUpRight, Calendar, Database, Download, ExternalLink, FileSpreadsheet, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,6 +23,7 @@ import {
   type BackendBhavcopyImportResponse,
   type BackendMarketCalendarResponse,
   type BackendProviderMeta,
+  type NseMarketPulseResponse,
 } from "@/lib/api-client";
 
 export default function DataSourcesPage() {
@@ -42,14 +44,22 @@ export default function DataSourcesPage() {
   const [bhavUploading, setBhavUploading] = React.useState(false);
   const [bhavSummary, setBhavSummary] = React.useState<BackendBhavcopyImportResponse | null>(null);
 
+  // NSE Market Pulse CSV snapshot uploader state
+  const [pulseSnapshot, setPulseSnapshot] = React.useState<NseMarketPulseResponse | null>(null);
+  const [pulseFeedType, setPulseFeedType] = React.useState<"gainers" | "losers" | "52w_high" | "52w_low">("gainers");
+  const [pulseFile, setPulseFile] = React.useState<File | null>(null);
+  const [pulseUploading, setPulseUploading] = React.useState(false);
+
   const load = React.useCallback(async () => {
     try {
-      const [provRes, calRes] = await Promise.all([
+      const [provRes, calRes, pulseRes] = await Promise.all([
         quantEdgeApi.getProviders(),
         quantEdgeApi.getMarketCalendar(),
+        quantEdgeApi.getNseMarketPulse().catch(() => null),
       ]);
       setProviders(provRes.providers);
       setCalendar(calRes);
+      if (pulseRes) setPulseSnapshot(pulseRes);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -58,11 +68,16 @@ export default function DataSourcesPage() {
 
   React.useEffect(() => {
     let active = true;
-    Promise.all([quantEdgeApi.getProviders(), quantEdgeApi.getMarketCalendar()])
-      .then(([provRes, calRes]) => {
+    Promise.all([
+      quantEdgeApi.getProviders(),
+      quantEdgeApi.getMarketCalendar(),
+      quantEdgeApi.getNseMarketPulse().catch(() => null),
+    ])
+      .then(([provRes, calRes, pulseRes]) => {
         if (!active) return;
         setProviders(provRes.providers);
         setCalendar(calRes);
+        if (pulseRes) setPulseSnapshot(pulseRes);
         setOffline(false);
       })
       .catch(() => {
@@ -72,6 +87,25 @@ export default function DataSourcesPage() {
       active = false;
     };
   }, []);
+
+  const handlePulseUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pulseFile) return;
+    setPulseUploading(true);
+    try {
+      const csvText = await pulseFile.text();
+      const res = await quantEdgeApi.uploadNseMarketPulse(pulseFeedType, csvText);
+      setPulseSnapshot(res);
+      setPulseFile(null);
+      toast.success(
+        `Updated NSE Market Pulse (${res.uploaded_feed}) with ${res.uploaded_rows} rows`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Market Pulse CSV upload failed");
+    } finally {
+      setPulseUploading(false);
+    }
+  };
 
   const handleBhavcopyUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -442,6 +476,90 @@ export default function DataSourcesPage() {
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Official NSE / BSE Market Pulse CSV Snapshot Uploader */}
+      <Card id="nse-pulse-upload" className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Upload className="size-4 text-primary" />
+                Update NSE Market Pulse CSV Snapshot (52W High/Low, Gainers, Losers)
+              </CardTitle>
+              <CardDescription className="mt-1 text-xs">
+                Upload fresh official NSE India Market Pulse CSV exports to update live breadth on{" "}
+                <code>/command-center</code> and <code>/markets#nse-pulse</code>. Stored as{" "}
+                <code>CSV_IMPORTED</code>.
+              </CardDescription>
+            </div>
+            <Button variant="outline" size="xs" asChild>
+              <Link href="/markets#nse-pulse">
+                View Pulse
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {pulseSnapshot && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs">
+              <StatusBadge label={`NSE · ${pulseSnapshot.data_classification}`} tone="info" dot />
+              <span className="text-muted-foreground tabular-nums">
+                <strong className="text-foreground">{pulseSnapshot.summary.high_52w_count}</strong> 52W Highs ·{" "}
+                <strong className="text-foreground">{pulseSnapshot.summary.low_52w_count}</strong> 52W Lows ·{" "}
+                <strong className="text-foreground">{pulseSnapshot.top_gainers.length}</strong> Gainers ·{" "}
+                <strong className="text-foreground">{pulseSnapshot.top_losers.length}</strong> Losers · as of{" "}
+                <strong className="text-foreground">{pulseSnapshot.as_of}</strong>
+              </span>
+            </div>
+          )}
+
+          <form onSubmit={handlePulseUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="space-y-1">
+              <Label htmlFor="pulse-feed-type" className="text-xs">Feed Type</Label>
+              <Select
+                value={pulseFeedType}
+                onValueChange={(v) =>
+                  setPulseFeedType(v as "gainers" | "losers" | "52w_high" | "52w_low")
+                }
+              >
+                <SelectTrigger id="pulse-feed-type" className="h-8 bg-surface-2 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="gainers">Top Gainers</SelectItem>
+                  <SelectItem value="losers">Top Losers</SelectItem>
+                  <SelectItem value="52w_high">52-Week Highs</SelectItem>
+                  <SelectItem value="52w_low">52-Week Lows</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="pulse-csv-file" className="text-xs">NSE Market Pulse CSV</Label>
+              <Input
+                id="pulse-csv-file"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => setPulseFile(e.target.files?.[0] ?? null)}
+                className="h-8 bg-surface-2 text-xs"
+              />
+            </div>
+
+            <div className="flex items-end">
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full"
+                disabled={!pulseFile || pulseUploading || offline}
+              >
+                <Upload className="size-3.5" />
+                {pulseUploading ? "Updating..." : "Upload Snapshot"}
+              </Button>
+            </div>
+          </form>
         </CardContent>
       </Card>
 

@@ -2,7 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Activity, ArrowDownRight, ArrowUpRight, Search, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowUpRight,
+  RefreshCw,
+  Search,
+  Star,
+  TrendingDown,
+  TrendingUp,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +29,22 @@ export function NseMarketPulsePanel() {
   const [view, setView] = React.useState<PulseView>("gainers");
   const [query, setQuery] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const loadPulse = React.useCallback(async (showToast = false) => {
+    setRefreshing(true);
+    try {
+      const res = await quantEdgeApi.getNseMarketPulse();
+      setPulse(res);
+      setError(null);
+      if (showToast) toast.success(`Refreshed NSE Market Pulse (${res.as_of})`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load NSE Market Pulse");
+      if (showToast) toast.error("Failed to refresh NSE Market Pulse");
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -34,6 +61,22 @@ export function NseMarketPulsePanel() {
     return () => {
       active = false;
     };
+  }, []);
+
+  const handleWatchSymbol = React.useCallback(async (symbol: string) => {
+    const instId = `NSE:${symbol}`;
+    try {
+      const wlRes = await quantEdgeApi.listWatchlists();
+      const target = wlRes.watchlists[0];
+      if (!target) {
+        toast.error("Create a watchlist first in /watchlists");
+        return;
+      }
+      await quantEdgeApi.addWatchlistSymbol(target.id, instId);
+      toast.success(`Added ${instId} to "${target.name}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Could not add ${instId}`);
+    }
   }, []);
 
   const q = query.trim().toLowerCase();
@@ -105,6 +148,22 @@ export function NseMarketPulsePanel() {
               tone="info"
               dot
             />
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="Refresh NSE Market Pulse"
+              disabled={refreshing}
+              onClick={() => void loadPulse(true)}
+            >
+              <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
+              Refresh
+            </Button>
+            <Button variant="outline" size="xs" asChild>
+              <Link href="/data-sources#nse-pulse-upload">
+                <Upload className="size-3.5" />
+                Upload CSV
+              </Link>
+            </Button>
           </div>
         </div>
       </CardHeader>
@@ -236,6 +295,7 @@ export function NseMarketPulsePanel() {
                   <th className="px-3 py-2 text-right">Volume</th>
                   <th className="px-3 py-2 text-right">Value (Cr)</th>
                   <th className="hidden px-3 py-2 text-right md:table-cell">CA Date</th>
+                  <th className="px-3 py-2 text-right">Watch</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
@@ -270,6 +330,16 @@ export function NseMarketPulsePanel() {
                     <td className="hidden px-3 py-2 text-right text-subtle md:table-cell">
                       {row.corporate_action_date || "—"}
                     </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Add NSE:${row.symbol} to watchlist`}
+                        onClick={() => void handleWatchSymbol(row.symbol)}
+                      >
+                        <Star className="size-3.5 text-subtle hover:text-primary" />
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -289,6 +359,7 @@ export function NseMarketPulsePanel() {
                     {view === "52w_high" ? "Prev. High" : "Prev. Low"}
                   </th>
                   <th className="hidden px-3 py-2 text-right sm:table-cell">Prev. Date</th>
+                  <th className="px-3 py-2 text-right">Watch</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
@@ -318,6 +389,16 @@ export function NseMarketPulsePanel() {
                     </td>
                     <td className="hidden px-3 py-2 text-right text-subtle sm:table-cell">
                       {row.prev_extreme_date || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Add NSE:${row.symbol} to watchlist`}
+                        onClick={() => void handleWatchSymbol(row.symbol)}
+                      >
+                        <Star className="size-3.5 text-subtle hover:text-primary" />
+                      </Button>
                     </td>
                   </tr>
                 ))}

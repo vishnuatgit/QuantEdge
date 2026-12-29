@@ -4,7 +4,7 @@
 
 QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading research, event-driven backtesting, and simulated **₹10,00,000 INR** paper-trading platform (`Asia/Kolkata`) built on a **100% free & open-source ($0/month) stack**.
 
-> **Release & Build Timeline (`v1.0.0`):** Started **2026-12-28**; all 7 free ($0 stack) production-hardening milestones (M1–M7), full **27-route** Playwright + WCAG 2.2 AA CI sweep, and pre-provisioned Prometheus OSS + Grafana OSS monitoring overlay completed & released **2026-12-29** (`39/39` Pytest passing · `31/31` Next.js routes).
+> **Release & Build Timeline (`v1.0.1`):** Started **2026-12-28**; all 7 free ($0 stack) production-hardening milestones (M1–M7), full **27-route** Playwright + WCAG 2.2 AA CI sweep, Prometheus OSS + Grafana OSS overlay, and real **29 Dec 2026 NSE Market Pulse** integration completed **2026-12-29** (`42/42` Pytest passing · `31/31` Next.js routes).
 
 > **Paper Trading Only:** QuantEdge never places real-money orders or connects to live brokerage execution endpoints. Licensed live exchange feeds (`nse_official`, `bse_official`, `truedata`) require authorized subscriptions configured via `.env` and never silently fall back to simulated prices.
 
@@ -14,7 +14,7 @@ QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading resear
 
 - **Self-Hosted Auth & RBAC ($0):** Python stdlib `hashlib.scrypt` password hashing, RFC 7519 HS256 JWT access tokens, `HttpOnly` rotating SHA-256 refresh sessions, password change & active session revocation UI (`/settings`), sliding-window `429` rate limiting, OWASP headers, CSRF `Origin`/`Referer` policy, and server-side RBAC + multi-workspace isolation.
 - **Database & Migrations:** 21 SQLAlchemy ORM models with Alembic migrations (`0001_initial_schema`, `0002_timescaledb_hypertable` with automatic SQLite / plain-PostgreSQL fallback) and `/api/v1/health` readiness reporting.
-- **Legal Free Indian Market Data:** Official NSE/BSE public EOD Bhavcopy CSV importer (`nse_udiff`, `bse_udiff`, `nse_legacy`, `bse_legacy` with strict NSE/BSE identity separation), reusable split/bonus corporate-action adjuster, static `Asia/Kolkata` NSE/BSE holiday calendar (2025–2027) & `09:15–15:30 IST` session gate, plus pre-loaded split-adjusted Kaggle NIFTY 50 daily history (`19,770` bars).
+- **Legal Free Indian Market Data:** Official NSE/BSE public EOD Bhavcopy CSV importer (`nse_udiff`, `bse_udiff`, `nse_legacy`, `bse_legacy` with strict NSE/BSE identity separation), real `29 Dec 2026` **NSE Market Pulse** snapshot (`54` 52W highs, `263` 52W lows, `20` top gainers, `20` top losers, breadth analytics & self-service CSV uploader at `/data-sources#nse-pulse-upload`, live on `/command-center` and `/markets#nse-pulse`), reusable split/bonus corporate-action adjuster, static `Asia/Kolkata` NSE/BSE holiday calendar (2025–2027) & `09:15–15:30 IST` session gate, plus pre-loaded split-adjusted Kaggle NIFTY 50 daily history (`19,770` bars).
 - **Quant, Options & Backtesting Engine:** 30/30 operational algorithms (including Black-Scholes-Merton Greeks, IV solver, option chain/PCR/Max Pain, Engle-Granger cointegration), 14/14 runnable strategies, event-driven next-bar-open backtester (IS/OOS, walk-forward, Monte Carlo), 2-leg pairs backtester, and hardened Python strategy sandbox (`pandas`/`numpy`/`math` allowlist, dunder/frame escape guard, optional ephemeral Docker/Podman container isolation).
 - **Autonomous Paper Trading & Accounting:** ₹10,00,000 simulated account, `MARKET`/`LIMIT`/`STOP`/`STOP_LIMIT` orders, pre-trade risk limits & Kill Switch, immutable Indian statutory-cost ledger, downloadable CSV ledger & trade statements, and an autonomous background paper worker with optional Redis OSS distributed locking (`worker.py` / `worker_cli.py`).
 - **Modern UX & Financial Visualizations:** 31 Next.js App Router pages, 3 Experience Modes (Beginner / Intermediate / Advanced), WCAG 2.2 AA design system, interactive Candlestick + Volume + SMA 20/EMA 50 chart (`/markets`), Trade Return Distribution & Per-Trade Net P&L charts (`/backtesting`), zoomable Equity Curve (`₹`/`%` + Active Alpha), smooth scrolling + smart auto-fill presets, and context-aware `/guide`.
@@ -33,7 +33,7 @@ QuantEdge/
 ├── backend/                   # Python 3.11 + FastAPI + SQLAlchemy + Alembic + NumPy + Pandas + SciPy
 │   ├── alembic/               # 0001_initial_schema + 0002_timescaledb_hypertable migrations
 │   ├── app/                   # accounting, api, backtesting, core, execution, iam, indicators, market_data, options, risk, strategies
-│   └── tests/                 # 39-test Pytest suite (core, v2, full-demo, Days 1–7)
+│   └── tests/                 # 42-test Pytest suite (core, v2, full-demo, Days 1–7, NSE Pulse)
 ├── docs/                      # Architecture, design system, roadmap & $0 deployment docs
 ├── infrastructure/            # Non-root Dockerfiles & Prometheus/Grafana OSS provisioning
 ├── scripts/                   # generate_prod_env.py, ingest_kaggle_nifty50.py
