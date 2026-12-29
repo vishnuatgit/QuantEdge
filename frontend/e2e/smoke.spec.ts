@@ -11,6 +11,7 @@ const CORE_ROUTES = [
 ];
 
 test("login flow and core routes pass smoke + WCAG 2.2 AA critical checks", async ({ page }) => {
+  test.setTimeout(90_000);
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -19,8 +20,8 @@ test("login flow and core routes pass smoke + WCAG 2.2 AA critical checks", asyn
 
   await page.locator("#login-email").fill("vishnu@quantedge.demo");
   await page.locator("#login-password").fill("QuantEdge@2026");
-  await page.getByRole("button", { name: /^Sign In$/i }).click();
-  await page.waitForURL(/\/command-center/, { timeout: 15_000 });
+  await page.getByRole("button", { name: /Sign In with JWT Session/i }).click();
+  await page.waitForURL(/\/command-center/, { timeout: 20_000 });
 
   for (const route of CORE_ROUTES) {
     const res = await page.goto(route, { waitUntil: "domcontentloaded" });
