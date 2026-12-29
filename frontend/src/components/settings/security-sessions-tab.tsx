@@ -419,11 +419,15 @@ export function SecuritySessionsTab() {
                     key={layer.id}
                     className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2"
                   >
-                    <span className="truncate font-medium text-foreground">{layer.name}</span>
-                    <StatusBadge
-                      label={layer.status}
-                      tone={isOk ? "positive" : layer.status === "TAMPERED" ? "negative" : "info"}
-                    />
+                    <span className="min-w-0 flex-1 font-medium leading-snug text-foreground">
+                      {layer.name}
+                    </span>
+                    <div className="shrink-0">
+                      <StatusBadge
+                        label={layer.status}
+                        tone={isOk ? "positive" : layer.status === "TAMPERED" ? "negative" : "info"}
+                      />
+                    </div>
                   </div>
                 );
               })}

@@ -256,7 +256,7 @@ export function NseMarketPulsePanel() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => setView(opt.id)}
-                  className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`inline-flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     active
                       ? "bg-surface text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -268,7 +268,7 @@ export function NseMarketPulsePanel() {
             })}
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-52">
             <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-subtle" />
             <Input
               aria-label="Filter NSE Market Pulse symbols"

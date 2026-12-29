@@ -80,7 +80,7 @@ export function AppHeader() {
         {/* Right: Experience Mode + Demo RBAC Persona + Search + Market Status + Notifications */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div
-            className="hidden items-center rounded-md border border-border bg-surface p-0.5 xl:inline-flex"
+            className="hidden items-center rounded-md border border-border bg-surface p-0.5 2xl:inline-flex"
             title="Experience Mode (independent of RBAC authorization role)"
           >
             {(
@@ -165,7 +165,7 @@ export function AppHeader() {
             className="h-8 gap-2 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground"
           >
             <Search className="size-3.5" />
-            <span className="hidden md:inline">Search QuantEdge...</span>
+            <span className="hidden lg:inline">Search...</span>
             <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-subtle sm:inline">
               ⌘K
             </kbd>
