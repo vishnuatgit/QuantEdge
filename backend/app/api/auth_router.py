@@ -37,8 +37,16 @@ from app.iam.auth import (
     verify_password,
 )
 from app.iam.rbac import record_audit_log, resolve_auth_context, resolve_request_auth
+from app.iam.totp import (
+    build_otpauth_uri,
+    consume_recovery_code,
+    generate_recovery_codes,
+    generate_totp_secret,
+    verify_totp,
+)
 from app.models.entities import (
     RefreshTokenModel,
+    UserMfaModel,
     UserModel,
     WatchlistModel,
     WorkspaceMembershipModel,
@@ -61,6 +69,16 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=160)
     password: str = Field(..., min_length=1, max_length=128)
+    totp_code: str | None = Field(default=None, max_length=32)
+
+
+class TwoFactorVerifyRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=16)
+
+
+class TwoFactorDisableRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+    code: str = Field(..., min_length=6, max_length=32)
 
 
 class RefreshBodyRequest(BaseModel):
@@ -267,6 +285,39 @@ def login(
 
     if user.is_suspended:
         raise HTTPException(status_code=403, detail="This user account is suspended.")
+
+    # Optional RFC 6238 TOTP 2FA verification (with single-use recovery codes)
+    mfa = db.get(UserMfaModel, user.id)
+    if mfa is not None and mfa.enabled:
+        provided = (payload.totp_code or "").strip()
+        if not provided:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "MFA_REQUIRED",
+                    "message": "Enter your 6-digit authenticator code or a recovery code.",
+                },
+            )
+        totp_ok = verify_totp(mfa.totp_secret, provided)
+        recovery_ok = False
+        if not totp_ok:
+            recovery_ok, remaining = consume_recovery_code(provided, list(mfa.recovery_code_hashes or []))
+            if recovery_ok:
+                mfa.recovery_code_hashes = remaining
+        if not totp_ok and not recovery_ok:
+            record_login_failure(email_norm, client_ip)
+            record_audit_log(
+                db,
+                workspace_id="global",
+                actor_user_id=user.id,
+                actor_role="authenticated",
+                action="auth:login_mfa_failed",
+                resource_type="auth",
+                outcome="DENIED",
+                details={"email": email_norm},
+            )
+            db.commit()
+            raise HTTPException(status_code=401, detail="Invalid 2FA authenticator or recovery code.")
 
     clear_login_failures(email_norm, client_ip)
 
@@ -500,3 +551,140 @@ def revoke_all(
     revoke_user_access_tokens(ctx.user.id)
     _clear_refresh_cookie(response)
     return {"revoked_sessions": count}
+
+
+# ---------------------- RFC 6238 TOTP Two-Factor Auth ----------------------
+
+
+@auth_router.get("/2fa/status")
+def get_2fa_status(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    mfa = db.get(UserMfaModel, ctx.user.id)
+    return {
+        "enabled": bool(mfa and mfa.enabled),
+        "recovery_codes_remaining": len(mfa.recovery_code_hashes or []) if (mfa and mfa.enabled) else 0,
+        "enabled_at": mfa.enabled_at.isoformat() if (mfa and mfa.enabled and mfa.enabled_at) else None,
+    }
+
+
+@auth_router.post("/2fa/setup")
+def setup_2fa(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    mfa = db.get(UserMfaModel, ctx.user.id)
+    if mfa is not None and mfa.enabled:
+        secret = mfa.totp_secret
+    else:
+        secret = generate_totp_secret()
+        if mfa is None:
+            mfa = UserMfaModel(
+                user_id=ctx.user.id,
+                totp_secret=secret,
+                enabled=False,
+                recovery_code_hashes=[],
+            )
+            db.add(mfa)
+        else:
+            mfa.totp_secret = secret
+            mfa.enabled = False
+            mfa.recovery_code_hashes = []
+        db.commit()
+
+    return {
+        "secret": secret,
+        "otpauth_uri": build_otpauth_uri(secret, ctx.user.email, issuer="QuantEdge"),
+        "issuer": "QuantEdge",
+        "account_name": ctx.user.email,
+        "enabled": bool(mfa.enabled),
+    }
+
+
+@auth_router.post("/2fa/enable")
+def enable_2fa(
+    payload: TwoFactorVerifyRequest,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timezone
+
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    mfa = db.get(UserMfaModel, ctx.user.id)
+    if mfa is None:
+        raise HTTPException(status_code=400, detail="Run 2FA setup first before enabling.")
+    if not verify_totp(mfa.totp_secret, payload.code):
+        raise HTTPException(status_code=400, detail="Invalid 6-digit authenticator code.")
+
+    plain_codes, hashes = generate_recovery_codes(8)
+    mfa.enabled = True
+    mfa.recovery_code_hashes = hashes
+    mfa.enabled_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="auth:2fa_enabled",
+        resource_type="user_mfa",
+        resource_id=ctx.user.id,
+    )
+    db.commit()
+    return {
+        "enabled": True,
+        "recovery_codes": plain_codes,
+    }
+
+
+@auth_router.post("/2fa/disable")
+def disable_2fa(
+    payload: TwoFactorDisableRequest,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    if not verify_password(payload.password, ctx.user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid password.")
+    mfa = db.get(UserMfaModel, ctx.user.id)
+    if mfa is None or not mfa.enabled:
+        return {"enabled": False}
+    totp_ok = verify_totp(mfa.totp_secret, payload.code)
+    rec_ok = False
+    if not totp_ok:
+        rec_ok, _ = consume_recovery_code(payload.code, list(mfa.recovery_code_hashes or []))
+    if not totp_ok and not rec_ok:
+        raise HTTPException(status_code=400, detail="Invalid authenticator or recovery code.")
+
+    mfa.enabled = False
+    mfa.recovery_code_hashes = []
+    mfa.enabled_at = None
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="auth:2fa_disabled",
+        resource_type="user_mfa",
+        resource_id=ctx.user.id,
+    )
+    db.commit()
+    return {"enabled": False}

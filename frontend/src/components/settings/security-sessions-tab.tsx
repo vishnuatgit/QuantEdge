@@ -52,6 +52,17 @@ export function SecuritySessionsTab() {
   const [chainCheck, setChainCheck] = React.useState<BackendAuditChainStatus | null>(null);
   const [compliance, setCompliance] = React.useState<ComplianceReadinessResponse | null>(null);
 
+  // RFC 6238 TOTP 2FA state
+  const [mfaEnabled, setMfaEnabled] = React.useState(false);
+  const [mfaRemaining, setMfaRemaining] = React.useState(0);
+  const [mfaSecret, setMfaSecret] = React.useState<string | null>(null);
+  const [mfaUri, setMfaUri] = React.useState<string | null>(null);
+  const [mfaCode, setMfaCode] = React.useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = React.useState<string[] | null>(null);
+  const [mfaDisablePw, setMfaDisablePw] = React.useState("");
+  const [mfaDisableCode, setMfaDisableCode] = React.useState("");
+  const [mfaBusy, setMfaBusy] = React.useState(false);
+
   React.useEffect(() => {
     let active = true;
     quantEdgeApi
@@ -68,10 +79,70 @@ export function SecuritySessionsTab() {
         if (active) setCompliance(res);
       })
       .catch(() => {});
+    quantEdgeApi
+      .auth2faStatus()
+      .then((res) => {
+        if (!active) return;
+        setMfaEnabled(res.enabled);
+        setMfaRemaining(res.recovery_codes_remaining);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, [activeUserId, activeWorkspace.id, authMode]);
+
+  const handleSetup2fa = async () => {
+    setMfaBusy(true);
+    try {
+      const res = await quantEdgeApi.auth2faSetup();
+      setMfaSecret(res.secret);
+      setMfaUri(res.otpauth_uri);
+      setMfaRecoveryCodes(null);
+      toast.info("Scan or copy the Base32 secret into your authenticator app");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to start 2FA setup");
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleEnable2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    try {
+      const res = await quantEdgeApi.auth2faEnable(mfaCode);
+      setMfaEnabled(true);
+      setMfaRecoveryCodes(res.recovery_codes);
+      setMfaRemaining(res.recovery_codes.length);
+      setMfaCode("");
+      toast.success("2FA enabled — save your 8 one-time recovery codes!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid 6-digit code");
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleDisable2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    try {
+      await quantEdgeApi.auth2faDisable(mfaDisablePw, mfaDisableCode);
+      setMfaEnabled(false);
+      setMfaSecret(null);
+      setMfaUri(null);
+      setMfaRecoveryCodes(null);
+      setMfaRemaining(0);
+      setMfaDisablePw("");
+      setMfaDisableCode("");
+      toast.info("Two-factor authentication disabled");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to disable 2FA");
+    } finally {
+      setMfaBusy(false);
+    }
+  };
 
   const handleVerifyChain = async () => {
     setVerifyingChain(true);
@@ -492,6 +563,97 @@ export function SecuritySessionsTab() {
           </CardContent>
         </Card>
       )}
+
+      {/* RFC 6238 TOTP Two-Factor Authentication */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <KeyRound className="size-4 text-primary" />
+                Two-Factor Authentication (TOTP Authenticator App)
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Free RFC 6238 HMAC-SHA1 2FA compatible with Google Authenticator, Authy &amp; 1Password — zero SMS fees
+              </CardDescription>
+            </div>
+            <StatusBadge
+              label={mfaEnabled ? `ENABLED (${mfaRemaining} recovery)` : "NOT ENABLED"}
+              tone={mfaEnabled ? "positive" : "neutral"}
+              dot
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          {!mfaEnabled && !mfaSecret && (
+            <Button type="button" size="sm" variant="outline" disabled={mfaBusy} onClick={() => void handleSetup2fa()}>
+              Set Up Authenticator App
+            </Button>
+          )}
+
+          {!mfaEnabled && mfaSecret && (
+            <form onSubmit={handleEnable2fa} className="space-y-3 rounded-md border border-border bg-surface-2/40 p-3">
+              <div className="space-y-1">
+                <div className="text-[11px] text-subtle">Manual Entry Secret (Base32)</div>
+                <code className="block break-all rounded bg-surface px-2.5 py-1.5 font-mono text-xs text-primary">
+                  {mfaSecret}
+                </code>
+              </div>
+              {mfaUri && (
+                <div className="space-y-1">
+                  <div className="text-[11px] text-subtle">otpauth:// URI</div>
+                  <code className="block break-all rounded bg-surface px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground">
+                    {mfaUri}
+                  </code>
+                </div>
+              )}
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="w-40 space-y-1">
+                  <Label htmlFor="totp-verify-code" className="text-xs">6-Digit Code</Label>
+                  <Input
+                    id="totp-verify-code"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                    placeholder="123456"
+                    className="h-8 bg-surface text-xs font-mono"
+                    required
+                  />
+                </div>
+                <Button type="submit" size="sm" disabled={mfaBusy}>
+                  Verify &amp; Enable 2FA
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {mfaRecoveryCodes && (
+            <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+              <div className="font-semibold text-warning">Save Your One-Time Recovery Codes</div>
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] text-foreground sm:grid-cols-4">
+                {mfaRecoveryCodes.map((c) => (
+                  <span key={c} className="rounded bg-surface px-2 py-1 text-center">{c}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {mfaEnabled && (
+            <form onSubmit={handleDisable2fa} className="flex flex-wrap items-end gap-2 rounded-md border border-border/60 bg-surface-2/40 p-3">
+              <div className="w-48 space-y-1">
+                <Label htmlFor="totp-disable-pw" className="text-xs">Current Password</Label>
+                <Input id="totp-disable-pw" type="password" value={mfaDisablePw} onChange={(e) => setMfaDisablePw(e.target.value)} className="h-8 bg-surface text-xs" required />
+              </div>
+              <div className="w-40 space-y-1">
+                <Label htmlFor="totp-disable-code" className="text-xs">TOTP / Recovery Code</Label>
+                <Input id="totp-disable-code" value={mfaDisableCode} onChange={(e) => setMfaDisableCode(e.target.value)} className="h-8 bg-surface text-xs font-mono" required />
+              </div>
+              <Button type="submit" variant="destructive" size="sm" disabled={mfaBusy}>
+                Disable 2FA
+              </Button>
+            </form>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

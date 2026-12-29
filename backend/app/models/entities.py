@@ -466,3 +466,16 @@ class WorkspaceSettingsModel(Base):
     preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     integrations: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class UserMfaModel(Base):
+    """Per-user RFC 6238 TOTP two-factor authentication state."""
+
+    __tablename__ = "user_mfa"
+
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    totp_secret: Mapped[str] = mapped_column(String(64), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    recovery_code_hashes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

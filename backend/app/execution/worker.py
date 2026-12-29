@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.accounting.ledger import get_workspace_account
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.core.ws_hub import realtime_hub
 from app.execution.paper_engine import evaluate_deployed_strategies, match_open_orders_and_revalue
 from app.market_data.exchange_calendar import get_indian_market_session
 from app.models.entities import WorkspaceModel
@@ -183,6 +184,7 @@ class PaperTradingBackgroundWorker:
         self.last_lock_backend = summary["lock_backend"]
         self.last_error = None
         self.recent_cycles.append(summary)
+        realtime_hub.publish_sync("global", "worker.cycle", summary)
 
     def run_now(
         self,

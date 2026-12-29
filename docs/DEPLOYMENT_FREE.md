@@ -2,6 +2,11 @@
 
 Every component in this guide is **100% free and open-source** — zero paid SaaS auth, zero paid queue services, zero paid APM bills, and zero scraped exchange data.
 
+> **New in `v2.1.0` — 1-Click Free Cloud HTTPS Blueprints (`render.yaml` + `frontend/vercel.json`)**
+> 1. Deploy **Backend + PostgreSQL** via [Render.com](https://render.com) Blueprint (`render.yaml`) — auto-generates `JWT_SECRET_KEY`, runs `alembic upgrade head`, enables `APP_ENV=production`, `ALLOW_DEMO_HEADER_AUTH=false`, and `COOKIE_SECURE=true` (turns `LOCAL_HTTP` & `DEV_COMPAT` badges on `/settings` to **`ACTIVE`**).
+> 2. Deploy **Frontend** on [Vercel](https://vercel.com) (`frontend/vercel.json`, Root Directory `frontend`) with `NEXT_PUBLIC_API_BASE_URL=https://<your-render-service>.onrender.com/api/v1` — WebSockets automatically upgrade to `wss://`.
+> 3. Schedule daily EOD Bhavcopy ingestion (`18:30 IST`): `python scripts/ingest_eod_bhavcopy.py --dir /data/bhavcopies`.
+
 ---
 
 ## Pre-Flight: Generate Hardened Production Secrets

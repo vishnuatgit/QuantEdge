@@ -1,6 +1,7 @@
 """QuantEdge FastAPI Application Entrypoint."""
 
 from contextlib import asynccontextmanager
+import asyncio
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,10 +10,12 @@ from app.api.auth_router import auth_router
 from app.api.intelligence_router import intelligence_router
 from app.api.router import router as api_v1_router
 from app.api.router_v2 import router_v2
+from app.api.ws_router import ws_router
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
 from app.core.observability import ObservabilityMiddleware, metrics_registry
 from app.core.security import SecurityHeadersAndRateLimitMiddleware
+from app.core.ws_hub import realtime_hub
 from app.execution.worker import paper_worker
 from app.iam.rbac import seed_iam
 from app.market_data.registry import seed_instruments
@@ -30,11 +33,13 @@ async def lifespan(_app: FastAPI):
         get_or_create_default_account(db)
         seed_default_strategies(db)
         seed_iam(db)
+    realtime_hub.set_loop(asyncio.get_running_loop())
     paper_worker.start()
     try:
         yield
     finally:
         await paper_worker.stop()
+        realtime_hub.set_loop(None)
 
 
 def create_app() -> FastAPI:
@@ -78,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(api_v1_router)
     app.include_router(router_v2)
     app.include_router(intelligence_router)
+    app.include_router(ws_router)
     return app
 
 

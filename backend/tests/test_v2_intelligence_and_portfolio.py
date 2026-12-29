@@ -194,4 +194,4 @@ def test_cancel_all_open_orders_and_compliance_readiness(v2_client: TestClient):
     cb = comp.json()
     assert cb["active_systems_count"] == 15
     assert cb["audit_chain_intact"] is True
-    assert cb["app_version"] == "2.0.0"
+    assert cb["app_version"] == "2.1.0"

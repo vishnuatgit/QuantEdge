@@ -855,8 +855,70 @@ export const quantEdgeApi = {
   /* Day-1 Free Self-Hosted Auth (scrypt + HS256 JWT + HttpOnly refresh cookie) */
   authRegister: (body: { display_name: string; email: string; password: string; default_mode?: string }) =>
     request<AuthSessionPayload>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
-  authLogin: (body: { email: string; password: string }) =>
+  authLogin: (body: { email: string; password: string; totp_code?: string }) =>
     request<AuthSessionPayload>("/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  auth2faStatus: () =>
+    request<{ enabled: boolean; recovery_codes_remaining: number; enabled_at: string | null }>(
+      "/auth/2fa/status",
+    ),
+  auth2faSetup: () =>
+    request<{
+      secret: string;
+      otpauth_uri: string;
+      issuer: string;
+      account_name: string;
+      enabled: boolean;
+    }>("/auth/2fa/setup", { method: "POST" }),
+  auth2faEnable: (code: string) =>
+    request<{ enabled: boolean; recovery_codes: string[] }>("/auth/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  auth2faDisable: (password: string, code: string) =>
+    request<{ enabled: boolean }>("/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
+    }),
+  planExecutionAlgo: (body: {
+    instrument_id: string;
+    side: "BUY" | "SELL";
+    algo_type: "TWAP" | "VWAP" | "ICEBERG";
+    total_quantity: number;
+    slices: number;
+    duration_minutes: number;
+    display_qty?: number;
+    provider_id?: string;
+  }) =>
+    request<ExecutionAlgoPlan>("/paper/orders/algo-plan", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  executeExecutionAlgo: (body: {
+    instrument_id: string;
+    side: "BUY" | "SELL";
+    algo_type: "TWAP" | "VWAP" | "ICEBERG";
+    total_quantity: number;
+    slices: number;
+    duration_minutes: number;
+    display_qty?: number;
+    provider_id?: string;
+  }) =>
+    request<ExecutionAlgoResult>("/paper/orders/algo-execute", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  runMlWalkforward: (body: {
+    instrument_id: string;
+    provider_id?: string;
+    n_folds?: number;
+    embargo_bars?: number;
+    l2_reg?: number;
+    initial_capital?: number;
+  }) =>
+    request<MlWalkForwardResponse>("/research/ml-walkforward", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   authRefresh: () => request<AuthSessionPayload>("/auth/refresh", { method: "POST" }),
   authLogout: () => request<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
   authListSessions: () =>
@@ -1188,6 +1250,79 @@ export interface NseMarketPulseResponse {
   nifty50_index?: NsePulseNifty50Item | null;
   nifty50_constituents?: NsePulseNifty50Item[];
   preopen_market?: NsePulsePreOpenItem[];
+}
+
+export interface ExecutionAlgoPlan {
+  algo_id: string;
+  instrument_id: string;
+  side: "BUY" | "SELL";
+  algo_type: "TWAP" | "VWAP" | "ICEBERG";
+  total_quantity: number;
+  slices_count: number;
+  duration_minutes: number;
+  reference_price: number;
+  total_notional_inr: number;
+  naive_slippage_bps: number;
+  sliced_slippage_bps: number;
+  estimated_savings_bps: number;
+  estimated_savings_inr: number;
+  data_source_type?: string;
+  schedule: {
+    slice_no: number;
+    offset_minutes: number;
+    quantity: number;
+    weight_pct: number;
+    notional_inr: number;
+  }[];
+}
+
+export interface ExecutionAlgoResult {
+  plan: ExecutionAlgoPlan;
+  executed_slices: number;
+  rejected_slices: number;
+  total_filled_quantity: number;
+  avg_execution_price: number | null;
+  child_orders: {
+    slice_no: number;
+    order_id: string;
+    quantity: number;
+    filled_quantity: number;
+    avg_fill_price: number | null;
+    status: string;
+    rejection_reason: string | null;
+  }[];
+}
+
+export interface MlWalkForwardResponse {
+  instrument_id: string;
+  provider_id: string;
+  model: string;
+  n_folds: number;
+  embargo_bars: number;
+  metrics: {
+    oos_accuracy: number;
+    oos_precision: number;
+    oos_recall: number;
+    information_coefficient: number;
+    oos_strategy_return: number;
+    oos_benchmark_return: number;
+    oos_sharpe: number;
+    oos_bars: number;
+  };
+  feature_importance: { feature: string; importance: number }[];
+  folds: {
+    fold: number;
+    train_bars: number;
+    embargo_bars: number;
+    test_start: string;
+    test_end: string;
+    accuracy: number;
+    ic: number;
+    strategy_return: number;
+    benchmark_return: number;
+  }[];
+  equity_curve: { date: string; equity: number; benchmark: number }[];
+  disclaimer: string;
 }
 
 export interface AuthSessionPayload {

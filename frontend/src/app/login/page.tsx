@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { quantEdgeApi } from "@/lib/api-client";
+import { ApiError, quantEdgeApi } from "@/lib/api-client";
 
 const DEMO_CREDS = [
   { label: "Super Admin / PM", email: "vishnu@quantedge.demo", mode: "hybrid" },
@@ -28,6 +28,8 @@ export default function LoginPage() {
 
   const [email, setEmail] = React.useState("vishnu@quantedge.demo");
   const [password, setPassword] = React.useState("");
+  const [totpCode, setTotpCode] = React.useState("");
+  const [mfaRequired, setMfaRequired] = React.useState(false);
   const [regName, setRegName] = React.useState("");
   const [regEmail, setRegEmail] = React.useState("");
   const [regPassword, setRegPassword] = React.useState("");
@@ -37,12 +39,27 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const payload = await quantEdgeApi.authLogin({ email, password });
+      const payload = await quantEdgeApi.authLogin({
+        email,
+        password,
+        totp_code: mfaRequired && totpCode.trim() ? totpCode.trim() : undefined,
+      });
       loginWithSession(payload);
       toast.success(`Signed in as ${payload.user.display_name} (JWT Session)`);
       router.push("/command-center");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invalid email or password");
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        typeof err.detail === "object" &&
+        err.detail !== null &&
+        (err.detail as { code?: string }).code === "MFA_REQUIRED"
+      ) {
+        setMfaRequired(true);
+        toast.info("Enter your 6-digit authenticator code or a recovery code");
+      } else {
+        toast.error(err instanceof Error ? err.message : "Invalid email or password");
+      }
     } finally {
       setBusy(false);
     }
@@ -136,6 +153,22 @@ export default function LoginPage() {
                       required
                     />
                   </div>
+                  {mfaRequired && (
+                    <div className="space-y-1">
+                      <Label htmlFor="login-totp" className="text-xs">
+                        Authenticator / Recovery Code
+                      </Label>
+                      <Input
+                        id="login-totp"
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value)}
+                        autoComplete="one-time-code"
+                        placeholder="6-digit code or XXXX-XXXX"
+                        className="h-9 bg-surface-2 font-mono text-xs"
+                        required
+                      />
+                    </div>
+                  )}
                   <Button type="submit" className="w-full" size="sm" disabled={busy}>
                     <KeyRound className="size-3.5" />
                     {busy ? "Signing in..." : "Sign In with JWT Session"}
@@ -203,6 +236,22 @@ export default function LoginPage() {
                       required
                     />
                   </div>
+                  {mfaRequired && (
+                    <div className="space-y-1">
+                      <Label htmlFor="login-totp" className="text-xs">
+                        Authenticator / Recovery Code
+                      </Label>
+                      <Input
+                        id="login-totp"
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value)}
+                        autoComplete="one-time-code"
+                        placeholder="6-digit code or XXXX-XXXX"
+                        className="h-9 bg-surface-2 font-mono text-xs"
+                        required
+                      />
+                    </div>
+                  )}
                   <Button type="submit" className="w-full" size="sm" disabled={busy}>
                     <UserPlus className="size-3.5" />
                     {busy ? "Provisioning Workspace..." : "Create Account (+ ₹10L Paper Account)"}

@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { quantEdgeApi } from "@/lib/api-client";
+import { quantEdgeApi, type MlWalkForwardResponse } from "@/lib/api-client";
 import { formatDate, formatPercent, formatRatio } from "@/lib/format";
 
 interface NoteItem {
@@ -67,6 +67,31 @@ export default function ResearchWorkspacePage() {
   const [coint, setCoint] = React.useState<Awaited<ReturnType<typeof quantEdgeApi.getPairsAnalysis>> | null>(null);
   const [pairsBt, setPairsBt] = React.useState<Awaited<ReturnType<typeof quantEdgeApi.runPairsBacktest>> | null>(null);
   const [pairsBusy, setPairsBusy] = React.useState(false);
+
+  // Purged Walk-Forward ML Signal Lab state
+  const [mlInstrument, setMlInstrument] = React.useState("NSE:RELIANCE");
+  const [mlFolds, setMlFolds] = React.useState("4");
+  const [mlEmbargo, setMlEmbargo] = React.useState("5");
+  const [mlBusy, setMlBusy] = React.useState(false);
+  const [mlResult, setMlResult] = React.useState<MlWalkForwardResponse | null>(null);
+
+  const runMlLab = async () => {
+    setMlBusy(true);
+    try {
+      const res = await quantEdgeApi.runMlWalkforward({
+        instrument_id: mlInstrument,
+        provider_id: providerId,
+        n_folds: Math.max(2, Math.min(8, Number(mlFolds) || 4)),
+        embargo_bars: Math.max(0, Math.min(30, Number(mlEmbargo) || 5)),
+      });
+      setMlResult(res);
+      toast.success(`ML Walk-Forward completed for ${mlInstrument} (${res.n_folds} purged folds)`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "ML Walk-Forward failed");
+    } finally {
+      setMlBusy(false);
+    }
+  };
 
   const loadNotes = React.useCallback(async () => {
     try {
@@ -234,6 +259,86 @@ export default function ResearchWorkspacePage() {
             <div className="space-y-1">
               <EquityCurveChart data={pairsBt.equity_curve} currency="INR" showBenchmark height={230} />
               <p className="text-[11px] text-subtle">{pairsBt.disclaimer}</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Purged Walk-Forward ML Signal Lab */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <FlaskConical className="size-4 text-primary" />
+                ML Walk-Forward Signal Lab (Purged Time-Series CV)
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Causal 7-feature L2 Logistic Regression with expanding windows &amp; embargo purge gap to prevent look-ahead leakage
+              </CardDescription>
+            </div>
+            <Button size="sm" onClick={() => void runMlLab()} disabled={mlBusy}>
+              <Play className="size-3.5" />
+              {mlBusy ? "Training..." : "Run Purged Walk-Forward"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="ml-instrument" className="text-xs">Instrument</Label>
+              <Select value={mlInstrument} onValueChange={setMlInstrument}>
+                <SelectTrigger id="ml-instrument" aria-label="ML lab instrument" className="h-8 bg-surface-2 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAIRS_SYMBOLS.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ml-folds" className="text-xs">Purged Folds</Label>
+              <Input id="ml-folds" type="number" min={2} max={8} value={mlFolds} onChange={(e) => setMlFolds(e.target.value)} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ml-embargo" className="text-xs">Embargo Gap (Bars)</Label>
+              <Input id="ml-embargo" type="number" min={0} max={30} value={mlEmbargo} onChange={(e) => setMlEmbargo(e.target.value)} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+          </div>
+
+          {mlResult && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <MetricCard label="OOS Accuracy" value={`${(mlResult.metrics.oos_accuracy * 100).toFixed(1)}%`} sublabel={`Precision ${(mlResult.metrics.oos_precision * 100).toFixed(0)}% · Recall ${(mlResult.metrics.oos_recall * 100).toFixed(0)}%`} />
+                <MetricCard label="Information Coeff (IC)" value={mlResult.metrics.information_coefficient.toFixed(3)} sublabel={`${mlResult.metrics.oos_bars} OOS bars`} />
+                <MetricCard label="OOS Strategy Return" value={formatPercent(mlResult.metrics.oos_strategy_return)} sublabel={`B&H ${formatPercent(mlResult.metrics.oos_benchmark_return)}`} deltaTone={mlResult.metrics.oos_strategy_return >= 0 ? "positive" : "negative"} />
+                <MetricCard label="OOS Sharpe Ratio" value={mlResult.metrics.oos_sharpe.toFixed(2)} sublabel={`${mlResult.n_folds} folds · ${mlResult.embargo_bars}d embargo`} />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="space-y-2 xl:col-span-5">
+                  <div className="eyebrow">Feature Importance (Normalized |w|)</div>
+                  <div className="space-y-2 rounded-md border border-border/60 bg-surface-2/40 p-3">
+                    {mlResult.feature_importance.map((fi) => (
+                      <div key={fi.feature} className="space-y-1">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="font-mono text-foreground">{fi.feature}</span>
+                          <span className="num text-primary">{(fi.importance * 100).toFixed(1)}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
+                          <div className="h-full bg-primary" style={{ width: `${Math.min(100, fi.importance * 100 * 2.2)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="xl:col-span-7">
+                  <EquityCurveChart data={mlResult.equity_curve} currency="INR" showBenchmark height={230} />
+                </div>
+              </div>
+              <p className="text-[11px] text-subtle">{mlResult.disclaimer}</p>
             </div>
           )}
         </CardContent>

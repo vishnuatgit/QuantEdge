@@ -17,7 +17,10 @@ from app.backtesting.engine import BacktestParameters, run_backtest, run_portfol
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.config import get_settings
 from app.core.database import get_db, get_schema_revision
+from app.core.ws_hub import realtime_hub
+from app.execution.algos import execute_algo_slices, plan_execution_algo
 from app.execution.paper_engine import (
+    _get_reference_price,
     cancel_all_open_orders,
     cancel_paper_order,
     evaluate_deployed_strategies,
@@ -51,6 +54,7 @@ from app.models.entities import (
     PaperOrderModel,
     PaperPositionModel,
     StrategyModel,
+    UserMfaModel,
 )
 from app.risk.manager import (
     RiskCheckFailedError,
@@ -1111,6 +1115,11 @@ def create_paper_order(
         )
     )
     db.commit()
+    realtime_hub.publish_sync(
+        ctx.workspace_id,
+        "order.created",
+        {"id": order.id, "symbol": order.symbol, "side": order.side, "status": order.status},
+    )
 
     return {
         "id": order.id,
@@ -1181,6 +1190,11 @@ def cancel_all_paper_orders(
             )
         )
         db.commit()
+        realtime_hub.publish_sync(
+            ctx.workspace_id,
+            "order.cancel_all",
+            {"cancelled_count": len(ids)},
+        )
     return {
         "account_id": account.id,
         "cancelled_count": len(ids),
@@ -1208,6 +1222,11 @@ def delete_paper_order(
             details={"account_id": account.id},
         )
         db.commit()
+        realtime_hub.publish_sync(
+            ctx.workspace_id,
+            "order.cancelled",
+            {"id": order.id},
+        )
         return {"id": order.id, "status": order.status}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1436,6 +1455,11 @@ def update_risk_config(
         )
     db.commit()
     db.refresh(account)
+    realtime_hub.publish_sync(
+        ctx.workspace_id,
+        "risk.updated",
+        payload.model_dump(exclude_none=True),
+    )
     return compute_account_snapshot(db, account)
 
 
@@ -1664,12 +1688,14 @@ def get_security_posture(
     """Return active defense-in-depth security layers & live workspace audit-chain integrity."""
     settings = get_settings()
     chain = verify_audit_log_chain(db, ctx.workspace_id)
+    mfa = db.get(UserMfaModel, ctx.user.id)
     return {
         "app_version": settings.app_version,
         "app_env": settings.app_env,
         "workspace_id": ctx.workspace_id,
         "layers": [
             {"id": "password_hashing", "name": "scrypt Password Hashing + Complexity Policy", "status": "ACTIVE"},
+            {"id": "totp_2fa", "name": "RFC 6238 TOTP Two-Factor Authentication", "status": "ACTIVE" if (mfa and mfa.enabled) else "AVAILABLE"},
             {"id": "jwt_jti", "name": "HS256 JWT (iss/aud/jti) + Instant Logout Revocation", "status": "ACTIVE"},
             {"id": "refresh_rotation", "name": "HttpOnly Rotating Refresh Cookies + Replay Theft Detection", "status": "ACTIVE"},
             {"id": "brute_force_lockout", "name": "Failed-Login Lockout (5 fails / 15 min -> HTTP 423)", "status": "ACTIVE"},
@@ -1691,3 +1717,99 @@ def get_security_posture(
             "max_upload_payload_mb": 10,
         },
     }
+
+
+# --------------------- Execution Algos (TWAP / VWAP / ICEBERG) ---------------------
+
+
+class AlgoOrderRequest(BaseModel):
+    instrument_id: str = Field(..., min_length=3)
+    side: str = Field(..., pattern="^(BUY|SELL)$")
+    algo_type: str = Field(default="TWAP")
+    total_quantity: int = Field(..., ge=2, le=100_000)
+    slices: int = Field(default=5, ge=2, le=12)
+    duration_minutes: int = Field(default=30, ge=1, le=375)
+    display_qty: int | None = Field(default=None, ge=1)
+    provider_id: str = Field(default="nse_market_watch")
+
+
+@router.post("/paper/orders/algo-plan")
+def preview_execution_algo(
+    payload: AlgoOrderRequest,
+    _ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    try:
+        ref_price, source_type = _get_reference_price(
+            db, payload.instrument_id, provider_id=payload.provider_id
+        )
+        plan = plan_execution_algo(
+            instrument_id=payload.instrument_id,
+            side=payload.side,
+            total_quantity=payload.total_quantity,
+            reference_price=float(ref_price),
+            algo_type=payload.algo_type,
+            slices=payload.slices,
+            duration_minutes=payload.duration_minutes,
+            display_qty=payload.display_qty,
+        )
+        plan["data_source_type"] = source_type
+        return plan
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except DataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})
+
+
+@router.post("/paper/orders/algo-execute")
+def execute_execution_algo(
+    payload: AlgoOrderRequest,
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
+    try:
+        res = execute_algo_slices(
+            db=db,
+            account_id=account.id,
+            instrument_id=payload.instrument_id,
+            side=payload.side,
+            algo_type=payload.algo_type,
+            total_quantity=payload.total_quantity,
+            slices=payload.slices,
+            duration_minutes=payload.duration_minutes,
+            provider_id=payload.provider_id,
+            display_qty=payload.display_qty,
+        )
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="paper_order:algo_execute",
+            resource_type="execution_algo",
+            resource_id=res["plan"]["algo_id"],
+            details={
+                "algo_type": res["plan"]["algo_type"],
+                "symbol": payload.instrument_id,
+                "executed_slices": res["executed_slices"],
+                "total_filled_quantity": res["total_filled_quantity"],
+            },
+        )
+        db.commit()
+        realtime_hub.publish_sync(
+            ctx.workspace_id,
+            "algo.executed",
+            {
+                "algo_id": res["plan"]["algo_id"],
+                "algo_type": res["plan"]["algo_type"],
+                "instrument_id": payload.instrument_id,
+                "executed_slices": res["executed_slices"],
+                "filled": res["total_filled_quantity"],
+            },
+        )
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except DataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})

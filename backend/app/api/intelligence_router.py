@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import get_workspace_account
+from app.backtesting.ml_walkforward import run_ml_walkforward
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.iam.rbac import AuthContext, require_permission, verify_audit_log_chain
@@ -141,3 +142,32 @@ def get_compliance_readiness(
             "Commercial automated execution requires SEBI/exchange/broker approvals and static IP/2FA onboarding."
         ),
     }
+
+
+class MlWalkForwardRequest(BaseModel):
+    instrument_id: str = Field(default="NSE:RELIANCE")
+    provider_id: str = Field(default="quantedge_sample")
+    n_folds: int = Field(default=4, ge=2, le=8)
+    embargo_bars: int = Field(default=5, ge=0, le=30)
+    l2_reg: float = Field(default=1.0, gt=0.01, le=100.0)
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
+
+
+@intelligence_router.post("/research/ml-walkforward")
+def run_ml_walkforward_endpoint(
+    payload: MlWalkForwardRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return run_ml_walkforward(
+            db=db,
+            instrument_id=payload.instrument_id,
+            provider_id=payload.provider_id,
+            n_folds=payload.n_folds,
+            embargo_bars=payload.embargo_bars,
+            l2_reg=payload.l2_reg,
+            initial_capital=payload.initial_capital,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))

@@ -28,12 +28,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useQuantEdgeWs, type QuantEdgeWsEvent } from "@/hooks/use-quantedge-ws";
 import {
   API_BASE_URL,
   quantEdgeApi,
   type BackendOrderPreviewResponse,
   type BackendPaperWorkerStatus,
   type BackendStrategy,
+  type ExecutionAlgoPlan,
   type PaperAccountSnapshot,
 } from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -81,6 +83,14 @@ export default function ExecutionCenterPage() {
   const [refPrice, setRefPrice] = React.useState<number | null>(null);
   const [quoteMissing, setQuoteMissing] = React.useState(false);
   const [preview, setPreview] = React.useState<BackendOrderPreviewResponse | null>(null);
+
+  // Execution Algos Simulator (TWAP / VWAP / ICEBERG)
+  const [algoType, setAlgoType] = React.useState<"TWAP" | "VWAP" | "ICEBERG">("TWAP");
+  const [algoQty, setAlgoQty] = React.useState("50");
+  const [algoSlices, setAlgoSlices] = React.useState("5");
+  const [algoDuration, setAlgoDuration] = React.useState("30");
+  const [algoBusy, setAlgoBusy] = React.useState(false);
+  const [algoPlan, setAlgoPlan] = React.useState<ExecutionAlgoPlan | null>(null);
 
   const numLimit = Number(limitPrice);
   const numStop = Number(stopPrice);
@@ -280,6 +290,66 @@ export default function ExecutionCenterPage() {
     }
   };
 
+  const handleWsEvent = React.useCallback(
+    (evt: QuantEdgeWsEvent) => {
+      if (
+        evt.type.startsWith("order.") ||
+        evt.type === "algo.executed" ||
+        evt.type === "risk.updated" ||
+        evt.type === "worker.cycle"
+      ) {
+        void refresh();
+      }
+    },
+    [refresh],
+  );
+  const { connected: wsConnected } = useQuantEdgeWs(activeWorkspace.id, handleWsEvent);
+
+  const handlePlanAlgo = async () => {
+    setAlgoBusy(true);
+    try {
+      const res = await quantEdgeApi.planExecutionAlgo({
+        instrument_id: instrumentId,
+        side,
+        algo_type: algoType,
+        total_quantity: Math.max(2, Number(algoQty) || 50),
+        slices: Math.max(2, Math.min(12, Number(algoSlices) || 5)),
+        duration_minutes: Math.max(1, Number(algoDuration) || 30),
+        provider_id: quoteProvider,
+      });
+      setAlgoPlan(res);
+      toast.success(`Planned ${res.slices_count} ${res.algo_type} slices for ${instrumentId}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to plan algo schedule");
+    } finally {
+      setAlgoBusy(false);
+    }
+  };
+
+  const handleExecuteAlgo = async () => {
+    setAlgoBusy(true);
+    try {
+      const res = await quantEdgeApi.executeExecutionAlgo({
+        instrument_id: instrumentId,
+        side,
+        algo_type: algoType,
+        total_quantity: Math.max(2, Number(algoQty) || 50),
+        slices: Math.max(2, Math.min(12, Number(algoSlices) || 5)),
+        duration_minutes: Math.max(1, Number(algoDuration) || 30),
+        provider_id: quoteProvider,
+      });
+      setAlgoPlan(res.plan);
+      toast.success(
+        `Executed ${res.executed_slices}/${res.plan.slices_count} ${res.plan.algo_type} slices · ${res.total_filled_quantity} shares filled`,
+      );
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to execute algo slices");
+    } finally {
+      setAlgoBusy(false);
+    }
+  };
+
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     setConfirmOrderOpen(true);
@@ -409,7 +479,16 @@ export default function ExecutionCenterPage() {
       <PageHeader
         title="Execution Center"
         description="₹10,00,000 simulated paper trading engine with pre-trade risk enforcement, accounting ledger reconciliation and kill switch."
-        badge={<StatusBadge label="SIMULATED PAPER TRADING ONLY" tone="warning" dot />}
+        badge={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge label="SIMULATED PAPER TRADING ONLY" tone="warning" dot />
+            <StatusBadge
+              label={wsConnected ? "LIVE STREAM" : "POLLING"}
+              tone={wsConnected ? "positive" : "neutral"}
+              dot
+            />
+          </div>
+        }
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={busy || offline}>
@@ -1338,6 +1417,122 @@ export default function ExecutionCenterPage() {
                 })}
               </tbody>
             </table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Execution Algos Simulator (TWAP / VWAP / ICEBERG) */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-semibold">
+                Execution Algos Simulator (TWAP / VWAP / ICEBERG)
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Slice parent orders for <strong>{instrumentId} ({side})</strong> using NSE U-curve volume weighting or iceberg leaves to estimate market-impact savings.
+              </CardDescription>
+            </div>
+            <StatusBadge label="Paper Execution Algos" tone="info" dot />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="space-y-1">
+              <div className="eyebrow">Algorithm Style</div>
+              <div
+                role="group"
+                aria-label="Execution algorithm style"
+                className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+              >
+                {(["TWAP", "VWAP", "ICEBERG"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={algoType === t}
+                    onClick={() => setAlgoType(t)}
+                    className={`inline-flex h-7 shrink-0 items-center rounded-md px-3 text-xs font-medium transition-colors ${
+                      algoType === t
+                        ? "bg-surface text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="w-24 space-y-1">
+                <Label htmlFor="algo-total-qty" className="text-[11px] text-muted-foreground">Total Qty</Label>
+                <Input id="algo-total-qty" type="number" min={2} value={algoQty} onChange={(e) => setAlgoQty(e.target.value)} className="h-8 bg-surface-2 text-xs num" />
+              </div>
+              <div className="w-20 space-y-1">
+                <Label htmlFor="algo-slices" className="text-[11px] text-muted-foreground">Slices</Label>
+                <Input id="algo-slices" type="number" min={2} max={12} value={algoSlices} onChange={(e) => setAlgoSlices(e.target.value)} className="h-8 bg-surface-2 text-xs num" />
+              </div>
+              <div className="w-24 space-y-1">
+                <Label htmlFor="algo-duration" className="text-[11px] text-muted-foreground">Duration (m)</Label>
+                <Input id="algo-duration" type="number" min={1} max={375} value={algoDuration} onChange={(e) => setAlgoDuration(e.target.value)} className="h-8 bg-surface-2 text-xs num" />
+              </div>
+              <Button type="button" variant="outline" size="sm" disabled={algoBusy || offline} onClick={() => void handlePlanAlgo()}>
+                Preview Slice Schedule
+              </Button>
+              <Button type="button" size="sm" disabled={algoBusy || offline} onClick={() => void handleExecuteAlgo()}>
+                Execute Simulated Algo
+              </Button>
+            </div>
+          </div>
+
+          {algoPlan && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 num">
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Total Notional</div>
+                  <div className="mt-0.5 font-semibold text-foreground">{formatMoney(algoPlan.total_notional_inr, { decimals: 0 })}</div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Naive Sweep Impact</div>
+                  <div className="mt-0.5 font-semibold text-warning">{algoPlan.naive_slippage_bps.toFixed(2)} bps</div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Sliced Impact ({algoPlan.algo_type})</div>
+                  <div className="mt-0.5 font-semibold text-foreground">{algoPlan.sliced_slippage_bps.toFixed(2)} bps</div>
+                </div>
+                <div className="rounded border border-border/60 bg-surface-2/40 p-2.5">
+                  <div className="text-[10px] text-subtle uppercase">Est. Savings</div>
+                  <div className="mt-0.5 font-semibold text-positive">
+                    {algoPlan.estimated_savings_bps.toFixed(2)} bps ({formatMoney(algoPlan.estimated_savings_inr, { decimals: 0 })})
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left">
+                  <thead className="bg-surface-2 text-[10px] font-semibold text-subtle uppercase">
+                    <tr>
+                      <th className="px-3 py-1.5">Slice</th>
+                      <th className="px-3 py-1.5 text-right">Offset (min)</th>
+                      <th className="px-3 py-1.5 text-right">Quantity</th>
+                      <th className="px-3 py-1.5 text-right">Weight %</th>
+                      <th className="px-3 py-1.5 text-right">Est. Notional</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50 num">
+                    {algoPlan.schedule.map((s) => (
+                      <tr key={s.slice_no}>
+                        <td className="px-3 py-1.5 font-mono text-muted-foreground">#{s.slice_no}</td>
+                        <td className="px-3 py-1.5 text-right text-muted-foreground">+{s.offset_minutes}m</td>
+                        <td className="px-3 py-1.5 text-right font-semibold text-foreground">{s.quantity}</td>
+                        <td className="px-3 py-1.5 text-right text-primary">{s.weight_pct.toFixed(1)}%</td>
+                        <td className="px-3 py-1.5 text-right text-foreground">{formatMoney(s.notional_inr, { decimals: 0 })}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </CardContent>
       </Card>
