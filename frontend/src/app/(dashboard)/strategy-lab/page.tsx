@@ -212,7 +212,10 @@ function ConditionBuilder({
                     updateRow(cond.id, (c) => ({ ...c, join: v as LogicalOperator }))
                   }
                 >
-                  <SelectTrigger className="h-7 w-16 border-border bg-surface font-mono text-[11px] font-semibold text-info">
+                  <SelectTrigger
+                  aria-label={`${title} condition ${idx + 1} logical operator`}
+                  className="h-7 w-16 border-border bg-surface font-mono text-[11px] font-semibold text-info"
+                >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -233,7 +236,10 @@ function ConditionBuilder({
                   }));
                 }}
               >
-                <SelectTrigger className="h-7 w-36 border-border bg-surface text-xs">
+                <SelectTrigger
+                  aria-label={`${title} condition ${idx + 1} left indicator`}
+                  className="h-7 w-36 border-border bg-surface text-xs"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -258,6 +264,7 @@ function ConditionBuilder({
                     }))
                   }
                   className="h-7 w-16 border-border bg-surface text-xs num"
+                  aria-label={`${title} condition ${idx + 1} left period`}
                   title="Period"
                 />
               )}
@@ -269,7 +276,10 @@ function ConditionBuilder({
                   updateRow(cond.id, (c) => ({ ...c, operator: v as ComparisonOperator }))
                 }
               >
-                <SelectTrigger className="h-7 w-36 border-border bg-surface text-xs">
+                <SelectTrigger
+                  aria-label={`${title} condition ${idx + 1} comparison operator`}
+                  className="h-7 w-36 border-border bg-surface text-xs"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -294,7 +304,10 @@ function ConditionBuilder({
                   }))
                 }
               >
-                <SelectTrigger className="h-7 w-24 border-border bg-surface text-xs">
+                <SelectTrigger
+                  aria-label={`${title} condition ${idx + 1} right operand type`}
+                  className="h-7 w-24 border-border bg-surface text-xs"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -306,6 +319,7 @@ function ConditionBuilder({
               {cond.right.kind === "value" ? (
                 <Input
                   type="number"
+                  aria-label={`${title} condition ${idx + 1} threshold value`}
                   value={cond.right.value}
                   onChange={(e) =>
                     updateRow(cond.id, (c) => ({
@@ -331,7 +345,10 @@ function ConditionBuilder({
                       }));
                     }}
                   >
-                    <SelectTrigger className="h-7 w-36 border-border bg-surface text-xs">
+                    <SelectTrigger
+                      aria-label={`${title} condition ${idx + 1} right indicator`}
+                      className="h-7 w-36 border-border bg-surface text-xs"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -347,6 +364,7 @@ function ConditionBuilder({
                       type="number"
                       min={2}
                       max={250}
+                      aria-label={`${title} condition ${idx + 1} right period`}
                       value={cond.right.period ?? 50}
                       onChange={(e) =>
                         updateRow(cond.id, (c) =>
@@ -408,7 +426,10 @@ function ConditionBuilder({
           <span className="font-mono text-[11px] font-semibold text-primary">THEN</span>
           <span className="text-muted-foreground">Generate</span>
           <Select value={action} onValueChange={(v) => onActionChange(v as SignalAction)}>
-            <SelectTrigger className="h-7 w-40 border-primary/40 bg-surface font-mono text-xs font-semibold text-foreground">
+            <SelectTrigger
+              aria-label={`${title} generated signal action`}
+              className="h-7 w-40 border-primary/40 bg-surface font-mono text-xs font-semibold text-foreground"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -658,12 +679,12 @@ export default function StrategyLabPage() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Timeframe</Label>
+                  <Label htmlFor="stg-timeframe" className="text-xs">Timeframe</Label>
                   <Select
                     value={watched.timeframe}
                     onValueChange={(v) => form.setValue("timeframe", v as Timeframe)}
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger id="stg-timeframe" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -677,12 +698,12 @@ export default function StrategyLabPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Strategy Type</Label>
+                  <Label htmlFor="stg-category" className="text-xs">Strategy Type</Label>
                   <Select
                     value={watched.category}
                     onValueChange={(v) => form.setValue("category", v as StrategyFormValues["category"])}
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger id="stg-category" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -743,12 +764,12 @@ export default function StrategyLabPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
               <div className="space-y-1.5">
-                <Label className="text-xs">Sizing Method</Label>
+                <Label htmlFor="stg-sizing-method" className="text-xs">Sizing Method</Label>
                 <Select
                   value={watched.sizingMethod}
                   onValueChange={(v) => form.setValue("sizingMethod", v as PositionSizingMethod)}
                 >
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger id="stg-sizing-method" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -762,8 +783,9 @@ export default function StrategyLabPage() {
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Size / Weight (%)</Label>
+                  <Label htmlFor="stg-sizing-value" className="text-[11px] text-muted-foreground">Size / Weight (%)</Label>
                   <Input
+                    id="stg-sizing-value"
                     type="number"
                     step="0.5"
                     {...form.register("sizingValue", { valueAsNumber: true })}
@@ -771,16 +793,18 @@ export default function StrategyLabPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Max Open Positions</Label>
+                  <Label htmlFor="stg-max-positions" className="text-[11px] text-muted-foreground">Max Open Positions</Label>
                   <Input
+                    id="stg-max-positions"
                     type="number"
                     {...form.register("maxOpenPositions", { valueAsNumber: true })}
                     className="h-8 bg-surface-2 text-xs num"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Stop Loss (%)</Label>
+                  <Label htmlFor="stg-stop-loss" className="text-[11px] text-muted-foreground">Stop Loss (%)</Label>
                   <Input
+                    id="stg-stop-loss"
                     type="number"
                     step="0.5"
                     {...form.register("stopLossPct", { valueAsNumber: true })}
@@ -788,8 +812,9 @@ export default function StrategyLabPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Take Profit (%)</Label>
+                  <Label htmlFor="stg-take-profit" className="text-[11px] text-muted-foreground">Take Profit (%)</Label>
                   <Input
+                    id="stg-take-profit"
                     type="number"
                     step="0.5"
                     {...form.register("takeProfitPct", { valueAsNumber: true })}
@@ -797,10 +822,11 @@ export default function StrategyLabPage() {
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label className="text-[11px] text-muted-foreground">
+                  <Label htmlFor="stg-max-daily-loss" className="text-[11px] text-muted-foreground">
                     Max Daily Drawdown Limit (%)
                   </Label>
                   <Input
+                    id="stg-max-daily-loss"
                     type="number"
                     step="0.5"
                     {...form.register("maxDailyLossPct", { valueAsNumber: true })}
