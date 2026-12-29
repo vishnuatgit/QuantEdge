@@ -142,6 +142,14 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
         if (!active || !data) return;
         setActiveRoleId(data.role_id ?? "viewer");
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
+        if (data.user?.display_name) {
+          setSettings((prev) => ({
+            ...prev,
+            displayName: data.user.display_name,
+            email: data.user.email ?? prev.email,
+            role: data.user.persona ?? prev.role,
+          }));
+        }
       })
       .catch(() => {
         // Offline fallback keeps current permissions

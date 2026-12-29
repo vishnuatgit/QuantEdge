@@ -89,7 +89,7 @@ export function AppHeader() {
               <Button
                 variant="outline"
                 size="sm"
-                className="hidden h-8 gap-1.5 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground xl:inline-flex"
+                className="hidden h-8 gap-1.5 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground md:inline-flex"
                 title="Switch demonstration RBAC persona"
               >
                 <UserCheck className="size-3.5 text-primary" />
