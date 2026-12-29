@@ -253,6 +253,20 @@ export default function OrdersPage() {
               <RefreshCw className="size-3.5" />
               Refresh
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline}
+              onClick={() => {
+                quantEdgeApi
+                  .downloadPaperExecutionsCsv()
+                  .then((fn) => toast.success(`Downloaded ${fn}`))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Export failed"));
+              }}
+            >
+              <Download className="size-3.5" />
+              Trades Statement CSV
+            </Button>
             <Button variant="outline" size="sm" onClick={handleExport} disabled={filtered.length === 0}>
               <Download className="size-3.5" />
               Export CSV

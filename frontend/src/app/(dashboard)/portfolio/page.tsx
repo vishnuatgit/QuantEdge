@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Briefcase, Coins, PiggyBank, RefreshCw, TrendingUp, Wallet } from "lucide-react";
+import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, TrendingUp, Wallet } from "lucide-react";
+import { toast } from "sonner";
 
 import { AllocationChart } from "@/components/charts/allocation-chart";
 import { PageHeader } from "@/components/layout/page-header";
@@ -145,10 +146,40 @@ export default function PortfolioOverviewPage() {
           />
         }
         actions={
-          <Button variant="outline" size="sm" onClick={() => void loadData()}>
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline}
+              onClick={() => {
+                quantEdgeApi
+                  .downloadPaperLedgerCsv()
+                  .then((fn) => toast.success(`Downloaded ${fn}`))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Export failed"));
+              }}
+            >
+              <Download className="size-3.5" />
+              Ledger CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline}
+              onClick={() => {
+                quantEdgeApi
+                  .downloadPaperExecutionsCsv()
+                  .then((fn) => toast.success(`Downloaded ${fn}`))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Export failed"));
+              }}
+            >
+              <Download className="size-3.5" />
+              Trades CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void loadData()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+          </>
         }
       />
 

@@ -318,6 +318,107 @@ def list_sessions(
     }
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    revoke_other_sessions: bool = True
+
+
+@auth_router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    if not verify_password(payload.current_password, ctx.user.password_hash):
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="auth:change_password",
+            resource_type="user",
+            resource_id=ctx.user.id,
+            outcome="DENIED",
+            details={"reason": "invalid_current_password"},
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=400,
+            detail="New password must differ from your current password.",
+        )
+
+    ctx.user.password_hash = hash_password(payload.new_password)
+    revoked_count = 0
+    if payload.revoke_other_sessions:
+        revoked_count = revoke_all_user_sessions(db, ctx.user.id)
+
+    raw_refresh, _ = create_refresh_session(
+        db, ctx.user.id, user_agent=request.headers.get("user-agent", "")
+    )
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="auth:change_password",
+        resource_type="user",
+        resource_id=ctx.user.id,
+        details={"revoked_other_sessions": revoked_count},
+    )
+    db.commit()
+
+    _set_refresh_cookie(response, raw_refresh)
+    return {
+        **_build_auth_response(db, ctx.user, ctx.workspace_id),
+        "password_changed": True,
+        "revoked_other_sessions": revoked_count,
+    }
+
+
+@auth_router.post("/sessions/{session_id}/revoke")
+def revoke_single_session(
+    session_id: str,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    row = db.scalar(
+        select(RefreshTokenModel).where(
+            RefreshTokenModel.id == session_id,
+            RefreshTokenModel.user_id == ctx.user.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    row.revoked = True
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="auth:revoke_session",
+        resource_type="refresh_token",
+        resource_id=session_id,
+    )
+    db.commit()
+    return {"revoked": True, "session_id": session_id}
+
+
 @auth_router.post("/sessions/revoke-all")
 def revoke_all(
     response: Response,

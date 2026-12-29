@@ -16,9 +16,10 @@ Every tool, library, database, monitoring component, and data source in this com
   - Add CSRF `Origin` verification middleware (plus `Referer` check on cookie auth endpoints), fail-fast `validate_production_safety()` startup guard, and zero-dep `scripts/generate_prod_env.py` secret generator.
   - Harden `backend.Dockerfile` (auto-run `alembic upgrade head`), add backend healthcheck to `docker-compose.yml`, and add `docker-compose.prod.yml` enforcing strict production flags.
 
-- **Day 3 — Active Session Management UI & Ledger Statement Export**
-  - Add an **Active Sessions & Security** tab inside `/settings` wired to `/auth/sessions`, `/auth/sessions/revoke-all`, and password change.
-  - Add downloadable CSV paper-account ledger and trade history statements (stdlib, $0).
+- **Day 3 ✅ DONE — Active Session Management UI & Ledger Statement Export**
+  - Added `POST /api/v1/auth/change-password` (salted `scrypt` update + optional revoke-other-sessions + fresh `HttpOnly` cookie) and `POST /api/v1/auth/sessions/{id}/revoke` (user-isolated).
+  - Built the **Security & Sessions** tab in `/settings` (`security-sessions-tab.tsx`) with password change form, active session list, per-session revoke, and two-step revoke-all confirmation.
+  - Added stdlib CSV statement renderers (`statements.py` with formula-injection protection on free-text columns), `GET /api/v1/paper/ledger/export`, `GET /api/v1/paper/executions/export`, and live download buttons on `/portfolio` and `/orders`.
 
 - **Day 4 ✅ DONE — Legal Free Indian EOD Data Pipeline & NSE/BSE Exchange Calendar**
   - Built official **NSE/BSE publicly downloadable EOD Bhavcopy CSV** importer (`bhavcopy_importer.py`, auto-detects `nse_udiff`, `bse_udiff`, `nse_legacy`, and `bse_legacy` schemas with strict NSE/BSE identity separation) + reusable backward split/bonus corporate-action adjuster (`corporate_actions.py`, reused by `ingest_kaggle_nifty50.py`).

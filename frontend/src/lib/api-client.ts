@@ -320,6 +320,48 @@ export interface BackendJournalEntry {
   created_at: string;
 }
 
+async function downloadTextFile(
+  path: string,
+  fallbackFilename: string,
+  retried = false,
+): Promise<string> {
+  const authHeaders: Record<string, string> = _accessToken
+    ? { Authorization: `Bearer ${_accessToken}`, "X-Workspace-Id": _authWorkspaceId }
+    : { "X-User-Id": _authUserId, "X-Workspace-Id": _authWorkspaceId };
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: "GET",
+    credentials: "include",
+    headers: authHeaders,
+    cache: "no-store",
+  });
+
+  if (res.status === 401 && _accessToken && !retried) {
+    const renewed = await _trySilentRefresh();
+    if (renewed) {
+      return downloadTextFile(path, fallbackFilename, true);
+    }
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, `Export failed (${res.status})`);
+  }
+
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] ?? fallbackFilename;
+  const text = await res.text();
+  const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
 export interface BackendMarketSession {
   timezone: string;
   timestamp_ist: string;
@@ -725,8 +767,25 @@ export const quantEdgeApi = {
     request<{ auth_mode: string; sessions: { id: string; user_agent: string; revoked: boolean; expires_at: string; created_at: string }[] }>(
       "/auth/sessions",
     ),
+  authRevokeSession: (sessionId: string) =>
+    request<{ revoked: boolean; session_id: string }>(
+      `/auth/sessions/${encodeURIComponent(sessionId)}/revoke`,
+      { method: "POST" },
+    ),
   authRevokeAllSessions: () =>
     request<{ revoked_sessions: number }>("/auth/sessions/revoke-all", { method: "POST" }),
+  authChangePassword: (payload: {
+    current_password: string;
+    new_password: string;
+    revoke_other_sessions?: boolean;
+  }) =>
+    request<AuthSessionPayload & { password_changed: boolean; revoked_other_sessions: number }>(
+      "/auth/change-password",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  downloadPaperLedgerCsv: () => downloadTextFile("/paper/ledger/export", "quantedge-ledger.csv"),
+  downloadPaperExecutionsCsv: () =>
+    downloadTextFile("/paper/executions/export", "quantedge-trades.csv"),
 };
 
 export interface AuthSessionPayload {

@@ -2,12 +2,16 @@
 
 from decimal import Decimal
 import uuid
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import compute_account_snapshot, get_workspace_account
+from app.accounting.statements import (
+    render_executions_statement_csv,
+    render_ledger_statement_csv,
+)
 from app.backtesting.engine import BacktestParameters, run_backtest, run_portfolio_backtest
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.config import get_settings
@@ -900,6 +904,29 @@ def get_paper_ledger(
     }
 
 
+@router.get("/paper/ledger/export")
+def export_paper_ledger_csv(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
+    rows = list(
+        db.scalars(
+            select(LedgerEntryModel)
+            .where(LedgerEntryModel.account_id == account.id)
+            .order_by(LedgerEntryModel.id.asc())
+        )
+    )
+    csv_text = render_ledger_statement_csv(account, rows)
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="quantedge-ledger-{account.id}.csv"'
+        },
+    )
+
+
 @router.get("/paper/positions")
 def get_paper_positions(
     ctx: AuthContext = Depends(require_permission("portfolio:read")),
@@ -1135,6 +1162,29 @@ def trigger_order_matching(
         return result
     except DataUnavailableError as exc:
         raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})
+
+
+@router.get("/paper/executions/export")
+def export_paper_executions_csv(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
+    rows = list(
+        db.scalars(
+            select(PaperExecutionModel)
+            .where(PaperExecutionModel.account_id == account.id)
+            .order_by(PaperExecutionModel.executed_at.asc())
+        )
+    )
+    csv_text = render_executions_statement_csv(account, rows)
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="quantedge-trades-{account.id}.csv"'
+        },
+    )
 
 
 @router.get("/paper/executions")

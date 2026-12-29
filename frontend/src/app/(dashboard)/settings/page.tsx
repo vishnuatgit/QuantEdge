@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { RotateCcw, Save } from "lucide-react";
+import { RotateCcw, Save, Shield } from "lucide-react";
 import { toast } from "sonner";
+import { SecuritySessionsTab } from "@/components/settings/security-sessions-tab";
 import { quantEdgeApi } from "@/lib/api-client";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -113,6 +114,10 @@ export default function SettingsPage() {
           </TabsTrigger>
           <TabsTrigger value="regional" className="text-xs">
             Regional
+          </TabsTrigger>
+          <TabsTrigger value="security" className="gap-1.5 text-xs">
+            <Shield className="size-3.5" />
+            Security &amp; Sessions
           </TabsTrigger>
           <TabsTrigger value="about" className="text-xs">
             Application Info
@@ -411,6 +416,10 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="security">
+          <SecuritySessionsTab />
         </TabsContent>
 
         <TabsContent value="about">
