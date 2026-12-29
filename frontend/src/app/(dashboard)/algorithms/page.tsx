@@ -1,14 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Cpu } from "lucide-react";
+import { Calculator, Cpu } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { API_BASE_URL } from "@/lib/api-client";
+import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
 
 interface AlgoItem {
   id: string;
@@ -27,6 +32,15 @@ export default function AlgorithmLibraryPage() {
   const [category, setCategory] = React.useState("All");
   const [search, setSearch] = React.useState("");
 
+  // Interactive Black-Scholes Greeks & Option Chain Calculator
+  const [spot, setSpot] = React.useState(24500);
+  const [strike, setStrike] = React.useState(24500);
+  const [expiryDays, setExpiryDays] = React.useState(14);
+  const [ivPct, setIvPct] = React.useState(16);
+  const [optionType, setOptionType] = React.useState<"CE" | "PE">("CE");
+  const [greeks, setGreeks] = React.useState<Awaited<ReturnType<typeof quantEdgeApi.computeOptionGreeks>> | null>(null);
+  const [chain, setChain] = React.useState<Awaited<ReturnType<typeof quantEdgeApi.getOptionChain>> | null>(null);
+
   React.useEffect(() => {
     let active = true;
     fetch(`${API_BASE_URL}/algorithms/catalogue`)
@@ -35,10 +49,36 @@ export default function AlgorithmLibraryPage() {
         if (active && d?.algorithms) setItems(d.algorithms);
       })
       .catch(() => {});
+    quantEdgeApi
+      .getOptionChain("NSE:NIFTY50", 14, 0.16)
+      .then((c) => {
+        if (active) setChain(c);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  const calcGreeks = async () => {
+    try {
+      const [g, c] = await Promise.all([
+        quantEdgeApi.computeOptionGreeks({
+          spot,
+          strike,
+          expiry_days: expiryDays,
+          volatility: ivPct / 100,
+          option_type: optionType,
+        }),
+        quantEdgeApi.getOptionChain("NSE:NIFTY50", expiryDays, ivPct / 100),
+      ]);
+      setGreeks(g);
+      setChain(c);
+      toast.success("Computed Black-Scholes Greeks & analytical option chain");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to compute Greeks");
+    }
+  };
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -55,8 +95,8 @@ export default function AlgorithmLibraryPage() {
     <div className="space-y-5">
       <PageHeader
         title="Algorithm & Indicator Library"
-        description="Centralized catalogue of causal technical indicators, statistical methods and options analytics with honest implementation status."
-        badge={<StatusBadge label={`${operationalCount} Operational / ${items.length} Total`} tone="brand" dot />}
+        description="Complete causal library of technical indicators, Engle-Granger cointegration, statistical methods and Black-Scholes options analytics."
+        badge={<StatusBadge label={`${operationalCount} / ${items.length} Operational`} tone="positive" dot />}
       />
 
       <div className="overflow-x-auto pb-1">
@@ -82,11 +122,7 @@ export default function AlgorithmLibraryPage() {
                   <Cpu className="size-3.5 text-primary" />
                   {a.name}
                 </CardTitle>
-                <StatusBadge
-                  label={a.status}
-                  tone={a.status === "OPERATIONAL" ? "positive" : "neutral"}
-                  dot
-                />
+                <StatusBadge label={a.status} tone="positive" dot />
               </div>
               <CardDescription className="text-xs">{a.description}</CardDescription>
             </CardHeader>
@@ -97,6 +133,123 @@ export default function AlgorithmLibraryPage() {
           </Card>
         ))}
       </div>
+
+      {/* Interactive Black-Scholes Greeks & Analytical Option Chain */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Calculator className="size-4 text-primary" />
+                Black-Scholes Greeks Calculator &amp; Analytical Option Chain
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Exact European pricing, Greeks, PCR and Max Pain (ANALYTICAL_BLACK_SCHOLES — illustrative OI)
+              </CardDescription>
+            </div>
+            {chain && (
+              <StatusBadge label={`PCR (OI): ${chain.pcr_oi} · Max Pain: ₹${chain.max_pain_strike}`} tone="info" />
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
+            <div className="space-y-1">
+              <Label className="text-[11px]">Spot (₹)</Label>
+              <Input type="number" value={spot} onChange={(e) => setSpot(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px]">Strike (₹)</Label>
+              <Input type="number" value={strike} onChange={(e) => setStrike(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px]">Expiry (Days)</Label>
+              <Input type="number" value={expiryDays} onChange={(e) => setExpiryDays(Math.max(1, Number(e.target.value) || 14))} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px]">IV (%)</Label>
+              <Input type="number" value={ivPct} onChange={(e) => setIvPct(Math.max(5, Number(e.target.value) || 16))} className="h-8 bg-surface-2 text-xs num" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px]">Type</Label>
+              <Select value={optionType} onValueChange={(v) => setOptionType(v as "CE" | "PE")}>
+                <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CE">Call (CE)</SelectItem>
+                  <SelectItem value="PE">Put (PE)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end">
+              <Button size="sm" className="w-full" onClick={() => void calcGreeks()}>
+                Compute
+              </Button>
+            </div>
+          </div>
+
+          {greeks && (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Price ({greeks.option_type})</div>
+                <div className="font-semibold text-primary num">₹{greeks.price}</div>
+              </div>
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Delta</div>
+                <div className="font-semibold num">{greeks.delta}</div>
+              </div>
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Gamma</div>
+                <div className="font-semibold num">{greeks.gamma}</div>
+              </div>
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Theta / day</div>
+                <div className="font-semibold num">{greeks.theta_daily}</div>
+              </div>
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Vega (1%)</div>
+                <div className="font-semibold num">{greeks.vega_1pct}</div>
+              </div>
+              <div className="rounded border border-border bg-surface-2/60 p-2">
+                <div className="text-[10px] text-subtle">Rho (1%)</div>
+                <div className="font-semibold num">{greeks.rho_1pct}</div>
+              </div>
+            </div>
+          )}
+
+          {chain && (
+            <div className="overflow-x-auto rounded border border-border">
+              <table className="w-full text-right text-[11px]">
+                <thead className="bg-surface-2/60 text-subtle uppercase">
+                  <tr>
+                    <th className="px-2 py-1.5">CE OI</th>
+                    <th className="px-2 py-1.5">CE Delta</th>
+                    <th className="px-2 py-1.5">CE Price</th>
+                    <th className="px-2 py-1.5 text-center">Strike (IV%)</th>
+                    <th className="px-2 py-1.5">PE Price</th>
+                    <th className="px-2 py-1.5">PE Delta</th>
+                    <th className="px-2 py-1.5">PE OI</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {chain.chain.map((row) => (
+                    <tr key={row.strike} className={row.strike === chain.atm_strike ? "bg-primary/8 font-semibold" : ""}>
+                      <td className="px-2 py-1.5 text-muted-foreground num">{row.ce.oi.toLocaleString()}</td>
+                      <td className="px-2 py-1.5 num">{row.ce.delta}</td>
+                      <td className="px-2 py-1.5 text-positive num">₹{row.ce.price}</td>
+                      <td className="px-2 py-1.5 text-center font-mono">
+                        ₹{row.strike} <span className="text-[10px] text-subtle">({row.iv_pct}%)</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-negative num">₹{row.pe.price}</td>
+                      <td className="px-2 py-1.5 num">{row.pe.delta}</td>
+                      <td className="px-2 py-1.5 text-muted-foreground num">{row.pe.oi.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

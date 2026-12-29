@@ -19,8 +19,11 @@ from app.accounting.ledger import DEFAULT_ACCOUNT_ID, get_or_create_default_acco
 from app.core.database import get_db
 from app.models.entities import (
     AuditLogModel,
+    NotificationModel,
+    ResearchNoteModel,
     RoleModel,
     UserModel,
+    WatchlistModel,
     WorkspaceMembershipModel,
     WorkspaceModel,
 )
@@ -250,6 +253,123 @@ def seed_iam(db: Session) -> None:
         )
         if exists is None:
             db.add(WorkspaceMembershipModel(workspace_id=ws_id, user_id=usr_id, role_id=role_id, status="active"))
+
+    # Seed default watchlists, research notes & notifications idempotently
+    for ws in SEED_WORKSPACES:
+        ws_id = ws["id"]
+        if db.scalar(select(WatchlistModel.id).where(WatchlistModel.workspace_id == ws_id)) is None:
+            db.add(
+                WatchlistModel(
+                    id=f"wl-{ws_id}-nifty",
+                    workspace_id=ws_id,
+                    name="NIFTY Core Focus",
+                    description="Liquid NSE large-caps for systematic backtesting & paper execution",
+                    symbols=["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS"],
+                )
+            )
+            db.add(
+                WatchlistModel(
+                    id=f"wl-{ws_id}-bse",
+                    workspace_id=ws_id,
+                    name="Momentum & Indices",
+                    description="High-beta leaders & Indian benchmark indices",
+                    symbols=["NSE:BHARTIARTL", "NSE:LT", "NSE:BAJFINANCE", "NSE:NIFTY50", "BSE:SENSEX"],
+                )
+            )
+
+    if db.scalar(select(ResearchNoteModel.id).where(ResearchNoteModel.workspace_id == "ws-personal")) is None:
+        db.add_all(
+            [
+                ResearchNoteModel(
+                    id="nb-india-pairs",
+                    workspace_id="ws-personal",
+                    title="HDFCBANK vs ICICIBANK Cointegration Study",
+                    summary="Two-step Engle-Granger stationarity check and rolling OLS hedge ratio across NSE banking leaders.",
+                    author="Ananya Rao",
+                    status="published",
+                    tags=["pairs", "cointegration", "banking"],
+                    findings=[
+                        "Split-adjusted 2016–2021 NSE prices eliminated artificial corporate-action breaks.",
+                        "Use 2-leg market-neutral backtester with entry |Z| >= 1.8 and exit |Z| <= 0.2.",
+                    ],
+                    cells=14,
+                ),
+                ResearchNoteModel(
+                    id="nb-macd-walkforward",
+                    workspace_id="ws-personal",
+                    title="MACD Walk-Forward Robustness (IS → OOS)",
+                    summary="Evaluates 70/30 chronological parameter stability across RELIANCE, INFY & BHARTIARTL.",
+                    author="Vishnu J.",
+                    status="review",
+                    tags=["momentum", "walk-forward", "nse"],
+                    findings=[
+                        "Anti-overfitting Robustness Score penalizes IS-to-OOS Sharpe decay and < 10 trade counts.",
+                        "Next-bar-open fills + Indian statutory charges materially affect high-turnover parameters.",
+                    ],
+                    cells=11,
+                ),
+                ResearchNoteModel(
+                    id="nb-options-vol",
+                    workspace_id="ws-personal",
+                    title="NIFTY Analytical Volatility Smile & Iron Condor Payoff",
+                    summary="Black-Scholes Greeks sensitivity across 7D–30D expiries with illustrative OI distribution.",
+                    author="Rohan Kulkarni",
+                    status="in-progress",
+                    tags=["options", "greeks", "black-scholes"],
+                    findings=[
+                        "Short-gamma Iron Condor benefits from positive daily Theta when spot stays within short wings.",
+                        "Replace analytical model with licensed NSE F&O chain WebSocket in Month-1 production phase.",
+                    ],
+                    cells=9,
+                ),
+            ]
+        )
+
+    if db.scalar(select(NotificationModel.id).where(NotificationModel.workspace_id == "ws-personal")) is None:
+        db.add_all(
+            [
+                NotificationModel(
+                    id="ntf-data-kaggle",
+                    workspace_id="ws-personal",
+                    category="market",
+                    severity="success",
+                    title="Split-Adjusted NSE Dataset Ready",
+                    message="19,770 verified daily bars (2016–2021) loaded from kaggle:rohanrao/nifty50-stock-market-data.",
+                    href="/data-sources",
+                    read=False,
+                ),
+                NotificationModel(
+                    id="ntf-rbac-active",
+                    workspace_id="ws-personal",
+                    category="system",
+                    severity="info",
+                    title="Server-Side RBAC & Tenant Isolation Active",
+                    message="All v1 and v2 API endpoints validate role permissions and isolate ₹10L workspace accounts.",
+                    href="/admin/roles",
+                    read=False,
+                ),
+                NotificationModel(
+                    id="ntf-options-live",
+                    workspace_id="ws-personal",
+                    category="strategy",
+                    severity="info",
+                    title="All 14 Marketplace Strategies Operational",
+                    message="Equity/statistical strategies run event-driven backtests; Options templates run analytical Black-Scholes payoffs.",
+                    href="/marketplace",
+                    read=False,
+                ),
+                NotificationModel(
+                    id="ntf-risk-guardrail",
+                    workspace_id="ws-personal",
+                    category="risk",
+                    severity="warning",
+                    title="Pre-Trade Risk Defaults Armed",
+                    message="₹10,000 daily loss limit, 70% max exposure, and 10 max open positions enforced on paper orders.",
+                    href="/risk",
+                    read=True,
+                ),
+            ]
+        )
 
     db.commit()
 

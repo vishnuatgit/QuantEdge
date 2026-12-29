@@ -23,19 +23,31 @@ from app.iam.rbac import (
 )
 from app.indicators.catalogue import ALGORITHM_CATALOGUE
 from app.indicators.technical import pairs_zscore_spread
-from app.market_data.registry import fetch_historical_bars
+from app.backtesting.engine import BacktestParameters, bars_to_dataframe, run_backtest, run_pairs_backtest
+from app.market_data.registry import fetch_historical_bars, get_provider
 from app.models.entities import (
     AuditLogModel,
+    BacktestRunModel,
     LedgerEntryModel,
+    NotificationModel,
     PaperExecutionModel,
     PaperOrderModel,
     PaperPositionModel,
+    ResearchNoteModel,
     RoleModel,
     StrategyModel,
     StrategyVersionModel,
     UserModel,
+    WatchlistModel,
     WorkspaceMembershipModel,
     WorkspaceModel,
+    WorkspaceSettingsModel,
+)
+from app.options.engine import (
+    analyze_options_strategy,
+    black_scholes_greeks,
+    generate_analytical_option_chain,
+    implied_volatility_bs,
 )
 from app.strategies.catalogue import (
     PARAMETER_SCHEMAS,
@@ -43,6 +55,7 @@ from app.strategies.catalogue import (
     validate_python_strategy_code,
     validate_strategy_parameters,
 )
+from app.strategies.python_sandbox import execute_python_strategy_sandboxed
 import pandas as pd
 
 router_v2 = APIRouter(prefix="/api/v1")
@@ -622,4 +635,572 @@ def seed_demo_paper_scenario(
     return {
         "seeded_orders": [o.id for o in orders],
         "account": compute_account_snapshot(db, account),
+    }
+
+
+# ---------------------- Options Analytics, Sandbox Execution & Pairs Backtest ----------------------
+
+
+class OptionsGreeksRequest(BaseModel):
+    spot: float = Field(..., gt=0)
+    strike: float = Field(..., gt=0)
+    expiry_days: int = Field(default=14, ge=1, le=365)
+    rate: float = Field(default=0.065, ge=0.0, le=0.25)
+    volatility: float = Field(default=0.16, gt=0.005, le=3.0)
+    option_type: str = Field(default="CE")
+    market_price: float | None = Field(default=None, gt=0)
+
+
+class OptionsAnalyzeRequest(BaseModel):
+    strategy_key: str = Field(default="iron_condor")
+    spot: float = Field(default=24500.0, gt=0)
+    expiry_days: int = Field(default=14, ge=1, le=365)
+    iv: float = Field(default=0.16, gt=0.01, le=2.0)
+    rate: float = Field(default=0.065, ge=0.0, le=0.25)
+    lot_size: int = Field(default=75, ge=1, le=5000)
+
+
+class PythonBacktestRequest(BaseModel):
+    source_code: str = Field(..., min_length=20)
+    instrument_id: str = Field(default="NSE:RELIANCE")
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str | None = "2024-06-01"
+    end_date: str | None = "2026-12-28"
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0)
+    parameters: dict = Field(default_factory=dict)
+
+
+class PairsBacktestRequest(BaseModel):
+    symbol_a: str = Field(default="NSE:HDFCBANK")
+    symbol_b: str = Field(default="NSE:ICICIBANK")
+    provider_id: str = Field(default="quantedge_sample")
+    initial_capital: float = Field(default=1_000_000.0, ge=50_000.0)
+    entry_z: float = Field(default=1.8, ge=0.5, le=4.0)
+    exit_z: float = Field(default=0.2, ge=0.0, le=1.5)
+    lookback: int = Field(default=30, ge=10, le=120)
+
+
+@router_v2.post("/options/greeks")
+def compute_option_greeks(
+    payload: OptionsGreeksRequest,
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
+    t = max(1, payload.expiry_days) / 365.0
+    try:
+        res = black_scholes_greeks(
+            spot=payload.spot,
+            strike=payload.strike,
+            time_to_expiry_years=t,
+            rate=payload.rate,
+            volatility=payload.volatility,
+            option_type=payload.option_type,
+        )
+        if payload.market_price is not None:
+            res["implied_volatility"] = implied_volatility_bs(
+                market_price=payload.market_price,
+                spot=payload.spot,
+                strike=payload.strike,
+                time_to_expiry_years=t,
+                rate=payload.rate,
+                option_type=payload.option_type,
+            )
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router_v2.get("/options/chain")
+def get_option_chain(
+    symbol: str = Query(default="NSE:NIFTY50"),
+    spot: float | None = Query(default=None, gt=0),
+    expiry_days: int = Query(default=14, ge=1, le=180),
+    base_iv: float = Query(default=0.16, gt=0.02, le=1.5),
+    lot_size: int = Query(default=75, ge=1, le=5000),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
+    use_spot = spot
+    if use_spot is None:
+        try:
+            q = get_provider("quantedge_sample").get_quotes([symbol])
+            use_spot = float(q[0].last_price) if q else 24500.0
+        except Exception:
+            use_spot = 24500.0
+    return generate_analytical_option_chain(
+        symbol=symbol,
+        spot=use_spot,
+        expiry_days=expiry_days,
+        base_iv=base_iv,
+        lot_size=lot_size,
+    )
+
+
+@router_v2.post("/options/analyze")
+def analyze_options_endpoint(
+    payload: OptionsAnalyzeRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+):
+    try:
+        return analyze_options_strategy(
+            strategy_key=payload.strategy_key,
+            spot=payload.spot,
+            expiry_days=payload.expiry_days,
+            iv=payload.iv,
+            rate=payload.rate,
+            lot_size=payload.lot_size,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router_v2.post("/developer/run-python-backtest")
+def run_python_sandbox_backtest(
+    payload: PythonBacktestRequest,
+    ctx: AuthContext = Depends(require_permission("python:execute")),
+    db: Session = Depends(get_db),
+):
+    bars = fetch_historical_bars(
+        db,
+        provider_id=payload.provider_id,
+        instrument_id=payload.instrument_id,
+        timeframe=payload.timeframe,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+    )
+    df = bars_to_dataframe(bars)
+    try:
+        sandbox = execute_python_strategy_sandboxed(
+            source_code=payload.source_code,
+            df=df,
+            params=payload.parameters,
+        )
+    except ValueError as exc:
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="developer:run_python_backtest",
+            resource_type="python_sandbox",
+            outcome="DENIED",
+            details={"error": str(exc)[:200]},
+        )
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    bench = None
+    try:
+        bench = fetch_historical_bars(
+            db, "quantedge_sample", "NSE:NIFTY50", payload.timeframe, payload.start_date, payload.end_date
+        )
+    except Exception:
+        bench = None
+
+    exchange = payload.instrument_id.split(":")[0] if ":" in payload.instrument_id else "NSE"
+    cfg = BacktestParameters(
+        strategy_key="python_custom",
+        params=payload.parameters,
+        initial_capital=payload.initial_capital,
+        exchange=exchange,
+        include_validation=False,
+    )
+    sig_series = pd.Series(sandbox["signals"], index=df.index, dtype=int)
+    result = run_backtest(bars, cfg, benchmark_bars=bench, precomputed_signals=sig_series)
+
+    run_id = f"PYB-{uuid.uuid4().hex[:8].upper()}"
+    db.add(
+        BacktestRunModel(
+            id=run_id,
+            workspace_id=ctx.workspace_id,
+            strategy_id="python-sandbox",
+            strategy_name="Python SDK Sandbox Strategy",
+            instrument_id=payload.instrument_id,
+            symbol=bars[0].symbol if bars else payload.instrument_id,
+            timeframe=payload.timeframe,
+            data_provider=payload.provider_id,
+            data_source_type=bars[0].data_source_type.value if bars else "SIMULATED",
+            start_date=bars[0].timestamp.date().isoformat() if bars else "",
+            end_date=bars[-1].timestamp.date().isoformat() if bars else "",
+            initial_capital=Decimal(str(payload.initial_capital)),
+            config={"instrument_id": payload.instrument_id, "provider_id": payload.provider_id, "parameters": payload.parameters},
+            metrics=result["metrics"],
+            validation={},
+            warnings=result["warnings"],
+            trades_count=result["metrics"].get("total_trades", 0),
+        )
+    )
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="developer:run_python_backtest",
+        resource_type="backtest_run",
+        resource_id=run_id,
+        details={"runtime_ms": sandbox["runtime_ms"], "buy_signals": sandbox["buy_signals"], "sell_signals": sandbox["sell_signals"]},
+    )
+    db.commit()
+    return {
+        "run_id": run_id,
+        "runtime_ms": sandbox["runtime_ms"],
+        "isolation": sandbox["isolation"],
+        "signal_summary": {"buy": sandbox["buy_signals"], "sell": sandbox["sell_signals"]},
+        "logs": sandbox["logs"],
+        "data_source_type": bars[0].data_source_type.value if bars else "SIMULATED",
+        **result,
+    }
+
+
+@router_v2.post("/research/pairs-backtest")
+def execute_pairs_backtest(
+    payload: PairsBacktestRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
+    bars_a = fetch_historical_bars(db, payload.provider_id, payload.symbol_a, "1d")
+    bars_b = fetch_historical_bars(db, payload.provider_id, payload.symbol_b, "1d")
+    try:
+        res = run_pairs_backtest(
+            bars_a=bars_a,
+            bars_b=bars_b,
+            initial_capital=payload.initial_capital,
+            entry_z=payload.entry_z,
+            exit_z=payload.exit_z,
+            lookback=payload.lookback,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "symbol_a": payload.symbol_a,
+        "symbol_b": payload.symbol_b,
+        "provider_id": payload.provider_id,
+        "data_source_type": bars_a[0].data_source_type.value if bars_a else "SIMULATED",
+        **res,
+    }
+
+
+# ---------------------- Workspace-Persisted Watchlists, Notes, Notifications & Settings ----------------------
+
+
+class WatchlistCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    description: str = Field(default="")
+    symbols: list[str] = Field(default_factory=list)
+
+
+class WatchlistSymbolRequest(BaseModel):
+    symbol: str = Field(..., min_length=2, max_length=48)
+
+
+class ResearchNoteCreateRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    summary: str = Field(default="")
+    tags: list[str] = Field(default_factory=list)
+    findings: list[str] = Field(default_factory=list)
+    status: str = Field(default="in-progress")
+    cells: int = Field(default=8, ge=1, le=200)
+
+
+class NotificationPatchRequest(BaseModel):
+    read: bool = True
+
+
+class SettingsPatchRequest(BaseModel):
+    preferences: dict | None = None
+    integrations: dict | None = None
+
+
+@router_v2.get("/watchlists")
+def list_watchlists(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(WatchlistModel)
+            .where(WatchlistModel.workspace_id == ctx.workspace_id)
+            .order_by(WatchlistModel.created_at.asc())
+        )
+    )
+    return {
+        "watchlists": [
+            {"id": w.id, "name": w.name, "description": w.description, "symbols": w.symbols}
+            for w in rows
+        ]
+    }
+
+
+@router_v2.post("/watchlists")
+def create_watchlist(
+    payload: WatchlistCreateRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    wl = WatchlistModel(
+        id=f"wl-{uuid.uuid4().hex[:8]}",
+        workspace_id=ctx.workspace_id,
+        name=payload.name.strip(),
+        description=payload.description.strip(),
+        symbols=payload.symbols,
+    )
+    db.add(wl)
+    db.commit()
+    db.refresh(wl)
+    return {"id": wl.id, "name": wl.name, "description": wl.description, "symbols": wl.symbols}
+
+
+@router_v2.delete("/watchlists/{wl_id}")
+def delete_watchlist(
+    wl_id: str,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    wl = db.get(WatchlistModel, wl_id)
+    if wl is None or wl.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Watchlist not found.")
+    db.delete(wl)
+    db.commit()
+    return {"id": wl_id, "deleted": True}
+
+
+@router_v2.post("/watchlists/{wl_id}/symbols")
+def add_watchlist_symbol(
+    wl_id: str,
+    payload: WatchlistSymbolRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    wl = db.get(WatchlistModel, wl_id)
+    if wl is None or wl.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Watchlist not found.")
+    syms = list(wl.symbols or [])
+    sym = payload.symbol.strip()
+    if sym not in syms:
+        syms.append(sym)
+        wl.symbols = syms
+        db.commit()
+        db.refresh(wl)
+    return {"id": wl.id, "symbols": wl.symbols}
+
+
+@router_v2.delete("/watchlists/{wl_id}/symbols/{symbol}")
+def remove_watchlist_symbol(
+    wl_id: str,
+    symbol: str,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    wl = db.get(WatchlistModel, wl_id)
+    if wl is None or wl.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Watchlist not found.")
+    wl.symbols = [s for s in (wl.symbols or []) if s != symbol]
+    db.commit()
+    db.refresh(wl)
+    return {"id": wl.id, "symbols": wl.symbols}
+
+
+@router_v2.get("/research/notes")
+def list_research_notes(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(ResearchNoteModel)
+            .where(ResearchNoteModel.workspace_id == ctx.workspace_id)
+            .order_by(ResearchNoteModel.updated_at.desc())
+        )
+    )
+    return {
+        "notes": [
+            {
+                "id": n.id,
+                "title": n.title,
+                "summary": n.summary,
+                "author": n.author,
+                "status": n.status,
+                "tags": n.tags,
+                "findings": n.findings,
+                "cells": n.cells,
+                "updated_at": n.updated_at.isoformat() if n.updated_at else "",
+            }
+            for n in rows
+        ]
+    }
+
+
+@router_v2.post("/research/notes")
+def create_research_note(
+    payload: ResearchNoteCreateRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    if not any(p in ctx.permissions for p in ("experiment:manage", "strategy:edit", "paper:order")):
+        raise HTTPException(status_code=403, detail="Permission denied: cannot create research notes.")
+    note = ResearchNoteModel(
+        id=f"nb-{uuid.uuid4().hex[:8]}",
+        workspace_id=ctx.workspace_id,
+        title=payload.title.strip(),
+        summary=payload.summary.strip(),
+        author=ctx.user.display_name,
+        status=payload.status,
+        tags=payload.tags,
+        findings=payload.findings or ["Initial hypothesis recorded."],
+        cells=payload.cells,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return {
+        "id": note.id,
+        "title": note.title,
+        "summary": note.summary,
+        "author": note.author,
+        "status": note.status,
+        "tags": note.tags,
+        "findings": note.findings,
+        "cells": note.cells,
+        "updated_at": note.updated_at.isoformat() if note.updated_at else "",
+    }
+
+
+@router_v2.delete("/research/notes/{note_id}")
+def delete_research_note(
+    note_id: str,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    if not any(p in ctx.permissions for p in ("experiment:manage", "strategy:edit", "paper:order")):
+        raise HTTPException(status_code=403, detail="Permission denied: cannot delete research notes.")
+    note = db.get(ResearchNoteModel, note_id)
+    if note is None or note.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Research note not found.")
+    db.delete(note)
+    db.commit()
+    return {"id": note_id, "deleted": True}
+
+
+@router_v2.get("/notifications")
+def list_notifications(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(NotificationModel)
+            .where(NotificationModel.workspace_id == ctx.workspace_id)
+            .order_by(NotificationModel.created_at.desc())
+            .limit(100)
+        )
+    )
+    return {
+        "notifications": [
+            {
+                "id": n.id,
+                "category": n.category,
+                "severity": n.severity,
+                "title": n.title,
+                "message": n.message,
+                "href": n.href,
+                "read": n.read,
+                "timestamp": n.created_at.isoformat() if n.created_at else "",
+            }
+            for n in rows
+        ],
+        "unread_count": sum(1 for n in rows if not n.read),
+    }
+
+
+@router_v2.patch("/notifications/{notif_id}")
+def patch_notification(
+    notif_id: str,
+    payload: NotificationPatchRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    n = db.get(NotificationModel, notif_id)
+    if n is None or n.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    n.read = payload.read
+    db.commit()
+    return {"id": n.id, "read": n.read}
+
+
+@router_v2.post("/notifications/mark-all-read")
+def mark_all_notifications_read(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(NotificationModel).where(
+                NotificationModel.workspace_id == ctx.workspace_id,
+                NotificationModel.read.is_(False),
+            )
+        )
+    )
+    for n in rows:
+        n.read = True
+    db.commit()
+    return {"marked_read": len(rows)}
+
+
+@router_v2.delete("/notifications/{notif_id}")
+def delete_notification(
+    notif_id: str,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    n = db.get(NotificationModel, notif_id)
+    if n is None or n.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    db.delete(n)
+    db.commit()
+    return {"id": notif_id, "deleted": True}
+
+
+@router_v2.get("/settings")
+def get_workspace_settings(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WorkspaceSettingsModel, ctx.workspace_id)
+    if row is None:
+        return {"workspace_id": ctx.workspace_id, "preferences": {}, "integrations": {}}
+    return {
+        "workspace_id": row.workspace_id,
+        "preferences": row.preferences or {},
+        "integrations": row.integrations or {},
+    }
+
+
+@router_v2.patch("/settings")
+def patch_workspace_settings(
+    payload: SettingsPatchRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WorkspaceSettingsModel, ctx.workspace_id)
+    if row is None:
+        row = WorkspaceSettingsModel(
+            workspace_id=ctx.workspace_id,
+            preferences=payload.preferences or {},
+            integrations=payload.integrations or {},
+        )
+        db.add(row)
+    else:
+        if payload.preferences is not None:
+            merged_p = dict(row.preferences or {})
+            merged_p.update(payload.preferences)
+            row.preferences = merged_p
+        if payload.integrations is not None:
+            merged_i = dict(row.integrations or {})
+            merged_i.update(payload.integrations)
+            row.integrations = merged_i
+    db.commit()
+    db.refresh(row)
+    return {
+        "workspace_id": row.workspace_id,
+        "preferences": row.preferences or {},
+        "integrations": row.integrations or {},
     }

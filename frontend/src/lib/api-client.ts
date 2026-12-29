@@ -385,4 +385,230 @@ export const quantEdgeApi = {
       candidates: Record<string, unknown>[];
     }>("/research/optimize", { method: "POST", body: JSON.stringify(body) }),
   listExperiments: () => request<{ experiments: BackendExperimentSummary[] }>("/backtests"),
+  /* Market data */
+  listInstruments: (params?: { exchange?: string; instrument_type?: string; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.exchange) qs.set("exchange", params.exchange);
+    if (params?.instrument_type) qs.set("instrument_type", params.instrument_type);
+    if (params?.q) qs.set("q", params.q);
+    return request<{ count: number; instruments: Record<string, unknown>[] }>(
+      `/market-data/instruments${qs.toString() ? `?${qs.toString()}` : ""}`,
+    );
+  },
+  getQuotes: (instrumentIds: string[], providerId = "quantedge_sample") =>
+    request<{ provider: string; quotes: Record<string, unknown>[] }>(
+      `/market-data/quotes?instrument_ids=${encodeURIComponent(instrumentIds.join(","))}&provider_id=${encodeURIComponent(providerId)}`,
+    ),
+  getHistoricalBars: (instrumentId: string, providerId = "quantedge_sample", timeframe = "1d") =>
+    request<{
+      instrument_id: string;
+      provider: string;
+      timeframe: string;
+      data_source_type: string;
+      count: number;
+      bars: { timestamp: string; open: number; high: number; low: number; close: number; volume: number }[];
+    }>(
+      `/market-data/historical?instrument_id=${encodeURIComponent(instrumentId)}&provider_id=${encodeURIComponent(providerId)}&timeframe=${encodeURIComponent(timeframe)}`,
+    ),
+  /* Options Analytics (Analytical Black-Scholes) */
+  computeOptionGreeks: (body: {
+    spot: number;
+    strike: number;
+    expiry_days: number;
+    rate?: number;
+    volatility: number;
+    option_type: "CE" | "PE";
+    market_price?: number;
+  }) =>
+    request<{
+      option_type: string;
+      spot: number;
+      strike: number;
+      price: number;
+      delta: number;
+      gamma: number;
+      theta_daily: number;
+      vega_1pct: number;
+      rho_1pct: number;
+      intrinsic_value: number;
+      time_value: number;
+      moneyness: string;
+      implied_volatility?: number;
+      data_source_type: string;
+    }>("/options/greeks", { method: "POST", body: JSON.stringify(body) }),
+  getOptionChain: (symbol = "NSE:NIFTY50", expiryDays = 14, baseIv = 0.16) =>
+    request<{
+      symbol: string;
+      spot: number;
+      atm_strike: number;
+      expiry_days: number;
+      lot_size: number;
+      pcr_oi: number;
+      max_pain_strike: number;
+      data_source_type: string;
+      disclaimer: string;
+      chain: {
+        strike: number;
+        iv_pct: number;
+        ce: { price: number; delta: number; gamma: number; theta_daily: number; vega_1pct: number; oi: number };
+        pe: { price: number; delta: number; gamma: number; theta_daily: number; vega_1pct: number; oi: number };
+      }[];
+    }>(
+      `/options/chain?symbol=${encodeURIComponent(symbol)}&expiry_days=${expiryDays}&base_iv=${baseIv}`,
+    ),
+  analyzeOptionsStrategy: (body: {
+    strategy_key: string;
+    spot: number;
+    expiry_days?: number;
+    iv?: number;
+    rate?: number;
+    lot_size?: number;
+  }) =>
+    request<{
+      strategy_key: string;
+      strategy_name: string;
+      spot: number;
+      atm_strike: number;
+      expiry_days: number;
+      iv_pct: number;
+      lot_size: number;
+      legs: { action: string; instrument_type: string; strike: number; lots: number; entry_price: number; delta: number; theta_daily: number }[];
+      net_premium_per_lot_inr: number;
+      max_profit_inr: number;
+      max_loss_inr: number;
+      breakevens: number[];
+      estimated_margin_inr: number;
+      net_greeks: { delta: number; gamma: number; theta_daily: number; vega_1pct: number };
+      payoff_curve: { spot: number; pnl_inr: number }[];
+      data_source_type: string;
+      disclaimer: string;
+    }>("/options/analyze", { method: "POST", body: JSON.stringify(body) }),
+  /* Python Sandbox & Pairs Research */
+  runPythonBacktest: (body: Record<string, unknown>) =>
+    request<{
+      run_id: string;
+      runtime_ms: number;
+      isolation: string;
+      signal_summary: { buy: number; sell: number };
+      logs: string[];
+      data_source_type: string;
+      metrics: Record<string, number>;
+      equity_curve: { date: string; equity: number; benchmark: number; drawdown: number }[];
+      trades: Record<string, unknown>[];
+      warnings: string[];
+    }>("/developer/run-python-backtest", { method: "POST", body: JSON.stringify(body) }),
+  listStrategyVersions: (strategyId: string) =>
+    request<{
+      versions: { id: string; version_number: number; commit_message: string; author_user_id: string; created_at: string }[];
+    }>(`/strategies/${encodeURIComponent(strategyId)}/versions`),
+  getPairsAnalysis: (symbolA: string, symbolB: string, providerId = "quantedge_sample") =>
+    request<{
+      symbol_a: string;
+      symbol_b: string;
+      data_source_type: string;
+      hedge_ratio: number;
+      correlation: number;
+      latest_zscore: number;
+      adf_t_stat: number;
+      critical_5pct: number;
+      is_cointegrated_5pct: boolean;
+      half_life_days: number | null;
+      spread_series: { idx: number; spread: number; zscore: number }[];
+    }>(
+      `/research/pairs-analysis?symbol_a=${encodeURIComponent(symbolA)}&symbol_b=${encodeURIComponent(symbolB)}&provider_id=${encodeURIComponent(providerId)}`,
+    ),
+  runPairsBacktest: (body: {
+    symbol_a: string;
+    symbol_b: string;
+    provider_id?: string;
+    initial_capital?: number;
+    entry_z?: number;
+    exit_z?: number;
+    lookback?: number;
+  }) =>
+    request<{
+      symbol_a: string;
+      symbol_b: string;
+      data_source_type: string;
+      metrics: Record<string, number>;
+      equity_curve: { date: string; equity: number; benchmark: number; drawdown: number }[];
+      trades: Record<string, unknown>[];
+      disclaimer: string;
+    }>("/research/pairs-backtest", { method: "POST", body: JSON.stringify(body) }),
+  /* Workspace-persisted Watchlists, Notes, Notifications, Settings */
+  listWatchlists: () =>
+    request<{ watchlists: { id: string; name: string; description: string; symbols: string[] }[] }>("/watchlists"),
+  createWatchlist: (body: { name: string; description?: string; symbols?: string[] }) =>
+    request<{ id: string; name: string; description: string; symbols: string[] }>("/watchlists", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteWatchlist: (id: string) =>
+    request<{ id: string; deleted: boolean }>(`/watchlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  addWatchlistSymbol: (id: string, symbol: string) =>
+    request<{ id: string; symbols: string[] }>(`/watchlists/${encodeURIComponent(id)}/symbols`, {
+      method: "POST",
+      body: JSON.stringify({ symbol }),
+    }),
+  removeWatchlistSymbol: (id: string, symbol: string) =>
+    request<{ id: string; symbols: string[] }>(
+      `/watchlists/${encodeURIComponent(id)}/symbols/${encodeURIComponent(symbol)}`,
+      { method: "DELETE" },
+    ),
+  listResearchNotes: () =>
+    request<{
+      notes: {
+        id: string;
+        title: string;
+        summary: string;
+        author: string;
+        status: string;
+        tags: string[];
+        findings: string[];
+        cells: number;
+        updated_at: string;
+      }[];
+    }>("/research/notes"),
+  createResearchNote: (body: {
+    title: string;
+    summary: string;
+    tags: string[];
+    findings: string[];
+    status?: string;
+    cells?: number;
+  }) => request<Record<string, unknown>>("/research/notes", { method: "POST", body: JSON.stringify(body) }),
+  deleteResearchNote: (id: string) =>
+    request<{ id: string; deleted: boolean }>(`/research/notes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  listNotifications: () =>
+    request<{
+      notifications: {
+        id: string;
+        category: string;
+        severity: string;
+        title: string;
+        message: string;
+        href: string | null;
+        read: boolean;
+        timestamp: string;
+      }[];
+      unread_count: number;
+    }>("/notifications"),
+  markNotificationRead: (id: string, read = true) =>
+    request<{ id: string; read: boolean }>(`/notifications/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ read }),
+    }),
+  markAllNotificationsRead: () =>
+    request<{ marked_read: number }>("/notifications/mark-all-read", { method: "POST" }),
+  deleteNotification: (id: string) =>
+    request<{ id: string; deleted: boolean }>(`/notifications/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getSettings: () =>
+    request<{ workspace_id: string; preferences: Record<string, unknown>; integrations: Record<string, unknown> }>(
+      "/settings",
+    ),
+  patchSettings: (body: { preferences?: Record<string, unknown>; integrations?: Record<string, unknown> }) =>
+    request<{ workspace_id: string; preferences: Record<string, unknown>; integrations: Record<string, unknown> }>(
+      "/settings",
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
 };

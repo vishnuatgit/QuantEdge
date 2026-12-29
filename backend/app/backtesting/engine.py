@@ -129,12 +129,20 @@ def _compute_metrics(
     }
 
 
-def _run_core_simulation(df: pd.DataFrame, cfg: BacktestParameters) -> tuple[list[dict], list[dict], dict]:
+def _run_core_simulation(
+    df: pd.DataFrame,
+    cfg: BacktestParameters,
+    precomputed_signals: pd.Series | None = None,
+) -> tuple[list[dict], list[dict], dict]:
     """Chronological event loop with next-bar-open execution and full Indian transaction costs."""
     if len(df) < 35:
         raise ValueError(f"Insufficient historical bars ({len(df)}) — need at least 35 bars to backtest.")
 
-    signals = generate_signals(cfg.strategy_key, df, cfg.params)
+    signals = (
+        precomputed_signals.reset_index(drop=True)
+        if precomputed_signals is not None
+        else generate_signals(cfg.strategy_key, df, cfg.params)
+    )
 
     cash = float(cfg.initial_capital)
     qty = 0
@@ -383,10 +391,11 @@ def run_backtest(
     bars: list[OHLCVBar],
     cfg: BacktestParameters,
     benchmark_bars: list[OHLCVBar] | None = None,
+    precomputed_signals: pd.Series | None = None,
 ) -> dict:
     """Run full event-driven backtest + IS/OOS split + walk-forward + Monte Carlo + overfitting checks."""
     df = bars_to_dataframe(bars)
-    equity_curve, trades, metrics = _run_core_simulation(df, cfg)
+    equity_curve, trades, metrics = _run_core_simulation(df, cfg, precomputed_signals=precomputed_signals)
 
     # Align benchmark curve if supplied
     if benchmark_bars:
@@ -410,7 +419,7 @@ def run_backtest(
     validation: dict = {}
     warnings: list[str] = []
 
-    if cfg.include_validation and len(df) >= 90:
+    if cfg.include_validation and len(df) >= 90 and precomputed_signals is None:
         split = int(len(df) * 0.70)
         is_df = df.iloc[:split].reset_index(drop=True)
         oos_df = df.iloc[split:].reset_index(drop=True)
@@ -674,4 +683,147 @@ def run_portfolio_backtest(
         "monthly_returns": _monthly_returns(equity_curve),
         "trades": list(reversed(trades)),
         "open_positions_at_end": len(positions),
+    }
+
+
+def run_pairs_backtest(
+    bars_a: list[OHLCVBar],
+    bars_b: list[OHLCVBar],
+    initial_capital: float = 1_000_000.0,
+    entry_z: float = 1.8,
+    exit_z: float = 0.2,
+    lookback: int = 30,
+    slippage_bps: float = 5.0,
+) -> dict:
+    """
+    Causal market-neutral 2-leg statistical pairs backtest.
+    Computes rolling OLS hedge ratio & z-score on close prices (zero look-ahead),
+    executes entries/exits at next-bar open with Indian transaction costs.
+    """
+    from app.indicators.technical import engle_granger_cointegration
+
+    dfa = bars_to_dataframe(bars_a)[["date", "open", "close"]].rename(columns={"open": "open_a", "close": "close_a"})
+    dfb = bars_to_dataframe(bars_b)[["date", "open", "close"]].rename(columns={"open": "open_b", "close": "close_b"})
+    merged = dfa.merge(dfb, on="date", how="inner").sort_values("date").reset_index(drop=True)
+    if len(merged) < max(60, lookback + 20):
+        raise ValueError(f"Need at least {max(60, lookback + 20)} overlapping bars for 2-leg pairs backtest.")
+
+    coint = engle_granger_cointegration(merged["close_a"], merged["close_b"])
+    cash = float(initial_capital)
+    pos_dir = 0  # +1 long spread (long A, short B), -1 short spread (short A, long B)
+    qty_a = 0
+    qty_b = 0
+    entry_a = 0.0
+    entry_b = 0.0
+    entry_cost = 0.0
+    entry_date = ""
+    entry_idx = 0
+    pending_dir = 0
+    pending_hr = 1.0
+    slip = slippage_bps / 10_000.0
+
+    equity_curve: list[dict] = []
+    trades: list[dict] = []
+    peak_eq = cash
+    exposed = 0
+
+    for i in range(len(merged)):
+        row = merged.iloc[i]
+        d = str(row["date"])
+        oa, ca = float(row["open_a"]), float(row["close_a"])
+        ob, cb = float(row["open_b"]), float(row["close_b"])
+
+        # Execute pending signal at bar open
+        if pending_dir == 0 and pos_dir != 0:
+            # Close spread
+            fill_a = oa * (1.0 - slip if pos_dir == 1 else 1.0 + slip)
+            fill_b = ob * (1.0 + slip if pos_dir == 1 else 1.0 - slip)
+            pnl_a = pos_dir * (fill_a - entry_a) * qty_a
+            pnl_b = -pos_dir * (fill_b - entry_b) * qty_b
+            gross = pnl_a + pnl_b
+            cost_exit = float(
+                calculate_equity_costs(Decimal(str(round(qty_a * fill_a, 2))), side="SELL", exchange="NSE").total
+                + calculate_equity_costs(Decimal(str(round(qty_b * fill_b, 2))), side="BUY", exchange="NSE").total
+            )
+            net = gross - entry_cost - cost_exit
+            cash += gross - cost_exit
+            trades.append({
+                "id": f"PAIR-{len(trades) + 1:03d}",
+                "side": "LONG_SPREAD" if pos_dir == 1 else "SHORT_SPREAD",
+                "entry_date": entry_date,
+                "exit_date": d,
+                "qty_a": qty_a,
+                "qty_b": qty_b,
+                "gross_pnl": round(gross, 2),
+                "costs": round(entry_cost + cost_exit, 2),
+                "net_pnl": round(net, 2),
+                "holding_bars": max(1, i - entry_idx),
+                "return_pct": round(net / max(initial_capital * 0.5, 1.0), 6),
+            })
+            pos_dir = 0
+            qty_a = qty_b = 0
+            pending_dir = 999  # sentinel: no pending order
+
+        elif pending_dir in {1, -1} and pos_dir == 0:
+            hr = max(0.1, min(10.0, abs(pending_hr)))
+            leg_budget = max(cash * 0.30, 50_000.0)
+            qa = int(leg_budget // max(oa, 1.0))
+            qb = int((leg_budget * min(hr, 1.5)) // max(ob, 1.0))
+            if qa >= 1 and qb >= 1:
+                fill_a = oa * (1.0 + slip if pending_dir == 1 else 1.0 - slip)
+                fill_b = ob * (1.0 - slip if pending_dir == 1 else 1.0 + slip)
+                entry_cost = float(
+                    calculate_equity_costs(Decimal(str(round(qa * fill_a, 2))), side="BUY", exchange="NSE").total
+                    + calculate_equity_costs(Decimal(str(round(qb * fill_b, 2))), side="SELL", exchange="NSE").total
+                )
+                cash -= entry_cost
+                pos_dir = pending_dir
+                qty_a, qty_b = qa, qb
+                entry_a, entry_b = fill_a, fill_b
+                entry_date = d
+                entry_idx = i
+            pending_dir = 999
+
+        # Mark-to-market equity
+        unreal = 0.0
+        if pos_dir != 0:
+            exposed += 1
+            unreal = pos_dir * (ca - entry_a) * qty_a - pos_dir * (cb - entry_b) * qty_b
+        eq_now = cash + unreal
+        peak_eq = max(peak_eq, eq_now)
+        dd_now = (eq_now / peak_eq) - 1.0 if peak_eq > 0 else 0.0
+        equity_curve.append({
+            "date": d,
+            "equity": round(eq_now, 2),
+            "benchmark": round(initial_capital, 2),
+            "drawdown": round(dd_now, 6),
+        })
+
+        # Causal rolling OLS spread z-score for next bar open
+        if i >= lookback:
+            win_a = merged["close_a"].iloc[i - lookback : i + 1].to_numpy(dtype=float)
+            win_b = merged["close_b"].iloc[i - lookback : i + 1].to_numpy(dtype=float)
+            vb = float(np.var(win_b, ddof=1))
+            hr_now = float(np.cov(win_a, win_b)[0, 1] / vb) if vb > 1e-12 else 1.0
+            sp = win_a - hr_now * win_b
+            sd = float(np.std(sp, ddof=1))
+            z_now = float((sp[-1] - np.mean(sp)) / sd) if sd > 1e-9 else 0.0
+
+            if pos_dir == 0:
+                if z_now <= -entry_z:
+                    pending_dir = 1
+                    pending_hr = hr_now
+                elif z_now >= entry_z:
+                    pending_dir = -1
+                    pending_hr = hr_now
+            elif (pos_dir == 1 and z_now >= -exit_z) or (pos_dir == -1 and z_now <= exit_z):
+                pending_dir = 0
+
+    metrics = _compute_metrics(equity_curve, trades, initial_capital, exposed, len(merged))
+    return {
+        "cointegration": coint,
+        "metrics": metrics,
+        "equity_curve": equity_curve,
+        "trades": list(reversed(trades)),
+        "disclaimer": "Causal market-neutral 2-leg spread backtest (no short-borrow/margin interest assumed).",
     }

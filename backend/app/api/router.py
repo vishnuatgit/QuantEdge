@@ -33,6 +33,7 @@ from app.models.entities import (
     InstrumentModel,
     JournalEntryModel,
     LedgerEntryModel,
+    NotificationModel,
     PaperExecutionModel,
     PaperOrderModel,
     PaperPositionModel,
@@ -946,6 +947,18 @@ def create_paper_order(
             "status": order.status,
         },
     )
+    db.add(
+        NotificationModel(
+            id=f"ntf-{uuid.uuid4().hex[:8]}",
+            workspace_id=ctx.workspace_id,
+            category="risk" if order.status == "REJECTED" else "strategy",
+            severity="critical" if order.status == "REJECTED" else "success",
+            title=f"Paper Order {order.status}: {order.side} {order.quantity} {order.symbol}",
+            message=order.rejection_reason or f"Order {order.id} ({order.order_type}) recorded on {account.id}.",
+            href="/orders",
+            read=False,
+        )
+    )
     db.commit()
 
     return {
@@ -1139,6 +1152,19 @@ def update_risk_config(
         resource_id=account.id,
         details=payload.model_dump(exclude_none=True),
     )
+    if payload.kill_switch_active is not None:
+        db.add(
+            NotificationModel(
+                id=f"ntf-{uuid.uuid4().hex[:8]}",
+                workspace_id=ctx.workspace_id,
+                category="risk",
+                severity="critical" if payload.kill_switch_active else "success",
+                title="Emergency Kill Switch Activated" if payload.kill_switch_active else "Kill Switch Released",
+                message=f"Simulated order routing {'halted' if payload.kill_switch_active else 'resumed'} for {account.id}.",
+                href="/execution",
+                read=False,
+            )
+        )
     db.commit()
     db.refresh(account)
     return compute_account_snapshot(db, account)

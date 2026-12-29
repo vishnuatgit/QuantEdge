@@ -1,39 +1,26 @@
-# QuantEdge — Live Demo Guide
+# QuantEdge — Complete Live Demo Guide
 
-## 1. Quick Startup (Fresh Clone)
+All **25 dashboard pages**, **30/30 algorithms**, **14/14 marketplace strategies**, **isolated Python sandbox execution**, **2-leg pairs backtesting**, **analytical Black-Scholes options payoff modeling**, and **₹10,00,000 workspace-isolated paper trading** are live and connected to FastAPI.
+
+## 1. Quick Startup
 
 ```powershell
-# Terminal 1 — FastAPI Backend (port 8000)
+# Terminal 1 — FastAPI Backend (http://localhost:8000)
 cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
 
-# Terminal 2 — Next.js Frontend (port 3000)
+# Terminal 2 — Next.js Frontend (http://localhost:3000)
 cd frontend
-pnpm install
 pnpm dev
 ```
 
 Open **`http://localhost:3000`** (redirects to `/command-center`) and **`http://localhost:8000/docs`** (OpenAPI Swagger).
 
-## 2. Seeded Demo Personas (Top-Right Role Switcher)
+## 2. Six End-to-End Demo Journeys
 
-| Persona | User ID | Experience Mode | Role (`ws-personal`) |
-| --- | --- | --- | --- |
-| Portfolio Manager / Admin | `usr-admin` | `hybrid` | `super_admin` |
-| Beginner Trader | `usr-beginner` | `visual` | `trader_operator` |
-| Advanced Trader | `usr-trader` | `hybrid` | `trader_operator` |
-| Developer / Algo Engineer | `usr-developer` | `developer` | `developer` |
-| Quantitative Researcher | `usr-quant` | `developer` | `quant_researcher` |
-| Read-only Viewer | `usr-viewer` | `visual` | `viewer` |
-
-## 3. Six End-to-End Demo Journeys
-
-- **Journey A (Beginner Trader):** Switch Experience Mode to `Visual` → open `/algorithms` or `/marketplace` → click **Clone to My Library** on *EMA Crossover* or *RSI Mean Reversion* → build/review rules in `/strategy-lab` → run backtest in `/backtesting`.
-- **Journey B (Advanced Trader):** Switch Experience Mode to `Hybrid` → open `/optimizer` → run **Walk-Forward 70/30 Optimizer** on `MACD Momentum` → compare IS vs OOS Robustness Score and Overfitting Risk.
-- **Journey C (Developer):** Switch Persona to `Rohan Kulkarni (Developer)` → open `/python-workspace` → test AST security validation (try `import os` to see it blocked, then validate clean SDK code) → click **Save Version**.
-- **Journey D (Quant Researcher):** Open `/data-sources` to upload a validated OHLCV CSV → inspect `/experiments` to compare persisted runs → query `GET /api/v1/research/pairs-analysis` in `/developer-api`.
-- **Journey E (Paper Trading Operator):** Open `/execution` → inspect the **₹10,00,000.00** paper account → click **Seed Demo Trades** or submit a simulated BUY/SELL order → verify `RECONCILED` ledger → toggle **Kill Switch** to watch new orders get rejected → click **Reset ₹10L** (with confirmation dialog) to restore ₹10,00,000.00 cleanly.
-- **Journey F (Workspace Administrator):** Open `/admin/roles` → create a new isolated workspace (auto-provisions its own ₹10L paper account) → invite a member with a role → switch persona to `Kiran Sharma (Read-only Viewer)` and verify restricted routes disappear and backend returns `HTTP 403` → inspect `DENIED` and `ALLOWED` entries in **Audit Logs**.
+- **Journey A — Beginner Trader:** Switch to **Beginner (`Visual`)** mode on `/command-center` → browse `/algorithms` (**30/30 Operational**) and `/marketplace` (**14/14 Operational**) → click **Clone to Library** or **Payoff & Greeks** (on Iron Condor / Covered Call / Bull Call Spread) → build rules in `/strategy-lab` (saves to FastAPI) → run `/backtesting` with **Use Real NSE Data (2016–2021)** or `15m`/`1h` intraday bars.
+- **Journey B — Advanced Trader:** Switch to **Intermediate (`Hybrid`)** → open `/optimizer` → run **Walk-Forward 70/30 Optimizer** across any of the 11 equity/statistical strategies on Sample or Split-Adjusted Kaggle NSE data → inspect IS/OOS Robustness Score & Overfit Risk.
+- **Journey C — Developer / Algo Engineer:** Open `/python-workspace` → edit Python SDK strategy (`pandas`, `numpy`, `math`) → click **Validate AST** (blocks `os`, `sys`, `eval`, etc.) → click **Run Sandboxed Backtest** (isolated subprocess, real metrics + equity curve + stdout logs) → **Save Version** and view saved version history.
+- **Journey D — Quant Researcher:** Open `/research` → select any NSE pair (e.g. `NSE:HDFCBANK` / `NSE:ICICIBANK`) → click **Test & Backtest Pair** (computes OLS hedge ratio, Engle-Granger ADF t-stat, half-life, and full 2-leg market-neutral backtest equity curve) → save findings as workspace-persisted Research Notes.
+- **Journey E — Paper Trading Operator:** Open `/execution` → inspect **₹10,00,000** account → click **Seed Demo Trades** or submit MARKET/LIMIT orders → click **Match Open Orders** to revalue & match pending orders → verify `/portfolio`, `/positions`, `/orders`, `/risk`, `/performance`, and `/notifications` all reflect the exact same live workspace ledger → test **Kill Switch** & confirmed **Reset ₹10L**.
+- **Journey F — Workspace Admin:** Open `/admin/roles` → create a new workspace (auto-provisions its own isolated ₹10L paper account & watchlists) → invite members → switch persona to `Read-only Viewer` and confirm server-side `HTTP 403` enforcement + audit logs (`ALLOWED` / `DENIED`).

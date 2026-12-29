@@ -49,12 +49,10 @@ def test_journey_a_beginner_nocode_and_marketplace(v2_client: TestClient):
     # Beginner clones an operational EMA Crossover template, validates parameters, backtests it
     headers = {"X-User-Id": "usr-beginner", "X-Workspace-Id": "ws-personal"}
     tpls = v2_client.get("/api/v1/marketplace/templates").json()["templates"]
-    assert any(t["id"] == "tpl-ema-crossover" and t["status"] == "OPERATIONAL" for t in tpls)
-    assert any(t["id"] == "tpl-iron-condor" and t["status"] == "PLANNED" for t in tpls)
-
-    # Attempting to clone an unimplemented Options template must be rejected
-    blocked = v2_client.post("/api/v1/marketplace/clone/tpl-iron-condor", headers=headers)
-    assert blocked.status_code == 400
+    assert len(tpls) == 14
+    assert all(t["status"] == "OPERATIONAL" for t in tpls)
+    assert any(t["id"] == "tpl-ema-crossover" and t["engine"] == "equity_backtest" for t in tpls)
+    assert any(t["id"] == "tpl-iron-condor" and t["engine"] == "options_payoff" for t in tpls)
 
     cloned = v2_client.post("/api/v1/marketplace/clone/tpl-ema-crossover", headers=headers)
     assert cloned.status_code == 200
@@ -115,9 +113,11 @@ def test_journey_c_developer_python_ast_sandbox_and_versioning(v2_client: TestCl
 
 def test_journey_d_quant_researcher_statistical_pairs_and_algorithms(v2_client: TestClient):
     algos = v2_client.get("/api/v1/algorithms/catalogue").json()["algorithms"]
-    assert len(algos) >= 25
+    assert len(algos) >= 28
+    assert all(a["status"] == "OPERATIONAL" for a in algos)
     assert any(a["id"] == "supertrend" and a["status"] == "OPERATIONAL" for a in algos)
-    assert any(a["id"] == "bs_greeks" and a["status"] == "PLANNED" for a in algos)
+    assert any(a["id"] == "bs_greeks" and a["status"] == "OPERATIONAL" for a in algos)
+    assert any(a["id"] == "cointegration_eg" and a["status"] == "OPERATIONAL" for a in algos)
 
     pairs = v2_client.get("/api/v1/research/pairs-analysis?symbol_a=NSE:HDFCBANK&symbol_b=NSE:ICICIBANK")
     assert pairs.status_code == 200

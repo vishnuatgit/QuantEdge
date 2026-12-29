@@ -391,3 +391,63 @@ class StrategyVersionModel(Base):
     exit_rules: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     python_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# ---------------------- Full-Demo Workspace Persistence Models ----------------------
+
+
+class WatchlistModel(Base):
+    """Workspace-scoped instrument watchlists."""
+
+    __tablename__ = "watchlists"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    symbols: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ResearchNoteModel(Base):
+    """Workspace-scoped quantitative research notes and hypotheses."""
+
+    __tablename__ = "research_notes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    author: Mapped[str] = mapped_column(String(120), nullable=False, default="Quant Researcher")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="in-progress")
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    findings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    cells: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class NotificationModel(Base):
+    """Workspace-scoped strategy, market, risk and system notifications."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="system")
+    severity: Mapped[str] = mapped_column(String(24), nullable=False, default="info")
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    href: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class WorkspaceSettingsModel(Base):
+    """Workspace-scoped preferences & integration toggle persistence."""
+
+    __tablename__ = "workspace_settings"
+
+    workspace_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    integrations: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

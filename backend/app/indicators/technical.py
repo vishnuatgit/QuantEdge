@@ -128,8 +128,8 @@ def supertrend(
     """Causal Supertrend indicator. Returns (supertrend_line, direction: +1 bull / -1 bear)."""
     hl2 = (high + low) / 2.0
     atr_val = atr(high, low, close, period).fillna(0.0)
-    upper = (hl2 + multiplier * atr_val).to_numpy(dtype=float)
-    lower = (hl2 - multiplier * atr_val).to_numpy(dtype=float)
+    upper = (hl2 + multiplier * atr_val).to_numpy(dtype=float, copy=True)
+    lower = (hl2 - multiplier * atr_val).to_numpy(dtype=float, copy=True)
     c = close.to_numpy(dtype=float)
     n = len(c)
     st = np.full(n, np.nan)
@@ -229,22 +229,128 @@ def linear_regression_slope(series: pd.Series, period: int = 20) -> pd.Series:
     )
 
 
-def pairs_zscore_spread(series_a: pd.Series, series_b: pd.Series, period: int = 30) -> dict:
-    """Compute OLS hedge ratio, spread z-score and correlation for statistical pairs analysis."""
+def ichimoku(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    tenkan: int = 9,
+    kijun: int = 26,
+    senkou_b_period: int = 52,
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
+    """
+    Causal Ichimoku Cloud components (zero look-ahead — spans are NOT forward-shifted
+    for signal generation). Returns (tenkan_sen, kijun_sen, senkou_a, senkou_b).
+    """
+    tenkan_sen = (
+        high.rolling(tenkan, min_periods=tenkan).max()
+        + low.rolling(tenkan, min_periods=tenkan).min()
+    ) / 2.0
+    kijun_sen = (
+        high.rolling(kijun, min_periods=kijun).max()
+        + low.rolling(kijun, min_periods=kijun).min()
+    ) / 2.0
+    # Shift backwards by kijun so at bar `t` we evaluate the cloud formed `kijun` bars ago
+    senkou_a = ((tenkan_sen + kijun_sen) / 2.0).shift(kijun)
+    senkou_b = (
+        (
+            high.rolling(senkou_b_period, min_periods=senkou_b_period).max()
+            + low.rolling(senkou_b_period, min_periods=senkou_b_period).min()
+        )
+        / 2.0
+    ).shift(kijun)
+    return tenkan_sen, kijun_sen, senkou_a, senkou_b
+
+
+def engle_granger_cointegration(
+    series_a: pd.Series, series_b: pd.Series, max_lags: int = 2
+) -> dict:
+    """
+    Engle-Granger two-step cointegration test:
+      1. OLS regression: a_t = alpha + beta * b_t + e_t
+      2. Augmented Dickey-Fuller (ADF) regression on residual e_t:
+         Δe_t = gamma * e_{t-1} + Σ delta_i * Δe_{t-i} + eps_t
+    Returns ADF t-statistic, MacKinnon critical values, half-life & spread metrics.
+    """
     a = series_a.astype(float).to_numpy()
     b = series_b.astype(float).to_numpy()
     n = min(len(a), len(b))
     a, b = a[-n:], b[-n:]
-    cov = float(np.cov(a, b)[0, 1])
-    var_b = float(np.var(b, ddof=1))
-    hedge_ratio = cov / var_b if var_b > 1e-12 else 1.0
-    spread = pd.Series(a - hedge_ratio * b)
-    z = zscore(spread, min(period, max(5, n // 3)))
+
+    if n < 20:
+        return {
+            "adf_t_stat": 0.0,
+            "critical_1pct": -3.90,
+            "critical_5pct": -3.34,
+            "critical_10pct": -3.04,
+            "is_cointegrated_5pct": False,
+            "half_life_days": None,
+            "hedge_ratio": 1.0,
+            "intercept": 0.0,
+            "correlation": 0.0,
+            "latest_zscore": 0.0,
+            "spread_mean": 0.0,
+            "spread_std": 0.0,
+            "spread_series": [],
+        }
+
+    design = np.column_stack([np.ones(n), b])
+    coef, _, _, _ = np.linalg.lstsq(design, a, rcond=None)
+    intercept, hedge_ratio = float(coef[0]), float(coef[1])
+    resid = a - (intercept + hedge_ratio * b)
+
+    # ADF regression on residual e_t
+    de = np.diff(resid)
+    lags = max(0, min(max_lags, (len(de) // 10)))
+    rows = len(de) - lags
+    y = de[lags:]
+    cols = [resid[lags : len(resid) - 1]]
+    for k in range(1, lags + 1):
+        cols.append(de[lags - k : len(de) - k])
+    X = np.column_stack(cols)
+
+    beta_adf, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
+    err = y - X @ beta_adf
+    dof = max(1, rows - X.shape[1])
+    s2 = float(np.sum(err * err) / dof)
+    try:
+        xtx_inv = np.linalg.inv(X.T @ X)
+        se_gamma = float(np.sqrt(max(1e-18, s2 * xtx_inv[0, 0])))
+        t_stat = float(beta_adf[0] / se_gamma)
+    except np.linalg.LinAlgError:
+        t_stat = 0.0
+
+    # Ornstein-Uhlenbeck half-life approximation from AR(1) slope gamma
+    gamma = float(beta_adf[0])
+    half_life = float(-np.log(2.0) / np.log(1.0 + gamma)) if (-0.99 < gamma < -1e-4) else None
+
+    spread = pd.Series(resid)
+    z = zscore(spread, min(30, max(5, n // 3)))
+    latest_z = float(z.iloc[-1]) if not np.isnan(z.iloc[-1]) else 0.0
     corr = float(np.corrcoef(a, b)[0, 1]) if n > 2 else 0.0
+    z_clean = z.fillna(0.0).to_numpy()
+    tail = min(90, len(resid))
+    spread_series = [
+        {"idx": i, "spread": round(float(resid[-tail + i]), 3), "zscore": round(float(z_clean[-tail + i]), 3)}
+        for i in range(tail)
+    ]
+
     return {
+        "adf_t_stat": round(t_stat, 4),
+        "critical_1pct": -3.90,
+        "critical_5pct": -3.34,
+        "critical_10pct": -3.04,
+        "is_cointegrated_5pct": bool(t_stat < -3.34),
+        "half_life_days": round(half_life, 2) if half_life is not None else None,
         "hedge_ratio": round(hedge_ratio, 4),
+        "intercept": round(intercept, 4),
         "correlation": round(corr, 4),
-        "latest_zscore": round(float(z.iloc[-1]) if not np.isnan(z.iloc[-1]) else 0.0, 4),
+        "latest_zscore": round(latest_z, 4),
         "spread_mean": round(float(spread.mean()), 4),
         "spread_std": round(float(spread.std(ddof=1)), 4),
+        "spread_series": spread_series,
     }
+
+
+def pairs_zscore_spread(series_a: pd.Series, series_b: pd.Series, period: int = 30) -> dict:
+    """Compute OLS hedge ratio, spread z-score, correlation and Engle-Granger cointegration stats."""
+    return engle_granger_cointegration(series_a, series_b)

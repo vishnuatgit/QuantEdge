@@ -56,6 +56,42 @@ CURATED_PARAM_GRIDS: dict[str, list[dict]] = {
         {"lookback_period": 30, "exit_period": 15},
         {"lookback_period": 40, "exit_period": 20},
     ],
+    "supertrend_trend": [
+        {"atr_period": 7, "multiplier": 2.5, "adx_threshold": 15},
+        {"atr_period": 10, "multiplier": 3.0, "adx_threshold": 18},
+        {"atr_period": 14, "multiplier": 3.0, "adx_threshold": 20},
+        {"atr_period": 10, "multiplier": 2.0, "adx_threshold": 15},
+    ],
+    "sma_crossover": [
+        {"fast_period": 10, "slow_period": 30},
+        {"fast_period": 15, "slow_period": 45},
+        {"fast_period": 20, "slow_period": 50},
+        {"fast_period": 25, "slow_period": 60},
+    ],
+    "roc_momentum": [
+        {"roc_period": 10, "roc_threshold": 2.5, "trend_period": 20},
+        {"roc_period": 12, "roc_threshold": 3.0, "trend_period": 30},
+        {"roc_period": 15, "roc_threshold": 4.0, "trend_period": 30},
+        {"roc_period": 20, "roc_threshold": 5.0, "trend_period": 40},
+    ],
+    "vwap_reversion": [
+        {"z_window": 15, "entry_z": 1.2},
+        {"z_window": 20, "entry_z": 1.5},
+        {"z_window": 25, "entry_z": 1.8},
+        {"z_window": 30, "entry_z": 1.5},
+    ],
+    "opening_range_breakout": [
+        {"lookback_period": 8, "exit_period": 4, "volume_mult": 1.0},
+        {"lookback_period": 10, "exit_period": 5, "volume_mult": 1.1},
+        {"lookback_period": 14, "exit_period": 7, "volume_mult": 1.2},
+        {"lookback_period": 20, "exit_period": 10, "volume_mult": 1.0},
+    ],
+    "pairs_trading": [
+        {"lookback_period": 20, "entry_z": 1.4},
+        {"lookback_period": 25, "entry_z": 1.6},
+        {"lookback_period": 30, "entry_z": 1.8},
+        {"lookback_period": 35, "entry_z": 2.0},
+    ],
 }
 
 

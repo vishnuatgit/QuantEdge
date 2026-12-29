@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
+import { quantEdgeApi } from "@/lib/api-client";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
@@ -40,26 +41,59 @@ export default function SettingsPage() {
     updateDashboardSettings,
     updateNotificationSettings,
     resetSettings,
+    activeWorkspace,
+    activeUserId,
   } = useQuantEdge();
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getSettings()
+      .then((res) => {
+        if (!active || !res.preferences || Object.keys(res.preferences).length === 0) return;
+        const p = res.preferences as Partial<typeof settings>;
+        updateSettings(p);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspace.id, activeUserId]);
+
+  const handleSaveWorkspace = async () => {
+    try {
+      await quantEdgeApi.patchSettings({ preferences: settings as unknown as Record<string, unknown> });
+      toast.success(`Saved settings to workspace "${activeWorkspace.name}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save workspace settings");
+    }
+  };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Settings"
-        description="Configure profile preferences, terminal appearance, Command Center widgets, alerts and regional formatting."
-        badge={<StatusBadge label="Local Session State" tone="neutral" />}
+        description={`Configure profile preferences, terminal appearance, widgets, alerts and regional formatting (${activeWorkspace.name}).`}
+        badge={<StatusBadge label="Backend-Persisted" tone="brand" dot />}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              resetSettings();
-              toast.info("Settings restored to defaults");
-            }}
-          >
-            <RotateCcw className="size-3.5" />
-            Reset Defaults
-          </Button>
+          <>
+            <Button size="sm" onClick={() => void handleSaveWorkspace()}>
+              <Save className="size-3.5" />
+              Save to Workspace
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                resetSettings();
+                toast.info("Settings restored to defaults");
+              }}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset Defaults
+            </Button>
+          </>
         }
       />
 

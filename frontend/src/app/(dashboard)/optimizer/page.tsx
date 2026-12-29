@@ -16,6 +16,7 @@ import { formatPercent, formatRatio } from "@/lib/format";
 export default function ParameterOptimizerPage() {
   const [strategyKey, setStrategyKey] = React.useState("macd_momentum");
   const [instrumentId, setInstrumentId] = React.useState("NSE:BHARTIARTL");
+  const [providerId, setProviderId] = React.useState("quantedge_sample");
   const [running, setRunning] = React.useState(false);
   const [result, setResult] = React.useState<{
     methodology: string;
@@ -35,7 +36,9 @@ export default function ParameterOptimizerPage() {
       const res = await quantEdgeApi.optimizeParameters({
         strategy_key: strategyKey,
         instrument_id: instrumentId,
-        provider_id: "quantedge_sample",
+        provider_id: providerId,
+        start_date: providerId === "csv_imported" ? "2018-01-01" : "2024-06-01",
+        end_date: providerId === "csv_imported" ? "2021-04-30" : "2026-12-28",
       });
       setResult(res as unknown as typeof result);
       toast.success("Walk-forward 70/30 optimization complete");
@@ -50,7 +53,7 @@ export default function ParameterOptimizerPage() {
     <div className="space-y-5">
       <PageHeader
         title="Parameter Optimizer"
-        description="Chronological 70% In-Sample / 30% Out-of-Sample walk-forward screening ranked by anti-overfitting Robustness Score."
+        description="Chronological 70% In-Sample / 30% Out-of-Sample walk-forward screening across all 11 equity/statistical strategies."
         badge={<StatusBadge label="Anti-Overfitting Ranked" tone="brand" dot />}
         actions={
           <Button size="sm" onClick={() => void runOpt()} disabled={running}>
@@ -61,17 +64,23 @@ export default function ParameterOptimizerPage() {
       />
 
       <Card className="border-border bg-card">
-        <CardContent className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-3">
+        <CardContent className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-4">
           <div className="space-y-1">
-            <Label className="text-xs">Strategy</Label>
+            <Label className="text-xs">Strategy (All 11 Equity/Stat)</Label>
             <Select value={strategyKey} onValueChange={setStrategyKey}>
               <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="macd_momentum">MACD Momentum</SelectItem>
                 <SelectItem value="ema_crossover">EMA Crossover</SelectItem>
+                <SelectItem value="sma_crossover">SMA Golden/Death Cross</SelectItem>
+                <SelectItem value="supertrend_trend">Supertrend Follower</SelectItem>
+                <SelectItem value="roc_momentum">ROC Velocity Momentum</SelectItem>
                 <SelectItem value="rsi_mean_reversion">RSI Mean Reversion</SelectItem>
                 <SelectItem value="bollinger_reversal">Bollinger Band Reversal</SelectItem>
+                <SelectItem value="vwap_reversion">VWAP Deviation Reversion</SelectItem>
                 <SelectItem value="donchian_breakout">Donchian Breakout</SelectItem>
+                <SelectItem value="opening_range_breakout">Range Volume Breakout</SelectItem>
+                <SelectItem value="pairs_trading">Statistical Pairs (Proxy)</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -80,16 +89,26 @@ export default function ParameterOptimizerPage() {
             <Select value={instrumentId} onValueChange={setInstrumentId}>
               <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {["NSE:BHARTIARTL", "NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS", "NSE:LT"].map((s) => (
+                {["NSE:BHARTIARTL", "NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS", "NSE:LT", "NSE:BAJFINANCE"].map((s) => (
                   <SelectItem key={s} value={s}>{s}</SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Data Source</Label>
+            <Select value={providerId} onValueChange={setProviderId}>
+              <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="quantedge_sample">Sample (SIMULATED)</SelectItem>
+                <SelectItem value="csv_imported">Kaggle NSE (Split-Adjusted)</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="flex items-end">
             <div className="flex items-center gap-1.5 rounded border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
               <ShieldAlert className="size-3.5 shrink-0" />
-              Penalizes IS→OOS Sharpe decay &amp; low trade counts
+              Penalizes IS→OOS Sharpe decay
             </div>
           </div>
         </CardContent>

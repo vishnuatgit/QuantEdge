@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, CheckCheck, MailOpen, Trash2 } from "lucide-react";
+import { ArrowUpRight, CheckCheck, MailOpen, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -11,11 +11,22 @@ import { EmptyState } from "@/components/shared/states";
 import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { NotificationCategory, NotificationSeverity } from "@/types";
 
-const SEVERITY_TONE: Record<NotificationSeverity, StatusTone> = {
+interface NotifItem {
+  id: string;
+  category: string;
+  severity: string;
+  title: string;
+  message: string;
+  href: string | null;
+  read: boolean;
+  timestamp: string;
+}
+
+const SEVERITY_TONE: Record<string, StatusTone> = {
   info: "info",
   success: "positive",
   warning: "warning",
@@ -23,51 +34,84 @@ const SEVERITY_TONE: Record<NotificationSeverity, StatusTone> = {
 };
 
 export default function NotificationsPage() {
-  const {
-    notifications,
-    unreadCount,
-    markNotificationRead,
-    markAllNotificationsRead,
-    dismissNotification,
-  } = useQuantEdge();
-
-  const [category, setCategory] = React.useState<"all" | NotificationCategory>("all");
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [items, setItems] = React.useState<NotifItem[]>([]);
+  const [category, setCategory] = React.useState("all");
   const [unreadOnly, setUnreadOnly] = React.useState(false);
 
-  const filtered = React.useMemo(
-    () =>
-      notifications.filter((n) => {
-        if (category !== "all" && n.category !== category) return false;
-        if (unreadOnly && n.read) return false;
-        return true;
-      }),
-    [notifications, category, unreadOnly],
-  );
+  const loadAll = React.useCallback(async () => {
+    try {
+      const res = await quantEdgeApi.listNotifications();
+      setItems(res.notifications);
+    } catch {
+      // Offline graceful ignore
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listNotifications()
+      .then((res) => {
+        if (active) setItems(res.notifications);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  const unreadCount = items.filter((n) => !n.read).length;
+  const filtered = items.filter((n) => {
+    if (category !== "all" && n.category !== category) return false;
+    if (unreadOnly && n.read) return false;
+    return true;
+  });
+
+  const handleToggleRead = async (n: NotifItem) => {
+    try {
+      await quantEdgeApi.markNotificationRead(n.id, !n.read);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update notification");
+    }
+  };
+
+  const handleMarkAll = async () => {
+    try {
+      await quantEdgeApi.markAllNotificationsRead();
+      toast.success("All notifications marked as read");
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update notifications");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await quantEdgeApi.deleteNotification(id);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to dismiss notification");
+    }
+  };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Notifications"
-        description="Strategy alerts, market events, risk threshold notices and system notifications."
+        description={`Workspace-persisted alerts including live paper order fills, risk breaches and kill-switch events (${activeWorkspace.name}).`}
         badge={<StatusBadge label={`${unreadCount} Unread`} tone={unreadCount > 0 ? "brand" : "neutral"} />}
         actions={
           <>
-            <Button
-              variant={unreadOnly ? "default" : "outline"}
-              size="sm"
-              onClick={() => setUnreadOnly((u) => !u)}
-            >
+            <Button variant="outline" size="sm" onClick={() => void loadAll()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button variant={unreadOnly ? "default" : "outline"} size="sm" onClick={() => setUnreadOnly((u) => !u)}>
               Unread Only
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={unreadCount === 0}
-              onClick={() => {
-                markAllNotificationsRead();
-                toast.success("All notifications marked as read");
-              }}
-            >
+            <Button variant="outline" size="sm" disabled={unreadCount === 0} onClick={() => void handleMarkAll()}>
               <CheckCheck className="size-3.5" />
               Mark All Read
             </Button>
@@ -75,85 +119,49 @@ export default function NotificationsPage() {
         }
       />
 
-      <Tabs
-        value={category}
-        onValueChange={(v) => setCategory(v as "all" | NotificationCategory)}
-      >
+      <Tabs value={category} onValueChange={setCategory}>
         <TabsList className="bg-surface-2">
-          <TabsTrigger value="all" className="text-xs">
-            All ({notifications.length})
-          </TabsTrigger>
-          <TabsTrigger value="strategy" className="text-xs">
-            Strategy Alerts
-          </TabsTrigger>
-          <TabsTrigger value="market" className="text-xs">
-            Market Alerts
-          </TabsTrigger>
-          <TabsTrigger value="risk" className="text-xs">
-            Risk Alerts
-          </TabsTrigger>
-          <TabsTrigger value="system" className="text-xs">
-            System
-          </TabsTrigger>
+          <TabsTrigger value="all" className="text-xs">All ({items.length})</TabsTrigger>
+          <TabsTrigger value="strategy" className="text-xs">Strategy Alerts</TabsTrigger>
+          <TabsTrigger value="market" className="text-xs">Market Alerts</TabsTrigger>
+          <TabsTrigger value="risk" className="text-xs">Risk Alerts</TabsTrigger>
+          <TabsTrigger value="system" className="text-xs">System</TabsTrigger>
         </TabsList>
       </Tabs>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          title="No notifications in this view"
-          description="You are all caught up for the selected category."
-        />
+        <EmptyState title="No notifications to show" description="Alerts appear automatically when orders fill, risk limits trigger, or system events occur." />
       ) : (
-        <div className="divide-y divide-border rounded-lg border border-border bg-card">
+        <div className="space-y-2.5">
           {filtered.map((n) => (
             <div
               key={n.id}
               className={cn(
-                "flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-start sm:justify-between",
-                !n.read && "bg-surface-2/40",
+                "flex flex-col gap-2 rounded-lg border bg-card px-4 py-3 sm:flex-row sm:items-start sm:justify-between",
+                n.read ? "border-border/60 opacity-80" : "border-primary/35",
               )}
             >
-              <div className="min-w-0 flex-1 space-y-1">
+              <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  {!n.read && <span className="size-2 rounded-full bg-primary" />}
-                  <span className="text-xs font-semibold text-foreground">{n.title}</span>
-                  <StatusBadge
-                    label={n.category.toUpperCase()}
-                    tone={SEVERITY_TONE[n.severity]}
-                  />
-                  <span className="text-[11px] text-subtle num">
-                    {formatDateTime(n.timestamp)}
-                  </span>
+                  <StatusBadge label={n.category.toUpperCase()} tone={SEVERITY_TONE[n.severity] ?? "info"} dot={!n.read} />
+                  <span className="text-sm font-semibold text-foreground">{n.title}</span>
+                  <span className="text-[11px] text-subtle num">{formatDateTime(n.timestamp)}</span>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">{n.message}</p>
+                <p className="text-xs text-muted-foreground">{n.message}</p>
               </div>
-
               <div className="flex shrink-0 items-center gap-1.5">
                 {n.href && (
-                  <Button variant="outline" size="xs" asChild>
+                  <Button variant="ghost" size="xs" asChild>
                     <Link href={n.href}>
-                      Inspect
-                      <ArrowUpRight className="size-3" />
+                      Open
+                      <ArrowUpRight className="size-3.5" />
                     </Link>
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => markNotificationRead(n.id, !n.read)}
-                >
-                  <MailOpen className="size-3.5" />
-                  {n.read ? "Mark Unread" : "Mark Read"}
+                <Button variant="ghost" size="icon-xs" onClick={() => void handleToggleRead(n)} aria-label="Toggle read">
+                  <MailOpen className="size-3.5 text-muted-foreground" />
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => {
-                    dismissNotification(n.id);
-                    toast.info("Notification dismissed");
-                  }}
-                  aria-label="Dismiss notification"
-                >
+                <Button variant="ghost" size="icon-xs" onClick={() => void handleDelete(n.id)} aria-label="Delete">
                   <Trash2 className="size-3.5 text-subtle hover:text-negative" />
                 </Button>
               </div>

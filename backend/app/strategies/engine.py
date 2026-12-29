@@ -11,7 +11,20 @@ from decimal import Decimal
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from app.indicators.technical import atr, bollinger_bands, donchian_channels, ema, macd, rsi, sma
+from app.indicators.technical import (
+    adx,
+    atr,
+    bollinger_bands,
+    donchian_channels,
+    ema,
+    macd,
+    roc,
+    rsi,
+    sma,
+    supertrend,
+    vwap,
+    zscore,
+)
 from app.models.entities import StrategyModel
 
 LIFECYCLE_TRANSITIONS: dict[str, set[str]] = {
@@ -101,6 +114,77 @@ def generate_signals(strategy_key: str, df: pd.DataFrame, params: dict | None = 
         _, _, exit_lower = donchian_channels(high, low, exit_p)
         buy = close > upper
         sell = close < exit_lower
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "supertrend_trend":
+        st_period = int(p.get("atr_period", 10))
+        mult = float(p.get("multiplier", 3.0))
+        adx_thresh = float(p.get("adx_threshold", 18.0))
+        _, direction = supertrend(high, low, close, st_period, mult)
+        trend_strength = adx(high, low, close, max(7, st_period))
+        buy = (direction == 1) & (direction.shift(1) == -1) & (trend_strength >= adx_thresh)
+        sell = (direction == -1) & (direction.shift(1) == 1)
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "sma_crossover":
+        fast_p = int(p.get("fast_period", 20))
+        slow_p = int(p.get("slow_period", 50))
+        if fast_p >= slow_p:
+            raise ValueError("SMA Crossover requires fast_period < slow_period")
+        fast_sma = sma(close, fast_p)
+        slow_sma = sma(close, slow_p)
+        buy = (fast_sma > slow_sma) & (fast_sma.shift(1) <= slow_sma.shift(1))
+        sell = (fast_sma < slow_sma) & (fast_sma.shift(1) >= slow_sma.shift(1))
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "roc_momentum":
+        period = int(p.get("roc_period", 12))
+        thresh = float(p.get("roc_threshold", 3.0))
+        trend_p = int(p.get("trend_period", 30))
+        r_val = roc(close, period)
+        trend_ema = ema(close, trend_p)
+        buy = (r_val > thresh) & (r_val.shift(1) <= thresh) & (close > trend_ema)
+        sell = (r_val < 0.0) & (r_val.shift(1) >= 0.0)
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "vwap_reversion":
+        vol = df["volume"].astype(float) if "volume" in df.columns else pd.Series(1.0, index=df.index)
+        z_window = int(p.get("z_window", 20))
+        entry_z = float(p.get("entry_z", 1.5))
+        vw = vwap(high, low, close, vol.replace(0.0, 1.0))
+        dev = (close - vw) / vw.replace(0.0, float("nan"))
+        z = zscore(dev.fillna(0.0), z_window)
+        buy = (z < -entry_z) & (z.shift(1) >= -entry_z)
+        sell = (z >= 0.0) & (z.shift(1) < 0.0)
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "opening_range_breakout":
+        vol = df["volume"].astype(float) if "volume" in df.columns else pd.Series(1.0, index=df.index)
+        lookback = int(p.get("lookback_period", 10))
+        exit_lb = int(p.get("exit_period", max(3, lookback // 2)))
+        vol_mult = float(p.get("volume_mult", 1.1))
+        upper, _, _ = donchian_channels(high, low, lookback)
+        _, _, lower = donchian_channels(high, low, exit_lb)
+        vol_ma = sma(vol, max(5, lookback)).replace(0.0, float("nan"))
+        buy = (close > upper) & (vol >= vol_mult * vol_ma.fillna(0.0))
+        sell = close < lower
+        sig = sig.mask(buy, 1).mask(sell, -1)
+        return sig
+
+    if strategy_key == "pairs_trading":
+        # Single-instrument mean-reversion proxy (use /research/pairs-backtest for 2-leg market-neutral execution)
+        lookback = int(p.get("lookback_period", 25))
+        entry_z = float(p.get("entry_z", 1.6))
+        ref = ema(close, lookback)
+        spread = (close / ref.replace(0.0, float("nan"))) - 1.0
+        z = zscore(spread.fillna(0.0), lookback)
+        buy = (z < -entry_z) & (z.shift(1) >= -entry_z)
+        sell = (z >= 0.0) & (z.shift(1) < 0.0)
         sig = sig.mask(buy, 1).mask(sell, -1)
         return sig
 

@@ -1,28 +1,18 @@
-# QuantEdge — Known Limitations & Implementation Matrix
+# QuantEdge — Complete Demo Status & Scope Boundaries
 
-## Fully Implemented & Verified
-- Event-driven chronological Python backtester (`next-bar-open` fills, Indian statutory costs, IS/OOS 70/30, 3-fold walk-forward, parameter sensitivity, 300-run Monte Carlo, overfitting warnings)
-- Multi-asset portfolio backtester & 3-strategy ensemble on ₹10,00,000 capital
-- ₹10,00,000 simulated paper trading account with immutable accounting ledger, reconciliation check, kill switch, idempotency protection, deterministic demo seeder, and confirmed reset
-- 25 operational causal technical indicators & statistical methods
-- 5 operational quantitative strategies + visual rule engine + strict lifecycle state machine
-- Server-side multi-workspace RBAC enforced across **all v1 and v2 API endpoints** (8 roles, 17 permissions, user suspension, workspace-scoped audit logs)
-- Multi-workspace tenant isolation for simulated ₹10,00,000 paper accounts, positions, orders, ledger, strategies, backtest runs, and journal entries
-- Mark-to-market position revaluation & on-demand `LIMIT`/`STOP`/`STOP_LIMIT` open order matcher (`POST /api/v1/paper/match-orders`)
-- Multi-day intraday sample bar generation (`5m`, `15m`, `1h`) supporting intraday backtesting
-- Split/bonus-adjusted authentic Kaggle NSE NIFTY 50 ingestion (`kaggle:rohanrao/nifty50-stock-market-data`, 19,770 bars, `2016-01-01` → `2021-04-30`)
-- Validated CSV historical dataset importer
-- Python AST static security validator & strategy version control
+## 100% Operational in the Live Demo Model
+- **All 25 Application Pages Connected to FastAPI** — zero Phase-1 ₹1.41 Cr mock-data split-brain pages remain.
+- **All 30/30 Algorithms Operational** — Trend (`SMA`, `EMA`, `WMA`, `HMA`, `VWMA`, `Supertrend`, `ADX`, causal `Ichimoku`), Momentum (`RSI`, `MACD`, `ROC`, `Stochastic`, `CCI`, `Williams %R`), Mean Reversion (`Bollinger Bands`, `Z-Score`, `VWAP Deviation`), Volatility (`ATR`, `Historical Volatility`, `BB Width`, causal `Donchian`), Volume (`OBV`, `VWAP`, `MFI`), Statistical (`Linear Regression`, `Correlation`, `Pairs OLS Spread`, **Engle-Granger Cointegration + ADF + Half-Life**), and Options Analytics (**exact Black-Scholes Greeks + bisection IV + analytical Option Chain/PCR/Max Pain**).
+- **All 14/14 Marketplace Strategy Templates Operational** — 11 equity/statistical strategies run through the chronological next-bar-open backtester & walk-forward optimizer; 3 Options strategies (`Iron Condor`, `Covered Call`, `Bull Call Spread`) render interactive Black-Scholes payoff curves, breakevens, margin estimates, and net Greeks.
+- **Isolated Subprocess Python Sandbox** (`POST /api/v1/developer/run-python-backtest`) — AST security check + isolated `-I` child Python process + restricted builtins + whitelisted imports (`pandas`, `numpy`, `math`) + 6s timeout + real backtest metrics, equity curve, logs & strategy versioning.
+- **2-Leg Market-Neutral Pairs Backtester** (`POST /api/v1/research/pairs-backtest`) inside `/research` with Engle-Granger stationarity diagnostics.
+- **Server-Side RBAC & Multi-Workspace Isolation** — enforced on **all v1 and v2 API endpoints**; isolated ₹10,00,000 paper accounts, positions, orders, ledger, strategies, backtests, watchlists, research notes, journal entries, notifications, settings, integrations, and audit logs per workspace.
+- **Split/Bonus-Adjusted Historical NSE Dataset** — 19,770 daily bars (`2016-01-01` → `2021-04-30`) ingested from `kaggle:rohanrao/nifty50-stock-market-data`.
+- **Mark-to-Market & On-Demand Order Matching** (`POST /api/v1/paper/match-orders`) for `LIMIT`/`STOP`/`STOP_LIMIT` paper orders.
 
-## Simulated / Demonstration Scope
-- Paper trading fills use reference prices + configurable slippage (no live brokerage execution).
-- Order matching is triggered on-demand via `Match Open Orders` / `POST /api/v1/paper/match-orders` rather than a continuous background tick-streaming worker.
-- Demo persona switching uses `X-User-Id` / `X-Workspace-Id` headers (production JWT/OAuth password auth is planned for Phase 3).
-- Default market quotes use `quantedge_sample` (`SIMULATED / SAMPLE_DATASET`) until licensed NSE/BSE/TrueData keys are added or CSVs are imported.
-- Secondary Phase-1 demo pages (`/markets`, `/watchlists`, `/performance`, `/research`, `/integrations`, `/notifications`, `/settings`) still use local mock/UI state; core trading/research pages (`/command-center`, `/portfolio`, `/positions`, `/orders`, `/risk`, `/execution`, `/strategies`, `/strategy-lab`, `/backtesting`, `/experiments`, `/journal`, `/data-sources`, `/algorithms`, `/marketplace`, `/optimizer`, `/python-workspace`, `/developer-api`, `/admin/roles`) are wired directly to FastAPI.
-
-## Explicitly Planned (Not Marked Operational)
-- Live licensed NSE / BSE / TrueData streaming WebSockets
-- Options Greeks, F&O margin/expiry settlement, and Options strategy execution (Iron Condor, Covered Call, Bull Call Spread)
-- Isolated container worker execution for arbitrary user-submitted Python code
-- Production PostgreSQL/TimescaleDB + Redis deployment (Docker Compose configs included and ready)
+## Honest Production Boundaries (See `docs/ONE_MONTH_PRODUCTION_ROADMAP.md`)
+- Paper trading never places real-money brokerage orders.
+- Market quotes default to `quantedge_sample` (`SIMULATED`) or split-adjusted Kaggle NSE (`IMPORTED`); live licensed NSE/BSE/TrueData feeds return `503 DATA_UNAVAILABLE` until subscribed API keys are configured.
+- Options pricing, Greeks, and option-chain OI use an **analytical Black-Scholes model** (`ANALYTICAL_BLACK_SCHOLES`) — not a live exchange F&O feed or SPAN margin engine.
+- Demo identity switching uses `X-User-Id` / `X-Workspace-Id` headers rather than production password/JWT/OAuth authentication.
+- Arbitrary user Python runs in an isolated local subprocess (`-I` + restricted builtins); multi-tenant cloud production requires containerized workers (gVisor / Firecracker / Docker with cgroups).

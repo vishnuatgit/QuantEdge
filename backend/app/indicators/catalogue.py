@@ -15,7 +15,7 @@ ALGORITHM_CATALOGUE: list[dict] = [
     {"id": "vwma", "name": "Volume-Weighted MA (VWMA)", "category": "Trend", "kind": "INDICATOR", "status": "OPERATIONAL", "warmup_bars": 20, "description": "Moving average weighted by bar trading volume."},
     {"id": "supertrend", "name": "Supertrend", "category": "Trend", "kind": "INDICATOR", "status": "OPERATIONAL", "warmup_bars": 14, "description": "ATR-based dynamic trend-following trailing band."},
     {"id": "adx", "name": "Average Directional Index (ADX)", "category": "Trend", "kind": "INDICATOR", "status": "OPERATIONAL", "warmup_bars": 28, "description": "Measures trend strength (0–100) independent of direction."},
-    {"id": "ichimoku", "name": "Ichimoku Cloud", "category": "Trend", "kind": "INDICATOR", "status": "PLANNED", "warmup_bars": 52, "description": "Multi-horizon Japanese equilibrium cloud (planned for Phase 3)."},
+    {"id": "ichimoku", "name": "Ichimoku Cloud", "category": "Trend", "kind": "INDICATOR", "status": "OPERATIONAL", "warmup_bars": 52, "description": "Causal multi-horizon Japanese equilibrium cloud (Tenkan/Kijun/Senkou A&B)."},
 
     # Momentum Indicators
     {"id": "rsi", "name": "Relative Strength Index (RSI)", "category": "Momentum", "kind": "INDICATOR", "status": "OPERATIONAL", "warmup_bars": 14, "description": "Wilder-smoothed momentum oscillator (0–100)."},
@@ -45,9 +45,9 @@ ALGORITHM_CATALOGUE: list[dict] = [
     {"id": "linear_regression", "name": "Rolling Linear Regression Slope", "category": "Statistical", "kind": "STATISTICAL_METHOD", "status": "OPERATIONAL", "warmup_bars": 20, "description": "OLS slope estimating local linear trend velocity."},
     {"id": "correlation_matrix", "name": "Cross-Asset Correlation & Covariance", "category": "Statistical", "kind": "STATISTICAL_METHOD", "status": "OPERATIONAL", "warmup_bars": 30, "description": "Pairwise return correlation for portfolio diversification."},
     {"id": "pairs_spread", "name": "Pairs OLS Hedge Ratio & Z-Score", "category": "Statistical", "kind": "STATISTICAL_METHOD", "status": "OPERATIONAL", "warmup_bars": 30, "description": "Statistical spread normalization for pairs research."},
-    {"id": "cointegration_eg", "name": "Engle-Granger Cointegration Test", "category": "Statistical", "kind": "STATISTICAL_METHOD", "status": "PLANNED", "warmup_bars": 120, "description": "Formal ADF residual stationarity test (planned)."},
+    {"id": "cointegration_eg", "name": "Engle-Granger Cointegration Test", "category": "Statistical", "kind": "STATISTICAL_METHOD", "status": "OPERATIONAL", "warmup_bars": 60, "description": "Two-step OLS + ADF residual stationarity test with MacKinnon critical values & OU half-life."},
 
-    # Options Analytics (explicitly PLANNED until F&O chain + margin engine ready)
-    {"id": "bs_greeks", "name": "Black-Scholes Greeks (Delta/Gamma/Theta/Vega/Rho)", "category": "Options Analytics", "kind": "OPTIONS_ANALYTICS", "status": "PLANNED", "warmup_bars": 1, "description": "Option Greeks & implied volatility solver — planned after F&O chain integration."},
-    {"id": "pcr_chain", "name": "Put-Call Ratio & Option Chain OI", "category": "Options Analytics", "kind": "OPTIONS_ANALYTICS", "status": "PLANNED", "warmup_bars": 1, "description": "Requires licensed NSE/BSE F&O chain feed."},
+    # Options Analytics (analytical Black-Scholes engine — clearly labelled)
+    {"id": "bs_greeks", "name": "Black-Scholes Greeks (Delta/Gamma/Theta/Vega/Rho)", "category": "Options Analytics", "kind": "OPTIONS_ANALYTICS", "status": "OPERATIONAL", "warmup_bars": 1, "description": "Exact European Black-Scholes pricing, Greeks & bisection IV solver (ANALYTICAL_BLACK_SCHOLES)."},
+    {"id": "pcr_chain", "name": "Put-Call Ratio & Option Chain OI", "category": "Options Analytics", "kind": "OPTIONS_ANALYTICS", "status": "OPERATIONAL", "warmup_bars": 1, "description": "Analytical option chain with volatility smile, Greeks, PCR & Max Pain (illustrative OI until live F&O feed)."},
 ]

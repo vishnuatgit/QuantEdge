@@ -1,10 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Plus, Star } from "lucide-react";
+import { ArrowUpRight, RefreshCw, Star } from "lucide-react";
 import { toast } from "sonner";
 
 import { PerformanceChart } from "@/components/charts/performance-chart";
@@ -12,300 +10,280 @@ import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getInstrument, getIntradaySeries, getPriceHistory, INSTRUMENTS, slicePeriod } from "@/data/market";
-import { ASSET_CLASS_LABELS, ASSET_CLASS_ORDER } from "@/data/mock/instruments";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AssetClass, ChartPeriod, Instrument } from "@/types";
 
-const MARKET_PERIODS: ChartPeriod[] = ["1D", "1W", "1M", "3M", "6M", "1Y"];
+interface InstRow {
+  id: string;
+  exchange: string;
+  symbol: string;
+  name: string;
+  instrument_type: string;
+  sector: string;
+  last_price?: number;
+  change_pct?: number;
+  volume?: number;
+}
 
-function MarketsContent() {
-  const searchParams = useSearchParams();
-  const initialSym = searchParams.get("symbol");
-  const initialInst = initialSym ? getInstrument(initialSym) : undefined;
-
-  const [assetClass, setAssetClass] = React.useState<AssetClass>(
-    initialInst?.assetClass ?? "IN_EQUITY",
-  );
+export default function MarketsPage() {
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [typeFilter, setTypeFilter] = React.useState<"ALL" | "EQUITY" | "INDEX" | "DERIV">("EQUITY");
+  const [providerId, setProviderId] = React.useState("quantedge_sample");
   const [search, setSearch] = React.useState("");
-  const [selectedSymbol, setSelectedSymbol] = React.useState<string>(
-    initialInst?.symbol ?? "RELIANCE",
-  );
-  const [period, setPeriod] = React.useState<ChartPeriod>("3M");
+  const [instruments, setInstruments] = React.useState<InstRow[]>([]);
+  const [selectedId, setSelectedId] = React.useState("NSE:RELIANCE");
+  const [chartBars, setChartBars] = React.useState<{ label: string; value: number }[]>([]);
+  const [chartSource, setChartSource] = React.useState("SIMULATED");
+  const [offline, setOffline] = React.useState(false);
 
-  const { watchlists, addSymbolToWatchlist } = useQuantEdge();
+  const loadMarkets = React.useCallback(async () => {
+    try {
+      const instRes = await quantEdgeApi.listInstruments();
+      const raw = instRes.instruments as unknown as InstRow[];
+      const ids = raw.map((r) => r.id);
+      const qRes = await quantEdgeApi.getQuotes(ids, "quantedge_sample").catch(() => ({ quotes: [] }));
+      const qMap = new Map<string, { last_price: number; change_pct: number; volume: number }>();
+      for (const q of qRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
+        qMap.set(q.instrument_id, q);
+      }
+      setInstruments(
+        raw.map((r) => {
+          const q = qMap.get(r.id);
+          return {
+            ...r,
+            last_price: q?.last_price,
+            change_pct: q?.change_pct,
+            volume: q?.volume,
+          };
+        }),
+      );
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listInstruments()
+      .then(async (instRes) => {
+        if (!active) return;
+        const raw = instRes.instruments as unknown as InstRow[];
+        const qRes = await quantEdgeApi
+          .getQuotes(
+            raw.map((r) => r.id),
+            "quantedge_sample",
+          )
+          .catch(() => ({ quotes: [] }));
+        if (!active) return;
+        const qMap = new Map<string, { last_price: number; change_pct: number; volume: number }>();
+        for (const q of qRes.quotes as { instrument_id: string; last_price: number; change_pct: number; volume: number }[]) {
+          qMap.set(q.instrument_id, q);
+        }
+        setInstruments(
+          raw.map((r) => {
+            const q = qMap.get(r.id);
+            return { ...r, last_price: q?.last_price, change_pct: q?.change_pct, volume: q?.volume };
+          }),
+        );
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getHistoricalBars(selectedId, providerId, "1d")
+      .then((res) => {
+        if (!active) return;
+        const tail = res.bars.slice(-180);
+        setChartBars(tail.map((b) => ({ label: b.timestamp.slice(0, 10), value: Number(b.close) })));
+        setChartSource(res.data_source_type);
+      })
+      .catch(() => {
+        if (!active) return;
+        setChartBars([]);
+        setChartSource("UNAVAILABLE");
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedId, providerId]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return INSTRUMENTS.filter((i) => {
-      if (!q && i.assetClass !== assetClass) return false;
-      if (
-        q &&
-        !i.symbol.toLowerCase().includes(q) &&
-        !i.displaySymbol.toLowerCase().includes(q) &&
-        !i.name.toLowerCase().includes(q)
-      ) {
+    return instruments.filter((i) => {
+      if (typeFilter === "EQUITY" && i.instrument_type !== "EQUITY") return false;
+      if (typeFilter === "INDEX" && i.instrument_type !== "INDEX") return false;
+      if (typeFilter === "DERIV" && !i.instrument_type.includes("FUTURE") && !i.instrument_type.includes("OPTION"))
         return false;
-      }
+      if (q && !i.id.toLowerCase().includes(q) && !i.name.toLowerCase().includes(q) && !i.symbol.toLowerCase().includes(q))
+        return false;
       return true;
     });
-  }, [assetClass, search]);
+  }, [instruments, typeFilter, search]);
 
-  const selected: Instrument =
-    getInstrument(selectedSymbol) ?? filtered[0] ?? INSTRUMENTS[0];
+  const selected = instruments.find((i) => i.id === selectedId) ?? filtered[0];
 
-  const chartData = React.useMemo(() => {
-    if (period === "1D") {
-      return getIntradaySeries(selected.symbol).map((p) => ({ label: p.date, value: p.value }));
+  const handleAddToWatchlist = async (symbolId: string) => {
+    try {
+      const wls = await quantEdgeApi.listWatchlists();
+      const target = wls.watchlists[0];
+      if (!target) return toast.error("Create a watchlist first.");
+      await quantEdgeApi.addWatchlistSymbol(target.id, symbolId);
+      toast.success(`Added ${symbolId} to "${target.name}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update watchlist");
     }
-    return slicePeriod(getPriceHistory(selected.symbol), period).map((p) => ({
-      label: p.date,
-      value: p.value,
-    }));
-  }, [selected.symbol, period]);
-
-  const handleAddWatchlist = (sym: string) => {
-    const target = watchlists[0];
-    if (!target) return;
-    if (target.symbols.includes(sym)) {
-      toast.info(`${sym} is already in ${target.name}`);
-      return;
-    }
-    addSymbolToWatchlist(target.id, sym);
-    toast.success(`Added ${sym} to ${target.name}`);
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Markets"
-        description="Multi-asset market intelligence across equities, ETFs, indices, futures, FX, commodities and crypto."
-        badge={<StatusBadge label="Simulated Snapshot" tone="warning" dot />}
+        description="Live backend NSE & BSE instrument master with distinct exchange tokens, historical OHLCV charting and Kaggle/Sample provenance switching."
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : `Chart Source: ${chartSource}`}
+            tone={offline ? "warning" : chartSource === "IMPORTED" ? "positive" : "brand"}
+            dot
+          />
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <Select value={providerId} onValueChange={setProviderId}>
+              <SelectTrigger className="h-8 w-52 bg-surface-2 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
+                <SelectItem value="csv_imported">Kaggle NSE Split-Adj (IMPORTED)</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="sm" onClick={() => void loadMarkets()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+          </div>
+        }
       />
 
-      <Tabs
-        value={assetClass}
-        onValueChange={(v) => {
-          const next = v as AssetClass;
-          setAssetClass(next);
-          const first = INSTRUMENTS.find((i) => i.assetClass === next);
-          if (first) setSelectedSymbol(first.symbol);
-        }}
-      >
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="h-9 bg-surface-2">
-            {ASSET_CLASS_ORDER.map((cls) => (
-              <TabsTrigger key={cls} value={cls} className="px-3 text-xs">
-                {ASSET_CLASS_LABELS[cls]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
+      <Tabs value={typeFilter} onValueChange={(v) => setTypeFilter(v as typeof typeFilter)}>
+        <TabsList className="bg-surface-2">
+          <TabsTrigger value="EQUITY" className="text-xs">NSE / BSE Equities</TabsTrigger>
+          <TabsTrigger value="INDEX" className="text-xs">Indian Indices</TabsTrigger>
+          <TabsTrigger value="DERIV" className="text-xs">F&amp;O Contracts</TabsTrigger>
+          <TabsTrigger value="ALL" className="text-xs">All ({instruments.length})</TabsTrigger>
+        </TabsList>
       </Tabs>
 
-      <FilterBar
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Search any symbol across all asset classes..."
-      >
-        <span className="text-xs text-subtle">
-          Showing <strong className="text-foreground num">{filtered.length}</strong> instruments
-        </span>
-      </FilterBar>
+      <FilterBar search={search} onSearchChange={setSearch} placeholder="Search symbol, name or exchange token..." />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Instruments table */}
         <div className="overflow-x-auto rounded-lg border border-border bg-card xl:col-span-7">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border bg-surface-2/60 text-[11px] font-semibold tracking-wider text-subtle uppercase">
+              <tr className="border-b border-border bg-surface-2/60 text-[11px] font-semibold text-subtle uppercase">
                 <th className="px-3 py-2.5">Instrument</th>
-                <th className="px-3 py-2.5 text-right">Price</th>
+                <th className="px-3 py-2.5 text-right">Last (₹)</th>
                 <th className="px-3 py-2.5 text-right">Change %</th>
                 <th className="hidden px-3 py-2.5 text-right sm:table-cell">Volume</th>
-                <th className="hidden px-3 py-2.5 text-right md:table-cell">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
-              {filtered.map((inst) => {
-                const isSelected = inst.symbol === selected.symbol;
-                const isOpen = inst.venue === "US" || inst.venue === "CRYPTO" || inst.venue === "FX";
-                return (
-                  <tr
-                    key={inst.symbol}
-                    onClick={() => setSelectedSymbol(inst.symbol)}
+              {filtered.map((inst) => (
+                <tr
+                  key={inst.id}
+                  onClick={() => setSelectedId(inst.id)}
+                  className={cn(
+                    "cursor-pointer transition-colors hover:bg-surface-2/60",
+                    selected?.id === inst.id && "bg-surface-2",
+                  )}
+                >
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-foreground">{inst.symbol}</span>
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle">{inst.exchange}</span>
+                    </div>
+                    <div className="max-w-[200px] truncate text-[11px] text-subtle">{inst.name}</div>
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-medium text-foreground num">
+                    {inst.last_price !== undefined ? formatPrice(inst.last_price, "INR") : "—"}
+                  </td>
+                  <td
                     className={cn(
-                      "cursor-pointer transition-colors hover:bg-surface-2/60",
-                      isSelected && "bg-surface-2",
+                      "px-3 py-2.5 text-right font-medium num",
+                      (inst.change_pct ?? 0) >= 0 ? "text-positive" : "text-negative",
                     )}
                   >
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-foreground">{inst.displaySymbol}</span>
-                        <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle">
-                          {inst.exchange}
-                        </span>
-                      </div>
-                      <div className="max-w-[200px] truncate text-[11px] text-subtle">
-                        {inst.name}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-medium text-foreground num">
-                      {formatPrice(inst.price, inst.currency, inst.decimals)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right num">
-                      <span
-                        className={
-                          inst.changePct >= 0
-                            ? "font-medium text-positive"
-                            : "font-medium text-negative"
-                        }
-                      >
-                        {formatPercent(inst.changePct)}
-                      </span>
-                    </td>
-                    <td className="hidden px-3 py-2.5 text-right text-muted-foreground num sm:table-cell">
-                      {inst.volume > 0 ? formatCompact(inst.volume) : "—"}
-                    </td>
-                    <td className="hidden px-3 py-2.5 text-right md:table-cell">
-                      <StatusBadge
-                        label={isOpen ? "Open (Sim)" : "Closed (Sim)"}
-                        tone={isOpen ? "positive" : "neutral"}
-                        dot
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
+                    {inst.change_pct !== undefined ? formatPercent(inst.change_pct) : "—"}
+                  </td>
+                  <td className="hidden px-3 py-2.5 text-right text-muted-foreground num sm:table-cell">
+                    {inst.volume ? formatCompact(inst.volume) : "—"}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
 
-        {/* Instrument detail preview */}
         <Card className="border-border bg-card xl:col-span-5">
-          <CardHeader className="pb-3">
+          <CardHeader className="pb-2">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="flex items-center gap-2">
-                  <CardTitle className="text-base font-semibold">
-                    {selected.displaySymbol}
-                  </CardTitle>
-                  <StatusBadge label={selected.exchange} tone="neutral" />
-                </div>
-                <CardDescription className="text-xs">{selected.name}</CardDescription>
+                <CardTitle className="text-base font-semibold">{selected?.symbol ?? selectedId}</CardTitle>
+                <CardDescription className="text-xs">
+                  {selected?.id} · {selected?.sector} · {selected?.name}
+                </CardDescription>
               </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={() => handleAddWatchlist(selected.symbol)}
-                >
-                  <Star className="size-3" />
-                  Watch
-                </Button>
-                <Button variant="outline" size="xs" asChild>
-                  <Link href={`/backtesting?symbol=${encodeURIComponent(selected.symbol)}`}>
-                    <Plus className="size-3" />
-                    Backtest
-                  </Link>
-                </Button>
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-baseline justify-between gap-3">
-              <div className="flex items-baseline gap-2.5 num">
-                <span className="text-2xl font-semibold text-foreground">
-                  {formatPrice(selected.price, selected.currency, selected.decimals)}
-                </span>
-                <span
-                  className={
-                    selected.changePct >= 0
-                      ? "text-xs font-semibold text-positive"
-                      : "text-xs font-semibold text-negative"
-                  }
-                >
-                  {formatPercent(selected.changePct)}
-                </span>
-              </div>
-              <div className="inline-flex rounded-md border border-border bg-surface-2 p-0.5">
-                {MARKET_PERIODS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPeriod(p)}
-                    className={cn(
-                      "rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                      period === p
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => selected && void handleAddToWatchlist(selected.id)}
+              >
+                <Star className="size-3.5" />
+                Watch
+              </Button>
             </div>
           </CardHeader>
-
           <CardContent className="space-y-4">
-            <PerformanceChart
-              data={chartData}
-              variant="area"
-              valueFormat="price"
-              currency={selected.currency}
-              decimals={selected.decimals}
-              isDateLabel
-              height={220}
-              color={selected.changePct >= 0 ? "#54d6c4" : "#f16c75"}
-            />
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              {[
-                { label: "Open", val: formatPrice(selected.open, selected.currency, selected.decimals) },
-                { label: "Prev Close", val: formatPrice(selected.prevClose, selected.currency, selected.decimals) },
-                { label: "Session High", val: formatPrice(selected.high, selected.currency, selected.decimals) },
-                { label: "Session Low", val: formatPrice(selected.low, selected.currency, selected.decimals) },
-                { label: "52W High", val: formatPrice(selected.high52w, selected.currency, selected.decimals) },
-                { label: "52W Low", val: formatPrice(selected.low52w, selected.currency, selected.decimals) },
-                { label: "Sector", val: selected.sector },
-                { label: "Volume", val: selected.volume > 0 ? formatCompact(selected.volume) : "Index / OTC" },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="flex items-center justify-between rounded-md border border-border/60 bg-surface-2/40 px-2.5 py-1.5"
-                >
-                  <span className="text-subtle">{stat.label}</span>
-                  <span className="font-medium text-foreground num">{stat.val}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface-2/30 px-3 py-2 text-[11px] text-subtle">
-              <span>Demo price series · synthetic historical curve</span>
-              <Link
-                href="/strategy-lab"
-                className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
-              >
-                Build rule
-                <ArrowUpRight className="size-3" />
-              </Link>
+            {chartBars.length > 0 ? (
+              <PerformanceChart data={chartBars} variant="area" valueFormat="price" isDateLabel height={250} />
+            ) : (
+              <div className="flex h-60 items-center justify-center rounded border border-border/60 bg-surface-2/40 px-4 text-center text-xs text-muted-foreground">
+                No {providerId === "csv_imported" ? "imported Kaggle NSE" : "sample"} bars available for{" "}
+                {selectedId}. Switch provider or upload CSV in Data Sources.
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <Button size="sm" asChild>
+                <Link href="/backtesting">
+                  Backtest Instrument
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/execution">
+                  Paper Trade
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
             </div>
           </CardContent>
         </Card>
       </div>
     </div>
-  );
-}
-
-export default function MarketsPage() {
-  return (
-    <Suspense fallback={<LoadingState rows={8} />}>
-      <MarketsContent />
-    </Suspense>
   );
 }

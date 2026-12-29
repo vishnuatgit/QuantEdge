@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,72 +22,172 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getInstrument, getPeriodChange, INSTRUMENTS } from "@/data/market";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 
-export default function WatchlistsPage() {
-  const {
-    watchlists,
-    createWatchlist,
-    deleteWatchlist,
-    addSymbolToWatchlist,
-    removeSymbolFromWatchlist,
-  } = useQuantEdge();
+interface BackendWatchlist {
+  id: string;
+  name: string;
+  description: string;
+  symbols: string[];
+}
 
-  const [activeId, setActiveId] = React.useState(watchlists[0]?.id ?? "");
+interface QuoteRow {
+  instrument_id: string;
+  symbol: string;
+  exchange: string;
+  last_price: number;
+  change_pct: number;
+  volume: number;
+}
+
+const AVAILABLE_SYMBOLS = [
+  "NSE:RELIANCE",
+  "NSE:HDFCBANK",
+  "NSE:ICICIBANK",
+  "NSE:INFY",
+  "NSE:TCS",
+  "NSE:SBIN",
+  "NSE:ITC",
+  "NSE:LT",
+  "NSE:AXISBANK",
+  "NSE:BHARTIARTL",
+  "NSE:TATAMOTORS",
+  "NSE:MARUTI",
+  "NSE:SUNPHARMA",
+  "NSE:WIPRO",
+  "NSE:BAJFINANCE",
+  "BSE:500325",
+  "NSE:NIFTY50",
+  "NSE:NIFTYBANK",
+  "BSE:SENSEX",
+];
+
+export default function WatchlistsPage() {
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [watchlists, setWatchlists] = React.useState<BackendWatchlist[]>([]);
+  const [quotes, setQuotes] = React.useState<Record<string, QuoteRow>>({});
+  const [activeId, setActiveId] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [addInstOpen, setAddInstOpen] = React.useState(false);
-  const [addSearch, setAddSearch] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newDesc, setNewDesc] = React.useState("");
 
+  const loadAll = React.useCallback(async () => {
+    try {
+      const res = await quantEdgeApi.listWatchlists();
+      setWatchlists(res.watchlists);
+      const allSyms = [...new Set(res.watchlists.flatMap((w) => w.symbols))];
+      if (allSyms.length > 0) {
+        const qRes = await quantEdgeApi.getQuotes(allSyms, "quantedge_sample");
+        const map: Record<string, QuoteRow> = {};
+        for (const q of qRes.quotes as unknown as QuoteRow[]) {
+          map[q.instrument_id] = q;
+        }
+        setQuotes(map);
+      }
+      if (res.watchlists.length > 0 && !activeId) setActiveId(res.watchlists[0].id);
+    } catch {
+      // Keep UI responsive offline
+    }
+  }, [activeId]);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listWatchlists()
+      .then(async (res) => {
+        if (!active) return;
+        setWatchlists(res.watchlists);
+        setActiveId((prev) =>
+          res.watchlists.some((w) => w.id === prev) ? prev : res.watchlists[0]?.id ?? "",
+        );
+        const allSyms = [...new Set(res.watchlists.flatMap((w) => w.symbols))];
+        if (allSyms.length > 0) {
+          const qRes = await quantEdgeApi.getQuotes(allSyms, "quantedge_sample").catch(() => ({ quotes: [] }));
+          if (!active) return;
+          const map: Record<string, QuoteRow> = {};
+          for (const q of qRes.quotes as unknown as QuoteRow[]) {
+            map[q.instrument_id] = q;
+          }
+          setQuotes(map);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
   const activeList = watchlists.find((w) => w.id === activeId) ?? watchlists[0];
+  const filteredSymbols = (activeList?.symbols ?? []).filter(
+    (s) => !search.trim() || s.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const candidates = AVAILABLE_SYMBOLS.filter((s) => !(activeList?.symbols ?? []).includes(s));
 
-  const rows = React.useMemo(() => {
-    if (!activeList) return [];
-    const q = search.trim().toLowerCase();
-    return activeList.symbols
-      .map((s) => getInstrument(s))
-      .filter((i): i is NonNullable<typeof i> => Boolean(i))
-      .filter(
-        (i) =>
-          !q ||
-          i.displaySymbol.toLowerCase().includes(q) ||
-          i.name.toLowerCase().includes(q),
-      );
-  }, [activeList, search]);
-
-  const candidates = React.useMemo(() => {
-    const q = addSearch.trim().toLowerCase();
-    return INSTRUMENTS.filter(
-      (i) =>
-        !activeList?.symbols.includes(i.symbol) &&
-        (!q ||
-          i.displaySymbol.toLowerCase().includes(q) ||
-          i.name.toLowerCase().includes(q)),
-    ).slice(0, 12);
-  }, [addSearch, activeList]);
-
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    const id = createWatchlist(newName, newDesc);
-    setActiveId(id);
-    setNewName("");
-    setNewDesc("");
-    setCreateOpen(false);
-    toast.success(`Created watchlist "${newName.trim()}"`);
+    try {
+      const created = await quantEdgeApi.createWatchlist({ name: newName.trim(), description: newDesc.trim() });
+      setNewName("");
+      setNewDesc("");
+      setCreateOpen(false);
+      setActiveId(created.id);
+      toast.success(`Created watchlist "${created.name}"`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create watchlist");
+    }
+  };
+
+  const handleDeleteList = async () => {
+    if (!activeList || watchlists.length <= 1) return;
+    try {
+      await quantEdgeApi.deleteWatchlist(activeList.id);
+      toast.info(`Deleted "${activeList.name}"`);
+      setActiveId("");
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete watchlist");
+    }
+  };
+
+  const handleAddSym = async (sym: string) => {
+    if (!activeList) return;
+    try {
+      await quantEdgeApi.addWatchlistSymbol(activeList.id, sym);
+      toast.success(`Added ${sym}`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add symbol");
+    }
+  };
+
+  const handleRemoveSym = async (sym: string) => {
+    if (!activeList) return;
+    try {
+      await quantEdgeApi.removeWatchlistSymbol(activeList.id, sym);
+      toast.info(`Removed ${sym}`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove symbol");
+    }
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Watchlists"
-        description="Track custom instrument universes with local frontend state."
-        badge={<StatusBadge label="Local State · Demo" tone="brand" />}
+        description={`Workspace-persisted NSE & BSE watchlists backed by live FastAPI quotes (${activeWorkspace.name}).`}
+        badge={<StatusBadge label="Backend-Persisted" tone="brand" dot />}
         actions={
           <>
+            <Button variant="outline" size="sm" onClick={() => void loadAll()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
               <Plus className="size-3.5" />
               New Watchlist
@@ -115,37 +215,19 @@ export default function WatchlistsPage() {
         </Tabs>
 
         {watchlists.length > 1 && activeList && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="text-negative hover:text-negative"
-            onClick={() => {
-              const next = watchlists.find((w) => w.id !== activeList.id);
-              deleteWatchlist(activeList.id);
-              if (next) setActiveId(next.id);
-              toast.info(`Deleted watchlist "${activeList.name}"`);
-            }}
-          >
+          <Button variant="ghost" size="xs" className="text-negative" onClick={() => void handleDeleteList()}>
             <Trash2 className="size-3.5" />
             Delete List
           </Button>
         )}
       </div>
 
-      <FilterBar
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Filter symbols in this watchlist..."
-      >
-        {activeList?.description && (
-          <span className="text-xs text-subtle">{activeList.description}</span>
-        )}
-      </FilterBar>
+      <FilterBar search={search} onSearchChange={setSearch} placeholder="Filter symbols in this watchlist..." />
 
-      {rows.length === 0 ? (
+      {filteredSymbols.length === 0 ? (
         <EmptyState
           title="No instruments in this watchlist"
-          description="Add Indian equities, US equities, ETFs, indices or crypto to monitor."
+          description="Add NSE/BSE equities or indices to monitor live quotes."
           action={
             <Button size="sm" onClick={() => setAddInstOpen(true)}>
               <Plus className="size-3.5" />
@@ -157,74 +239,38 @@ export default function WatchlistsPage() {
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border bg-surface-2/60 text-[11px] font-semibold tracking-wider text-subtle uppercase">
+              <tr className="border-b border-border bg-surface-2/60 text-[11px] font-semibold text-subtle uppercase">
                 <th className="px-3 py-2.5">Instrument</th>
-                <th className="px-3 py-2.5 text-right">Price</th>
-                <th className="px-3 py-2.5 text-right">1D Change</th>
-                <th className="px-3 py-2.5 text-right">1W Perf</th>
-                <th className="px-3 py-2.5 text-right">1M Perf</th>
+                <th className="px-3 py-2.5 text-right">Last Price (₹)</th>
+                <th className="px-3 py-2.5 text-right">Change %</th>
                 <th className="hidden px-3 py-2.5 text-right sm:table-cell">Volume</th>
                 <th className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
-              {rows.map((inst) => {
-                const perf1W = getPeriodChange(inst.symbol, 5);
-                const perf1M = getPeriodChange(inst.symbol, 21);
+              {filteredSymbols.map((sym) => {
+                const q = quotes[sym];
                 return (
-                  <tr key={inst.symbol} className="transition-colors hover:bg-surface-2/40">
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-foreground">{inst.displaySymbol}</span>
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-subtle">
-                          {inst.exchange}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-subtle">{inst.name}</div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-medium text-foreground num">
-                      {formatPrice(inst.price, inst.currency, inst.decimals)}
-                    </td>
+                  <tr key={sym} className="hover:bg-surface-2/50">
+                    <td className="px-3 py-2.5 font-semibold text-foreground">{sym}</td>
                     <td className="px-3 py-2.5 text-right num">
-                      <StatusBadge
-                        label={formatPercent(inst.changePct)}
-                        tone={inst.changePct >= 0 ? "positive" : "negative"}
-                      />
+                      {q ? formatPrice(q.last_price, "INR") : "—"}
                     </td>
-                    <td
-                      className={`px-3 py-2.5 text-right font-medium num ${
-                        perf1W >= 0 ? "text-positive" : "text-negative"
-                      }`}
-                    >
-                      {formatPercent(perf1W)}
-                    </td>
-                    <td
-                      className={`px-3 py-2.5 text-right font-medium num ${
-                        perf1M >= 0 ? "text-positive" : "text-negative"
-                      }`}
-                    >
-                      {formatPercent(perf1M)}
+                    <td className={`px-3 py-2.5 text-right font-medium num ${(q?.change_pct ?? 0) >= 0 ? "text-positive" : "text-negative"}`}>
+                      {q ? formatPercent(q.change_pct) : "—"}
                     </td>
                     <td className="hidden px-3 py-2.5 text-right text-muted-foreground num sm:table-cell">
-                      {inst.volume > 0 ? formatCompact(inst.volume) : "—"}
+                      {q?.volume ? formatCompact(q.volume) : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1">
+                      <div className="inline-flex items-center gap-1.5">
                         <Button variant="ghost" size="xs" asChild>
-                          <Link href={`/markets?symbol=${encodeURIComponent(inst.symbol)}`}>
-                            Chart
-                            <ArrowUpRight className="size-3" />
+                          <Link href="/backtesting">
+                            <ArrowUpRight className="size-3.5" />
+                            Backtest
                           </Link>
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          onClick={() => {
-                            removeSymbolFromWatchlist(activeList.id, inst.symbol);
-                            toast.info(`Removed ${inst.displaySymbol} from ${activeList.name}`);
-                          }}
-                          aria-label={`Remove ${inst.displaySymbol}`}
-                        >
+                        <Button variant="ghost" size="icon-xs" onClick={() => void handleRemoveSym(sym)}>
                           <Trash2 className="size-3.5 text-subtle hover:text-negative" />
                         </Button>
                       </div>
@@ -237,95 +283,45 @@ export default function WatchlistsPage() {
         </div>
       )}
 
-      {/* Add instrument modal */}
-      <Dialog open={addInstOpen} onOpenChange={setAddInstOpen}>
-        <DialogContent className="border-border bg-surface sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base">Add Instrument to {activeList?.name}</DialogTitle>
-            <DialogDescription className="text-xs">
-              Select from the demo instrument catalogue.
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={addSearch}
-            onChange={(e) => setAddSearch(e.target.value)}
-            placeholder="Search symbol or name (e.g. NVDA, TCS, GOLD)..."
-            className="h-8 bg-surface-2 text-xs"
-          />
-          <div className="max-h-72 divide-y divide-border/60 overflow-y-auto rounded-md border border-border">
-            {candidates.map((inst) => (
-              <div
-                key={inst.symbol}
-                className="flex items-center justify-between px-3 py-2 text-xs hover:bg-surface-2/60"
-              >
-                <div>
-                  <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
-                  <div className="text-[11px] text-subtle">{inst.name}</div>
-                </div>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    addSymbolToWatchlist(activeList.id, inst.symbol);
-                    toast.success(`Added ${inst.displaySymbol}`);
-                  }}
-                >
-                  <Plus className="size-3" />
-                  Add
-                </Button>
-              </div>
-            ))}
-            {candidates.length === 0 && (
-              <div className="p-4 text-center text-xs text-subtle">No matching instruments available.</div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create watchlist modal */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="border-border bg-surface sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base">Create Watchlist</DialogTitle>
+            <DialogTitle className="text-base">New Watchlist</DialogTitle>
             <DialogDescription className="text-xs">
-              Group instruments into a custom local watchlist.
+              Persisted inside workspace <strong>{activeWorkspace.name}</strong>.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="wl-name" className="text-xs">
-                Watchlist Name
-              </Label>
-              <Input
-                id="wl-name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. High-Beta Momentum"
-                className="h-8 bg-surface-2 text-xs"
-                required
-              />
+            <div className="space-y-1">
+              <Label className="text-xs">Name</Label>
+              <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Banking Alpha" className="h-8 bg-surface-2 text-xs" required />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="wl-desc" className="text-xs">
-                Description (optional)
-              </Label>
-              <Input
-                id="wl-desc"
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-                placeholder="Focus area or screening criteria"
-                className="h-8 bg-surface-2 text-xs"
-              />
+            <div className="space-y-1">
+              <Label className="text-xs">Description</Label>
+              <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Optional notes" className="h-8 bg-surface-2 text-xs" />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Create Watchlist
-              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button type="submit" size="sm">Create Watchlist</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={addInstOpen} onOpenChange={setAddInstOpen}>
+        <DialogContent className="border-border bg-surface sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base">Add Instrument</DialogTitle>
+            <DialogDescription className="text-xs">Select an NSE/BSE instrument to add to {activeList?.name}.</DialogDescription>
+          </DialogHeader>
+          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto py-1">
+            {candidates.map((sym) => (
+              <Button key={sym} variant="outline" size="sm" className="justify-start text-xs" onClick={() => void handleAddSym(sym)}>
+                <Plus className="size-3" />
+                {sym}
+              </Button>
+            ))}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

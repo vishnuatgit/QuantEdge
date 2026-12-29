@@ -1,313 +1,223 @@
 "use client";
 
 import * as React from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { RefreshCw } from "lucide-react";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
-import { MonthlyReturnsHeatmap } from "@/components/charts/monthly-heatmap";
 import { PerformanceChart } from "@/components/charts/performance-chart";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  getStrategyAttribution,
-  PORTFOLIO_EQUITY_CURVE,
-  PORTFOLIO_SUMMARY,
-} from "@/data/portfolio";
-import { annualReturns, monthlyReturns, simpleReturns } from "@/lib/analytics";
+import { quantEdgeApi, type BackendExperimentSummary, type PaperAccountSnapshot } from "@/lib/api-client";
 import { formatMoney, formatPercent, formatRatio } from "@/lib/format";
 
 export default function PerformancePage() {
-  const { strategies } = useQuantEdge();
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
+  const [ensemble, setEnsemble] = React.useState<Awaited<ReturnType<typeof quantEdgeApi.runEnsemble>> | null>(null);
+  const [experiments, setExperiments] = React.useState<BackendExperimentSummary[]>([]);
+  const [offline, setOffline] = React.useState(false);
 
-  const equitySeries = PORTFOLIO_EQUITY_CURVE;
+  const loadAll = React.useCallback(async () => {
+    try {
+      const [acct, ens, exps] = await Promise.all([
+        quantEdgeApi.getPaperAccount(),
+        quantEdgeApi.runEnsemble({ initial_capital: 1_000_000, start_date: "2026-06-28", end_date: "2026-12-28" }),
+        quantEdgeApi.listExperiments(),
+      ]);
+      setAccount(acct);
+      setEnsemble(ens);
+      setExperiments(exps.experiments);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([
+      quantEdgeApi.getPaperAccount(),
+      quantEdgeApi.runEnsemble({ initial_capital: 1_000_000, start_date: "2026-06-28", end_date: "2026-12-28" }),
+      quantEdgeApi.listExperiments(),
+    ])
+      .then(([acct, ens, exps]) => {
+        if (!active) return;
+        setAccount(acct);
+        setEnsemble(ens);
+        setExperiments(exps.experiments);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
   const dailyRets = React.useMemo(() => {
-    const vals = equitySeries.map((p) => p.equity);
-    const rets = simpleReturns(vals);
-    return rets.slice(-30).map((r, i) => ({
-      label: equitySeries[equitySeries.length - 30 + i]?.date ?? "",
-      value: r,
-    }));
-  }, [equitySeries]);
+    const curve = ensemble?.equity_curve ?? [];
+    const out: { label: string; value: number }[] = [];
+    for (let i = Math.max(1, curve.length - 30); i < curve.length; i++) {
+      const prev = curve[i - 1].equity;
+      out.push({ label: curve[i].date, value: prev > 0 ? curve[i].equity / prev - 1 : 0 });
+    }
+    return out;
+  }, [ensemble]);
 
-  const monthly = React.useMemo(
-    () => monthlyReturns(equitySeries.map((p) => ({ date: p.date, value: p.equity }))),
-    [equitySeries],
-  );
-
-  const annual = React.useMemo(
-    () => annualReturns(equitySeries.map((p) => ({ date: p.date, value: p.equity }))),
-    [equitySeries],
-  );
-
-  const benchAnnual = React.useMemo(
-    () => annualReturns(equitySeries.map((p) => ({ date: p.date, value: p.benchmark }))),
-    [equitySeries],
-  );
-
-  const attribution = React.useMemo(() => getStrategyAttribution(), []);
-
-  const first = equitySeries[0];
-  const last = equitySeries[equitySeries.length - 1];
-  const cumPortfolio = last.equity / first.equity - 1;
-  const cumBenchmark = last.benchmark / first.benchmark - 1;
-  const excess = cumPortfolio - cumBenchmark;
+  const ensRet = ensemble?.metrics?.total_return ?? 0;
+  const ensSharpe = ensemble?.metrics?.sharpe_ratio ?? 0;
+  const ensDd = ensemble?.metrics?.max_drawdown ?? 0;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Performance"
-        description="Cumulative, daily, monthly and annual performance with benchmark comparison and strategy attribution."
-        badge={<StatusBadge label="Simulated Returns" tone="brand" dot />}
+        title="Performance Attribution"
+        description={`Unified ₹10,00,000 paper account metrics, 3-strategy ensemble attribution vs NIFTY 50, and persisted backtest experiments (${activeWorkspace.name}).`}
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : "Live Backend Analytics · ₹10L INR"}
+            tone={offline ? "warning" : "brand"}
+            dot
+          />
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={() => void loadAll()}>
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </Button>
+        }
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="Cumulative Return"
-          value={formatPercent(cumPortfolio)}
-          delta={formatMoney(PORTFOLIO_SUMMARY.totalPnl, { compact: true, signed: true })}
-          deltaTone={cumPortfolio >= 0 ? "positive" : "negative"}
+          label="Live Paper Account Equity"
+          value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
+          delta={account ? formatPercent(account.total_return_pct) : "—"}
+          deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
         />
         <MetricCard
-          label="Benchmark (NIFTY 50)"
-          value={formatPercent(cumBenchmark)}
-          sublabel="Same window"
+          label="6M Ensemble Return (Sim)"
+          value={formatPercent(ensRet)}
+          delta={formatMoney((ensemble?.metrics?.final_equity ?? 1_000_000) - 1_000_000, { decimals: 0, signed: true })}
+          deltaTone={ensRet >= 0 ? "positive" : "negative"}
         />
-        <MetricCard
-          label="Excess Return (Active)"
-          value={formatPercent(excess)}
-          deltaTone={excess >= 0 ? "positive" : "negative"}
-          sublabel="Portfolio − Benchmark"
-        />
-        <MetricCard
-          label="Positive Months"
-          value={`${monthly.filter((m) => m.value > 0).length} / ${monthly.length}`}
-          sublabel={`${((monthly.filter((m) => m.value > 0).length / Math.max(monthly.length, 1)) * 100).toFixed(0)}% hit rate`}
-        />
+        <MetricCard label="Ensemble Sharpe Ratio" value={formatRatio(ensSharpe)} sublabel="Rf = 6.5% (India)" />
+        <MetricCard label="Ensemble Max Drawdown" value={formatPercent(ensDd)} deltaTone="negative" />
       </div>
 
-      {/* Cumulative vs Benchmark */}
-      <Card className="border-border bg-card">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">
-            Cumulative Performance vs Benchmark (Simulated)
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Inception-to-date equity curve compared with rebased NIFTY 50
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <EquityCurveChart data={equitySeries} currency="INR" showBenchmark height={290} />
-        </CardContent>
-      </Card>
-
-      <Tabs defaultValue="daily" className="space-y-3">
-        <TabsList className="bg-surface-2">
-          <TabsTrigger value="daily" className="text-xs">
-            Daily Returns (30D)
-          </TabsTrigger>
-          <TabsTrigger value="monthly" className="text-xs">
-            Monthly Heatmap
-          </TabsTrigger>
-          <TabsTrigger value="annual" className="text-xs">
-            Annual Performance
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="daily">
-          <Card className="border-border bg-card">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold">Daily Returns — Last 30 Sessions</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <PerformanceChart data={dailyRets} variant="bar" valueFormat="percent" isDateLabel height={240} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="monthly">
-          <Card className="border-border bg-card">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold">Calendar Month Returns</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <MonthlyReturnsHeatmap data={monthly} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="annual">
-          <Card className="border-border bg-card">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold">Annual Performance Comparison</CardTitle>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border text-[11px] font-semibold tracking-wider text-subtle uppercase">
-                    <th className="px-3 py-2">Calendar Year</th>
-                    <th className="px-3 py-2 text-right">Portfolio (Sim)</th>
-                    <th className="px-3 py-2 text-right">NIFTY 50 (Sim)</th>
-                    <th className="px-3 py-2 text-right">Active Spread</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {annual.map((a) => {
-                    const bm = benchAnnual.find((b) => b.year === a.year)?.value ?? 0;
-                    const spread = a.value - bm;
-                    return (
-                      <tr key={a.year}>
-                        <td className="px-3 py-2.5 font-semibold text-foreground num">{a.year}</td>
-                        <td
-                          className={`px-3 py-2.5 text-right font-semibold num ${
-                            a.value >= 0 ? "text-positive" : "text-negative"
-                          }`}
-                        >
-                          {formatPercent(a.value)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-muted-foreground num">
-                          {formatPercent(bm)}
-                        </td>
-                        <td
-                          className={`px-3 py-2.5 text-right font-medium num ${
-                            spread >= 0 ? "text-positive" : "text-negative"
-                          }`}
-                        >
-                          {formatPercent(spread)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Strategy Comparison + Attribution */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="border-border bg-card xl:col-span-6">
+        <Card className="border-border bg-card xl:col-span-7">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Strategy Comparison (Simulated Return)</CardTitle>
-            <CardDescription className="text-xs">
-              Historical demonstration return across all strategies in the workspace
-            </CardDescription>
+            <CardTitle className="text-sm font-semibold">6-Month ₹10L Multi-Strategy Ensemble vs NIFTY 50</CardTitle>
+            <CardDescription className="text-xs">{ensemble?.methodology ?? "Next-bar-open event-driven simulation"}</CardDescription>
           </CardHeader>
-          <CardContent className="h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={strategies.slice(0, 7).map((s) => ({
-                  name: s.name.split(" ").slice(0, 2).join(" "),
-                  value: s.simulatedReturn,
-                  sharpe: s.sharpe,
-                }))}
-                layout="vertical"
-                margin={{ top: 4, right: 16, left: 16, bottom: 4 }}
-              >
-                <CartesianGrid stroke="#27364b" strokeDasharray="3 3" strokeOpacity={0.5} horizontal={false} />
-                <XAxis
-                  type="number"
-                  tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`}
-                  tick={{ fill: "#718096", fontSize: 11 }}
-                  axisLine={{ stroke: "#27364b" }}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  tick={{ fill: "#a5b4c7", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={118}
-                />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const row = payload[0].payload as { name: string; value: number; sharpe: number };
-                    return (
-                      <div className="rounded-md border border-border bg-popover/95 px-2.5 py-1.5 text-xs shadow-lg num">
-                        <div className="font-semibold text-foreground">{row.name}</div>
-                        <div className="text-positive">Return: {formatPercent(row.value)}</div>
-                        <div className="text-muted-foreground">Sharpe: {formatRatio(row.sharpe)}</div>
-                      </div>
-                    );
-                  }}
-                />
-                <Bar dataKey="value" radius={[0, 4, 4, 0]} isAnimationActive={false}>
-                  {strategies.slice(0, 7).map((s) => (
-                    <Cell key={s.id} fill={s.simulatedReturn >= 0 ? "#54d6c4" : "#f16c75"} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          <CardContent>
+            {ensemble?.equity_curve?.length ? (
+              <EquityCurveChart data={ensemble.equity_curve} currency="INR" showBenchmark height={270} />
+            ) : (
+              <div className="py-16 text-center text-xs text-muted-foreground">Loading ensemble performance curve...</div>
+            )}
           </CardContent>
         </Card>
 
-        <Card className="border-border bg-card xl:col-span-6">
+        <Card className="border-border bg-card xl:col-span-5">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Performance Attribution</CardTitle>
-            <CardDescription className="text-xs">
-              Unrealized P&amp;L contribution by active strategy sleeve
-            </CardDescription>
+            <CardTitle className="text-sm font-semibold">Daily Returns — Last 30 Sessions</CardTitle>
+            <CardDescription className="text-xs">Ensemble simulated session returns</CardDescription>
           </CardHeader>
-          <CardContent className="overflow-x-auto">
+          <CardContent>
+            <PerformanceChart data={dailyRets} variant="bar" valueFormat="percent" isDateLabel height={270} />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 3-Sleeve Attribution */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">Strategy Sleeve Attribution</CardTitle>
+          <CardDescription className="text-xs">{ensemble?.disclaimer ?? "Illustrative statistical simulation"}</CardDescription>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-border text-[11px] text-subtle uppercase">
+                <th className="py-2">Sleeve</th>
+                <th className="py-2 text-right">Weight</th>
+                <th className="py-2 text-right">Allocated (₹)</th>
+                <th className="py-2 text-right">Ending (₹)</th>
+                <th className="py-2 text-right">Net P&amp;L (₹)</th>
+                <th className="py-2 text-right">Return %</th>
+                <th className="py-2 text-right">Sharpe</th>
+                <th className="py-2 text-right">Max DD</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {(ensemble?.sleeves ?? []).map((s) => (
+                <tr key={s.strategy_key}>
+                  <td className="py-2 font-semibold text-foreground">{s.name}</td>
+                  <td className="py-2 text-right num">{s.weight_pct}%</td>
+                  <td className="py-2 text-right num">{formatMoney(s.allocated_capital_inr, { decimals: 0 })}</td>
+                  <td className="py-2 text-right num">{formatMoney(s.ending_equity_inr, { decimals: 0 })}</td>
+                  <td className={`py-2 text-right font-medium num ${s.net_pnl_inr >= 0 ? "text-positive" : "text-negative"}`}>
+                    {formatMoney(s.net_pnl_inr, { decimals: 0, signed: true })}
+                  </td>
+                  <td className={`py-2 text-right num ${s.total_return >= 0 ? "text-positive" : "text-negative"}`}>
+                    {formatPercent(s.total_return)}
+                  </td>
+                  <td className="py-2 text-right num">{formatRatio(s.sharpe_ratio)}</td>
+                  <td className="py-2 text-right text-negative num">{formatPercent(s.max_drawdown)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      {/* Persisted Workspace Experiments */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">Saved Workspace Backtest Runs ({experiments.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {experiments.length === 0 ? (
+            <div className="py-6 text-center text-xs text-muted-foreground">No backtest runs saved in this workspace yet.</div>
+          ) : (
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-border text-[11px] font-semibold tracking-wider text-subtle uppercase">
-                  <th className="px-2 py-2">Strategy Sleeve</th>
-                  <th className="px-2 py-2 text-right">Weight</th>
-                  <th className="px-2 py-2 text-right">Return</th>
-                  <th className="px-2 py-2 text-right">P&amp;L (INR)</th>
-                  <th className="px-2 py-2 text-right">Contrib.</th>
+                <tr className="border-b border-border text-[11px] text-subtle uppercase">
+                  <th className="py-2">Run ID</th>
+                  <th className="py-2">Strategy</th>
+                  <th className="py-2">Instrument</th>
+                  <th className="py-2">Source</th>
+                  <th className="py-2 text-right">Return</th>
+                  <th className="py-2 text-right">Sharpe</th>
+                  <th className="py-2 text-right">Trades</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {attribution.map((row) => (
-                  <tr key={row.strategyId}>
-                    <td className="px-2 py-2.5">
-                      <div className="font-medium text-foreground">{row.name}</div>
-                      <div className="text-[10px] text-subtle">{row.category}</div>
+                {experiments.slice(0, 10).map((e) => (
+                  <tr key={e.run_id}>
+                    <td className="py-2 font-mono text-[11px]">{e.run_id}</td>
+                    <td className="py-2 font-medium text-foreground">{e.strategy_name}</td>
+                    <td className="py-2">{e.instrument_id}</td>
+                    <td className="py-2"><StatusBadge label={e.data_source_type} tone={e.data_source_type === "IMPORTED" ? "positive" : "neutral"} /></td>
+                    <td className={`py-2 text-right num ${(e.metrics.total_return ?? 0) >= 0 ? "text-positive" : "text-negative"}`}>
+                      {formatPercent(e.metrics.total_return ?? 0)}
                     </td>
-                    <td className="px-2 py-2.5 text-right text-muted-foreground num">
-                      {formatPercent(row.weight, { signed: false, decimals: 1 })}
-                    </td>
-                    <td
-                      className={`px-2 py-2.5 text-right font-medium num ${
-                        row.returnPct >= 0 ? "text-positive" : "text-negative"
-                      }`}
-                    >
-                      {formatPercent(row.returnPct)}
-                    </td>
-                    <td
-                      className={`px-2 py-2.5 text-right font-semibold num ${
-                        row.pnl >= 0 ? "text-positive" : "text-negative"
-                      }`}
-                    >
-                      {formatMoney(row.pnl, { decimals: 0, signed: true })}
-                    </td>
-                    <td className="px-2 py-2.5 text-right text-primary num">
-                      {formatPercent(row.contributionPct)}
-                    </td>
+                    <td className="py-2 text-right num">{formatRatio(e.metrics.sharpe_ratio ?? 0)}</td>
+                    <td className="py-2 text-right num">{e.trades_count}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </CardContent>
-        </Card>
-      </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
