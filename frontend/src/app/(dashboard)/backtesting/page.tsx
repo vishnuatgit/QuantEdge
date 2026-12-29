@@ -346,8 +346,9 @@ function BacktestingContent() {
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Initial Capital (INR)</Label>
+            <Label htmlFor="bt-initial-capital" className="text-xs">Initial Capital (INR)</Label>
             <Input
+              id="bt-initial-capital"
               type="number"
               step={100000}
               value={startingCapital}
@@ -402,8 +403,9 @@ function BacktestingContent() {
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Slippage (bps)</Label>
+            <Label htmlFor="bt-slippage" className="text-xs">Slippage (bps)</Label>
             <Input
+              id="bt-slippage"
               type="number"
               value={slippageBps}
               onChange={(e) => setSlippageBps(Math.max(0, Number(e.target.value) || 0))}

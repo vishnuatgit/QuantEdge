@@ -134,32 +134,36 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label className="text-xs">Display Name</Label>
+                <Label htmlFor="set-display-name" className="text-xs">Display Name</Label>
                 <Input
+                  id="set-display-name"
                   value={settings.displayName}
                   onChange={(e) => updateSettings({ displayName: e.target.value })}
                   className="h-8 bg-surface-2 text-xs"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Email</Label>
+                <Label htmlFor="set-email" className="text-xs">Email</Label>
                 <Input
+                  id="set-email"
                   value={settings.email}
                   onChange={(e) => updateSettings({ email: e.target.value })}
                   className="h-8 bg-surface-2 text-xs"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Organization</Label>
+                <Label htmlFor="set-org" className="text-xs">Organization</Label>
                 <Input
+                  id="set-org"
                   value={settings.organization}
                   onChange={(e) => updateSettings({ organization: e.target.value })}
                   className="h-8 bg-surface-2 text-xs"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Role</Label>
+                <Label htmlFor="set-role" className="text-xs">Role</Label>
                 <Input
+                  id="set-role"
                   value={settings.role}
                   onChange={(e) => updateSettings({ role: e.target.value })}
                   className="h-8 bg-surface-2 text-xs"
@@ -223,6 +227,7 @@ export default function SettingsPage() {
                   <div className="text-[11px] text-subtle">Disable subtle UI transitions</div>
                 </div>
                 <Switch
+                  aria-label="Reduce Motion"
                   checked={settings.reduceMotion}
                   onCheckedChange={(reduceMotion) => updateSettings({ reduceMotion })}
                 />
@@ -236,6 +241,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <Switch
+                  aria-label="Show Demo or Simulated Banner"
                   checked={settings.showDemoBanner}
                   onCheckedChange={(showDemoBanner) => updateSettings({ showDemoBanner })}
                 />
@@ -281,6 +287,7 @@ export default function SettingsPage() {
                     <div className="text-[11px] text-subtle">Show benchmark line by default</div>
                   </div>
                   <Switch
+                    aria-label="Overlay NIFTY 50 Benchmark"
                     checked={settings.dashboard.showBenchmark}
                     onCheckedChange={(showBenchmark) =>
                       updateDashboardSettings({ showBenchmark })
@@ -299,6 +306,7 @@ export default function SettingsPage() {
                     >
                       <span className="text-foreground">{sec.label}</span>
                       <Switch
+                        aria-label={`Show ${sec.label}`}
                         checked={settings.dashboard.sections[sec.key]}
                         onCheckedChange={(checked) =>
                           updateDashboardSettings({
@@ -341,6 +349,7 @@ export default function SettingsPage() {
                 >
                   <span className="font-medium text-foreground">{item.label}</span>
                   <Switch
+                    aria-label={item.label}
                     checked={settings.notifications[item.key]}
                     onCheckedChange={(checked) =>
                       updateNotificationSettings({ [item.key]: checked })

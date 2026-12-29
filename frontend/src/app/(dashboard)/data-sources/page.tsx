@@ -381,8 +381,9 @@ export default function DataSourcesPage() {
         <CardContent className="space-y-3">
           <form onSubmit={handleBhavcopyUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="space-y-1 sm:col-span-2">
-              <Label className="text-xs">Bhavcopy CSV File</Label>
+              <Label htmlFor="ds-bhav-file" className="text-xs">Bhavcopy CSV File</Label>
               <Input
+                id="ds-bhav-file"
                 type="file"
                 accept=".csv,text/csv"
                 onChange={(e) => setBhavFile(e.target.files?.[0] ?? null)}
@@ -391,8 +392,9 @@ export default function DataSourcesPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs">Trade Date (legacy BSE only)</Label>
+              <Label htmlFor="ds-bhav-date" className="text-xs">Trade Date (legacy BSE only)</Label>
               <Input
+                id="ds-bhav-date"
                 type="date"
                 value={tradeDate}
                 onChange={(e) => setTradeDate(e.target.value)}
@@ -491,8 +493,9 @@ export default function DataSourcesPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs">CSV File</Label>
+              <Label htmlFor="ds-ohlcv-file" className="text-xs">CSV File</Label>
               <Input
+                id="ds-ohlcv-file"
                 type="file"
                 accept=".csv,text/csv"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}

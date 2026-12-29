@@ -673,8 +673,9 @@ export default function ExecutionCenterPage() {
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <div className={orderType === "LIMIT" ? "space-y-1" : "col-span-2 space-y-1"}>
-                    <Label className="text-xs">Quantity</Label>
+                    <Label htmlFor="exec-quantity" className="text-xs">Quantity</Label>
                     <Input
+                      id="exec-quantity"
                       type="number"
                       min={1}
                       value={quantity}
@@ -684,8 +685,9 @@ export default function ExecutionCenterPage() {
                   </div>
                   {orderType === "LIMIT" && (
                     <div className="space-y-1">
-                      <Label className="text-xs">Limit Price (₹)</Label>
+                      <Label htmlFor="exec-limit-price" className="text-xs">Limit Price (₹)</Label>
                       <Input
+                        id="exec-limit-price"
                         type="number"
                         step="0.05"
                         value={limitPrice}

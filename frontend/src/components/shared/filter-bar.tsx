@@ -28,6 +28,7 @@ export function FilterBar({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={placeholder}
           className="h-8 border-border bg-surface-2 pl-8 pr-7 text-xs"
         />
         {search && (
