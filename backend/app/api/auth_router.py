@@ -20,12 +20,20 @@ from app.accounting.ledger import get_or_create_default_account
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.iam.auth import (
+    RefreshTokenReuseError,
+    check_login_lockout,
+    clear_login_failures,
     create_access_token,
     create_refresh_session,
+    decode_access_token,
     hash_password,
+    record_login_failure,
+    revoke_access_token,
     revoke_all_user_sessions,
     revoke_refresh_session,
+    revoke_user_access_tokens,
     rotate_refresh_session,
+    validate_password_strength,
     verify_password,
 )
 from app.iam.rbac import record_audit_log, resolve_auth_context, resolve_request_auth
@@ -139,6 +147,10 @@ def register(
     email_norm = payload.email.strip().lower()
     if "@" not in email_norm:
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    try:
+        validate_password_strength(payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     existing = db.scalar(select(UserModel).where(UserModel.email == email_norm))
     if existing is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -217,23 +229,46 @@ def login(
     db: Session = Depends(get_db),
 ):
     email_norm = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    locked_for = check_login_lockout(email_norm, client_ip)
+    if locked_for is not None:
+        record_audit_log(
+            db,
+            workspace_id="global",
+            actor_user_id="anonymous",
+            actor_role="unknown",
+            action="auth:login_locked",
+            resource_type="auth",
+            outcome="DENIED",
+            details={"email": email_norm, "retry_after_seconds": locked_for},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=423,
+            detail=f"Account temporarily locked after repeated failed attempts. Retry in {locked_for}s.",
+            headers={"Retry-After": str(locked_for)},
+        )
+
     user = db.scalar(select(UserModel).where(UserModel.email == email_norm))
     if user is None or not verify_password(payload.password, user.password_hash):
+        failures = record_login_failure(email_norm, client_ip)
         record_audit_log(
             db,
             workspace_id="global",
             actor_user_id=user.id if user else "anonymous",
             actor_role="unknown",
-            action="auth:login",
+            action="auth:login_failed",
             resource_type="auth",
             outcome="DENIED",
-            details={"email": email_norm},
+            details={"email": email_norm, "failure_count": failures},
         )
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     if user.is_suspended:
         raise HTTPException(status_code=403, detail="This user account is suspended.")
+
+    clear_login_failures(email_norm, client_ip)
 
     ws_id = _default_workspace_for_user(db, user)
     raw_refresh, _ = create_refresh_session(
@@ -266,9 +301,24 @@ def refresh(
     token = (payload.refresh_token if payload and payload.refresh_token else None) or qe_refresh_token
     if not token:
         raise HTTPException(status_code=401, detail="No active refresh session cookie found.")
-    user, new_raw, _ = rotate_refresh_session(
-        db, token, user_agent=request.headers.get("user-agent", "")
-    )
+    try:
+        user, new_raw, _ = rotate_refresh_session(
+            db, token, user_agent=request.headers.get("user-agent", "")
+        )
+    except RefreshTokenReuseError as exc:
+        record_audit_log(
+            db,
+            workspace_id="global",
+            actor_user_id=exc.user_id,
+            actor_role="compromised_session",
+            action="security:refresh_token_reuse_detected",
+            resource_type="refresh_token",
+            resource_id=exc.user_id,
+            outcome="DENIED",
+            details={"mitigation": "revoked_all_sessions_and_access_tokens"},
+        )
+        db.commit()
+        raise
     ws_id = _default_workspace_for_user(db, user)
     _set_refresh_cookie(response, new_raw)
     return _build_auth_response(db, user, ws_id)
@@ -277,12 +327,22 @@ def refresh(
 @auth_router.post("/logout")
 def logout(
     response: Response,
+    authorization: str | None = Header(default=None, alias="Authorization"),
     qe_refresh_token: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
 ):
+    access_revoked = False
+    if authorization and authorization.lower().startswith("bearer "):
+        try:
+            claims = decode_access_token(authorization[7:].strip())
+            if claims.get("jti"):
+                revoke_access_token(str(claims["jti"]), int(claims.get("exp", 0)))
+                access_revoked = True
+        except HTTPException:
+            pass
     revoked = revoke_refresh_session(db, qe_refresh_token or "")
     _clear_refresh_cookie(response)
-    return {"logged_out": True, "session_revoked": revoked}
+    return {"logged_out": True, "session_revoked": revoked, "access_token_revoked": access_revoked}
 
 
 @auth_router.get("/sessions")
@@ -358,10 +418,16 @@ def change_password(
             detail="New password must differ from your current password.",
         )
 
+    try:
+        validate_password_strength(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     ctx.user.password_hash = hash_password(payload.new_password)
     revoked_count = 0
     if payload.revoke_other_sessions:
         revoked_count = revoke_all_user_sessions(db, ctx.user.id)
+        revoke_user_access_tokens(ctx.user.id)
 
     raw_refresh, _ = create_refresh_session(
         db, ctx.user.id, user_agent=request.headers.get("user-agent", "")
@@ -431,5 +497,6 @@ def revoke_all(
         db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
     )
     count = revoke_all_user_sessions(db, ctx.user.id)
+    revoke_user_access_tokens(ctx.user.id)
     _clear_refresh_cookie(response)
     return {"revoked_sessions": count}

@@ -11,6 +11,8 @@ Security principles:
 
 from dataclasses import dataclass
 from decimal import Decimal
+import hashlib
+import json
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -380,6 +382,21 @@ def seed_iam(db: Session) -> None:
     db.commit()
 
 
+def _compute_audit_hash(
+    prev_hash: str,
+    workspace_id: str,
+    actor_user_id: str,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    outcome: str,
+    payload: dict,
+) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    material = f"{prev_hash}|{workspace_id}|{actor_user_id}|{action}|{resource_type}|{resource_id or ''}|{outcome}|{canonical}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def record_audit_log(
     db: Session,
     workspace_id: str,
@@ -391,6 +408,22 @@ def record_audit_log(
     outcome: str = "ALLOWED",
     details: dict | None = None,
 ) -> None:
+    payload = {k: v for k, v in (details or {}).items() if k not in {"_chain_prev", "_chain_hash"}}
+    prev_row = db.scalar(
+        select(AuditLogModel)
+        .where(AuditLogModel.workspace_id == workspace_id)
+        .order_by(AuditLogModel.id.desc())
+        .limit(1)
+    )
+    prev_hash = (
+        str((prev_row.details or {}).get("_chain_hash") or ("0" * 64))
+        if prev_row is not None
+        else "0" * 64
+    )
+    chain_hash = _compute_audit_hash(
+        prev_hash, workspace_id, actor_user_id, action, resource_type, resource_id, outcome, payload
+    )
+    stored_details = {**payload, "_chain_prev": prev_hash, "_chain_hash": chain_hash}
     db.add(
         AuditLogModel(
             workspace_id=workspace_id,
@@ -400,10 +433,62 @@ def record_audit_log(
             resource_type=resource_type,
             resource_id=resource_id,
             outcome=outcome,
-            details=details or {},
+            details=stored_details,
         )
     )
     db.flush()
+
+
+def verify_audit_log_chain(db: Session, workspace_id: str) -> dict:
+    """Verify SHA-256 tamper-evident hash chain across audit log rows for a workspace."""
+    rows = list(
+        db.scalars(
+            select(AuditLogModel)
+            .where(AuditLogModel.workspace_id == workspace_id)
+            .order_by(AuditLogModel.id.asc())
+        )
+    )
+    chained_count = 0
+    prev_expected = "0" * 64
+    first_broken_id: int | None = None
+    latest_hash = "0" * 64
+
+    for row in rows:
+        det = row.details or {}
+        stored_hash = det.get("_chain_hash")
+        stored_prev = det.get("_chain_prev")
+        if not stored_hash or not stored_prev:
+            # Legacy pre-chain row; skip without breaking newer chain segments
+            continue
+        chained_count += 1
+        payload = {k: v for k, v in det.items() if k not in {"_chain_prev", "_chain_hash"}}
+        recomputed = _compute_audit_hash(
+            stored_prev,
+            row.workspace_id,
+            row.actor_user_id,
+            row.action,
+            row.resource_type,
+            row.resource_id,
+            row.outcome,
+            payload,
+        )
+        if chained_count > 1 and stored_prev != prev_expected:
+            first_broken_id = row.id
+            break
+        if stored_hash != recomputed:
+            first_broken_id = row.id
+            break
+        prev_expected = stored_hash
+        latest_hash = stored_hash
+
+    return {
+        "workspace_id": workspace_id,
+        "total_entries": len(rows),
+        "chained_entries": chained_count,
+        "intact": first_broken_id is None,
+        "first_broken_id": first_broken_id,
+        "latest_hash": latest_hash,
+    }
 
 
 def resolve_auth_context(

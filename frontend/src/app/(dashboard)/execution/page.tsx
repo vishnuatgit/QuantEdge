@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { API_BASE_URL, quantEdgeApi, type BackendPaperWorkerStatus, type PaperAccountSnapshot } from "@/lib/api-client";
+import { API_BASE_URL, quantEdgeApi, type BackendOrderPreviewResponse, type BackendPaperWorkerStatus, type PaperAccountSnapshot } from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 const NSE_CASH_SYMBOLS = [
@@ -67,6 +67,32 @@ export default function ExecutionCenterPage() {
   const [quantity, setQuantity] = React.useState(25);
   const [limitPrice, setLimitPrice] = React.useState("");
   const [refPrice, setRefPrice] = React.useState<number | null>(null);
+  const [preview, setPreview] = React.useState<BackendOrderPreviewResponse | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    const numLimit = Number(limitPrice);
+    const timer = setTimeout(() => {
+      quantEdgeApi
+        .previewPaperOrder({
+          instrument_id: instrumentId,
+          side,
+          order_type: orderType,
+          quantity: Math.max(1, quantity),
+          limit_price: orderType === "LIMIT" && numLimit > 0 ? numLimit : undefined,
+        })
+        .then((res) => {
+          if (active) setPreview(res);
+        })
+        .catch(() => {
+          if (active) setPreview(null);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [instrumentId, side, orderType, quantity, limitPrice, activeWorkspace.id, activeUserId]);
 
   React.useEffect(() => {
     let active = true;
@@ -750,16 +776,47 @@ export default function ExecutionCenterPage() {
               </div>
 
               {estimatedOrderValue !== null && (
-                <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface-2/60 px-2.5 py-1.5 text-[11px]">
-                  <span className="text-subtle">Estimated Order Value</span>
-                  <span className="font-semibold text-foreground num">
-                    {formatMoney(estimatedOrderValue, { decimals: 2 })}
-                    {equityPct !== null && (
-                      <span className="ml-1.5 font-normal text-muted-foreground">
-                        ({equityPct.toFixed(1)}% of equity)
-                      </span>
-                    )}
-                  </span>
+                <div className="space-y-1.5 rounded-md border border-border/60 bg-surface-2/60 p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-subtle">Estimated Order Value</span>
+                    <span className="font-semibold text-foreground num">
+                      {formatMoney(preview?.order_notional_inr ?? estimatedOrderValue, { decimals: 2 })}
+                      {equityPct !== null && (
+                        <span className="ml-1.5 font-normal text-muted-foreground">
+                          ({equityPct.toFixed(1)}% of equity)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  {preview && (
+                    <>
+                      <div className="flex items-center justify-between text-[10px] text-muted-foreground num">
+                        <span>Statutory Costs (Brk + STT + GST + Stamp)</span>
+                        <span className="text-foreground">
+                          {formatMoney(preview.cost_breakdown.total, { decimals: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-muted-foreground num">
+                        <span>Projected Exposure</span>
+                        <span className="text-foreground">
+                          {(preview.projected_exposure_pct * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-border/50 pt-1.5">
+                        <span className="text-[10px] text-subtle">Pre-Trade Risk Check</span>
+                        <StatusBadge
+                          label={preview.approved ? "PASS" : "BLOCKED"}
+                          tone={preview.approved ? "positive" : "negative"}
+                          dot
+                        />
+                      </div>
+                      {!preview.approved && preview.rejection_reason && (
+                        <p className="text-[10px] leading-snug text-negative">
+                          {preview.rejection_reason}
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
 

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.accounting.costs import calculate_equity_costs
 from app.accounting.ledger import compute_account_snapshot, get_workspace_account
 from app.accounting.statements import (
     render_executions_statement_csv,
@@ -30,6 +31,7 @@ from app.iam.rbac import (
     record_audit_log,
     require_any_permission,
     require_permission,
+    verify_audit_log_chain,
 )
 from app.market_data.base import DataUnavailableError
 from app.market_data.bhavcopy_importer import import_bhavcopy_csv
@@ -49,7 +51,11 @@ from app.models.entities import (
     PaperPositionModel,
     StrategyModel,
 )
-from app.risk.manager import compute_portfolio_risk_analytics
+from app.risk.manager import (
+    RiskCheckFailedError,
+    compute_portfolio_risk_analytics,
+    validate_pre_trade_risk,
+)
 from app.strategies.engine import validate_lifecycle_transition
 
 router = APIRouter(prefix="/api/v1")
@@ -1479,3 +1485,136 @@ def delete_journal_entry(
     db.delete(entry)
     db.commit()
     return {"id": entry_id, "deleted": True}
+
+
+# --------------------- Pre-Trade Preview & Security Layer ---------------------
+
+
+class OrderPreviewRequest(BaseModel):
+    instrument_id: str
+    side: str = Field(..., pattern="^(BUY|SELL)$")
+    order_type: str = Field(default="MARKET")
+    quantity: int = Field(..., gt=0)
+    limit_price: float | None = None
+    provider_id: str = "quantedge_sample"
+
+
+@router.post("/paper/orders/preview")
+def preview_paper_order(
+    payload: OrderPreviewRequest,
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    """Estimate itemized Indian statutory costs & run pre-trade risk checks without placing an order."""
+    account = get_workspace_account(db, ctx.workspace_id)
+    exchange = payload.instrument_id.split(":")[0].upper() if ":" in payload.instrument_id else "NSE"
+
+    ref_price: Decimal | None = None
+    if payload.order_type.upper() == "LIMIT" and payload.limit_price and payload.limit_price > 0:
+        ref_price = Decimal(str(payload.limit_price))
+    else:
+        try:
+            q_res = get_provider(payload.provider_id).get_quotes([payload.instrument_id])
+            if q_res and q_res[0].last_price > 0:
+                ref_price = Decimal(str(q_res[0].last_price))
+        except Exception:
+            ref_price = None
+
+    if ref_price is None or ref_price <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to determine a valid reference price for {payload.instrument_id}.",
+        )
+
+    notional = ref_price * Decimal(payload.quantity)
+    costs = calculate_equity_costs(notional=notional, side=payload.side, exchange=exchange)
+    snapshot = compute_account_snapshot(db, account)
+    total_equity = Decimal(str(snapshot["total_equity"]))
+
+    approved = True
+    rejection_reason: str | None = None
+    try:
+        validate_pre_trade_risk(
+            db=db,
+            account=account,
+            instrument_id=payload.instrument_id,
+            side=payload.side,
+            quantity=payload.quantity,
+            reference_price=ref_price,
+            estimated_cost=costs.total,
+        )
+    except RiskCheckFailedError as exc:
+        approved = False
+        rejection_reason = str(exc)
+
+    total_cash_required = notional + costs.total if payload.side.upper() == "BUY" else Decimal("0.00")
+    if payload.side.upper() == "BUY":
+        projected_mv = Decimal(str(snapshot["market_value"])) + notional
+        remaining_cash = account.available_cash - total_cash_required
+    else:
+        projected_mv = max(Decimal("0.00"), Decimal(str(snapshot["market_value"])) - notional)
+        remaining_cash = account.available_cash + notional - costs.total
+
+    projected_exposure = float(projected_mv / total_equity) if total_equity > 0 else 0.0
+
+    return {
+        "instrument_id": payload.instrument_id,
+        "exchange": exchange,
+        "side": payload.side.upper(),
+        "order_type": payload.order_type.upper(),
+        "quantity": payload.quantity,
+        "reference_price": float(ref_price),
+        "order_notional_inr": float(notional),
+        "cost_breakdown": costs.to_dict(),
+        "total_cash_required_inr": float(total_cash_required),
+        "remaining_cash_inr": float(remaining_cash),
+        "projected_exposure_pct": round(projected_exposure, 4),
+        "approved": approved,
+        "rejection_reason": rejection_reason,
+    }
+
+
+@router.get("/admin/audit-logs/verify")
+def verify_workspace_audit_chain(
+    ctx: AuthContext = Depends(require_permission("audit:read")),
+    db: Session = Depends(get_db),
+):
+    """Verify the SHA-256 tamper-evident hash chain across this workspace's audit logs."""
+    return verify_audit_log_chain(db, ctx.workspace_id)
+
+
+@router.get("/security/posture")
+def get_security_posture(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    """Return active defense-in-depth security layers & live workspace audit-chain integrity."""
+    settings = get_settings()
+    chain = verify_audit_log_chain(db, ctx.workspace_id)
+    return {
+        "app_version": settings.app_version,
+        "app_env": settings.app_env,
+        "workspace_id": ctx.workspace_id,
+        "layers": [
+            {"id": "password_hashing", "name": "scrypt Password Hashing + Complexity Policy", "status": "ACTIVE"},
+            {"id": "jwt_jti", "name": "HS256 JWT (iss/aud/jti) + Instant Logout Revocation", "status": "ACTIVE"},
+            {"id": "refresh_rotation", "name": "HttpOnly Rotating Refresh Cookies + Replay Theft Detection", "status": "ACTIVE"},
+            {"id": "brute_force_lockout", "name": "Failed-Login Lockout (5 fails / 15 min -> HTTP 423)", "status": "ACTIVE"},
+            {"id": "rate_limiting", "name": "Tiered Sliding-Window Rate Limiter (25 / 120 / 600 rpm)", "status": "ACTIVE"},
+            {"id": "payload_limit", "name": "Request Payload DoS Guard (1 MB API / 10 MB CSV -> HTTP 413)", "status": "ACTIVE"},
+            {"id": "csrf_owasp", "name": "CSRF Origin Policy + OWASP Headers (CSP, COOP, CORP, nosniff)", "status": "ACTIVE" if settings.csrf_protect_origins else "RELAXED"},
+            {"id": "strict_prod_auth", "name": "Demo Header Auth Disabled (Strict Bearer JWT)", "status": "ACTIVE" if not settings.allow_demo_header_auth else "DEV_COMPAT"},
+            {"id": "hsts_secure_cookie", "name": "HSTS + Secure Refresh Cookies (HTTPS)", "status": "ACTIVE" if settings.cookie_secure else "LOCAL_HTTP"},
+            {"id": "audit_chain", "name": "SHA-256 Hash-Chained Tamper-Evident Audit Log", "status": "INTACT" if chain["intact"] else "TAMPERED"},
+        ],
+        "audit_chain": chain,
+        "limits": {
+            "auth_rate_limit_per_minute": settings.auth_rate_limit_per_minute,
+            "compute_rate_limit_per_minute": 120,
+            "general_api_rate_limit_per_minute": 600,
+            "login_lockout_max_failures": 5,
+            "login_lockout_window_minutes": 15,
+            "max_api_payload_mb": 1,
+            "max_upload_payload_mb": 10,
+        },
+    }

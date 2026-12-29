@@ -281,6 +281,14 @@ export interface BackendOrder {
   created_at: string;
 }
 
+export interface BackendStressScenario {
+  scenario: string;
+  shock_pct: number;
+  pnl_impact_inr: number;
+  post_shock_equity_inr: number;
+  post_shock_drawdown_pct: number;
+}
+
 export interface BackendRiskAnalytics {
   account_id: string;
   currency: string;
@@ -296,7 +304,58 @@ export interface BackendRiskAnalytics {
   daily_cvar_95_inr: number;
   positions_concentration: { symbol: string; weight_pct: number }[];
   correlation: { symbols: string[]; matrix: number[][] };
+  stress_tests?: BackendStressScenario[];
   risk_limits: PaperAccountSnapshot["risk_limits"];
+}
+
+export interface BackendOrderPreviewResponse {
+  instrument_id: string;
+  exchange: string;
+  side: "BUY" | "SELL";
+  order_type: string;
+  quantity: number;
+  reference_price: number;
+  order_notional_inr: number;
+  cost_breakdown: {
+    brokerage: number;
+    stt: number;
+    exchange_txn: number;
+    sebi_fee: number;
+    gst: number;
+    stamp_duty: number;
+    total: number;
+  };
+  total_cash_required_inr: number;
+  remaining_cash_inr: number;
+  projected_exposure_pct: number;
+  approved: boolean;
+  rejection_reason: string | null;
+}
+
+export interface BackendAuditChainStatus {
+  workspace_id: string;
+  total_entries: number;
+  chained_entries: number;
+  intact: boolean;
+  first_broken_id: number | null;
+  latest_hash: string;
+}
+
+export interface BackendSecurityPosture {
+  app_version: string;
+  app_env: string;
+  workspace_id: string;
+  layers: { id: string; name: string; status: string }[];
+  audit_chain: BackendAuditChainStatus;
+  limits: {
+    auth_rate_limit_per_minute: number;
+    compute_rate_limit_per_minute: number;
+    general_api_rate_limit_per_minute: number;
+    login_lockout_max_failures: number;
+    login_lockout_window_minutes: number;
+    max_api_payload_mb: number;
+    max_upload_payload_mb: number;
+  };
 }
 
 export interface BackendJournalEntry {
@@ -836,6 +895,20 @@ export const quantEdgeApi = {
         body: JSON.stringify({ feed_type: feedType, csv_content: csvContent }),
       },
     ),
+  previewPaperOrder: (payload: {
+    instrument_id: string;
+    side: "BUY" | "SELL";
+    order_type: string;
+    quantity: number;
+    limit_price?: number;
+    provider_id?: string;
+  }) =>
+    request<BackendOrderPreviewResponse>("/paper/orders/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  verifyAuditLogs: () => request<BackendAuditChainStatus>("/admin/audit-logs/verify"),
+  getSecurityPosture: () => request<BackendSecurityPosture>("/security/posture"),
 };
 
 export interface NsePulse52WItem {

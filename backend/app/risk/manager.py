@@ -196,6 +196,30 @@ def compute_portfolio_risk_analytics(
         c = np.corrcoef(mat)
         corr_matrix = [[round(float(val), 3) for val in row] for row in c]
 
+    # Portfolio stress-test shock scenarios across current open market value
+    current_mv = float(snapshot["market_value"])
+    peak_eq = max(float(account.peak_equity), total_equity, 1.0)
+    stress_specs = [
+        ("NIFTY -5% Flash Dip", -0.05),
+        ("Broad Market -10% Shock", -0.10),
+        ("Severe -15% Tail Drawdown", -0.15),
+        ("Momentum +5% Upside", 0.05),
+    ]
+    stress_tests = []
+    for label, shock in stress_specs:
+        pnl_impact = round(current_mv * shock, 2)
+        post_eq = round(total_equity + pnl_impact, 2)
+        post_dd = round(min(0.0, (post_eq / peak_eq) - 1.0), 6)
+        stress_tests.append(
+            {
+                "scenario": label,
+                "shock_pct": shock,
+                "pnl_impact_inr": pnl_impact,
+                "post_shock_equity_inr": post_eq,
+                "post_shock_drawdown_pct": post_dd,
+            }
+        )
+
     return {
         "account_id": account.id,
         "currency": account.currency,
@@ -216,5 +240,6 @@ def compute_portfolio_risk_analytics(
             "symbols": corr_labels,
             "matrix": corr_matrix,
         },
+        "stress_tests": stress_tests,
         "risk_limits": snapshot["risk_limits"],
     }

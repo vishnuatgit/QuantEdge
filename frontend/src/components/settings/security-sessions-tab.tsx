@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { KeyRound, LogOut, RefreshCw, Shield, Trash2 } from "lucide-react";
+import { CheckCircle2, KeyRound, LogOut, RefreshCw, Shield, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { useQuantEdge } from "@/components/providers/quantedge-store";
@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { quantEdgeApi } from "@/lib/api-client";
+import { quantEdgeApi, type BackendAuditChainStatus, type BackendSecurityPosture } from "@/lib/api-client";
 
 interface SessionItem {
   id: string;
@@ -42,6 +42,41 @@ export function SecuritySessionsTab() {
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [revokeOthers, setRevokeOthers] = React.useState(true);
   const [savingPw, setSavingPw] = React.useState(false);
+  const [posture, setPosture] = React.useState<BackendSecurityPosture | null>(null);
+  const [verifyingChain, setVerifyingChain] = React.useState(false);
+  const [chainCheck, setChainCheck] = React.useState<BackendAuditChainStatus | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getSecurityPosture()
+      .then((res) => {
+        if (!active) return;
+        setPosture(res);
+        setChainCheck(res.audit_chain);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeUserId, activeWorkspace.id, authMode]);
+
+  const handleVerifyChain = async () => {
+    setVerifyingChain(true);
+    try {
+      const res = await quantEdgeApi.verifyAuditLogs();
+      setChainCheck(res);
+      if (res.intact) {
+        toast.success(`Audit chain verified intact (${res.chained_entries} chained entries)`);
+      } else {
+        toast.error(`Tamper detected at audit row #${res.first_broken_id}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not verify audit trail (requires audit:read)");
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
 
   const loadSessions = React.useCallback(async () => {
     setLoadingSessions(true);
@@ -330,6 +365,72 @@ export function SecuritySessionsTab() {
           )}
         </CardContent>
       </Card>
+
+      {/* Defense-in-Depth Security Posture & Tamper-Evident Audit Chain */}
+      {posture && (
+        <Card className="border-border bg-card">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <ShieldCheck className="size-4 text-primary" />
+                  Defense-in-Depth Security Posture &amp; Audit Chain
+                </CardTitle>
+                <CardDescription className="mt-1 text-xs">
+                  Active zero-cost security controls + SHA-256 hash-chained tamper-evident audit trail
+                </CardDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={verifyingChain}
+                onClick={() => void handleVerifyChain()}
+              >
+                <CheckCircle2 className="size-3.5" />
+                {verifyingChain ? "Verifying..." : "Verify Audit Trail"}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            {chainCheck && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-2 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge
+                    label={chainCheck.intact ? "AUDIT CHAIN INTACT" : "TAMPER DETECTED"}
+                    tone={chainCheck.intact ? "positive" : "negative"}
+                    dot
+                  />
+                  <span className="text-muted-foreground num">
+                    {chainCheck.chained_entries} / {chainCheck.total_entries} chained rows
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-subtle">
+                  SHA-256: {chainCheck.latest_hash.slice(0, 16)}…
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {posture.layers.map((layer) => {
+                const isOk =
+                  layer.status === "ACTIVE" || layer.status === "INTACT";
+                return (
+                  <div
+                    key={layer.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2"
+                  >
+                    <span className="truncate font-medium text-foreground">{layer.name}</span>
+                    <StatusBadge
+                      label={layer.status}
+                      tone={isOk ? "positive" : layer.status === "TAMPERED" ? "negative" : "info"}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

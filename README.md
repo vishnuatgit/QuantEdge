@@ -4,7 +4,7 @@
 
 QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading research, event-driven backtesting, and simulated **₹10,00,000 INR** paper-trading platform (`Asia/Kolkata`) built on a **100% free & open-source ($0/month) stack**.
 
-> **Release (`v1.1.0`):** Production-ready release on the `$0/month` free & open-source stack — live IST exchange session header, clean production UI (no prototype/demo chrome), full **27-route** Playwright + WCAG 2.2 AA CI sweep, Prometheus OSS + Grafana OSS overlay, and real **29 Dec 2026 NSE Market Pulse** integration (`42/42` Pytest passing · `31/31` Next.js routes).
+> **Release (`v1.2.0`):** Hardened production release on the `$0/month` free & open-source stack — defense-in-depth security (`scrypt`, HS256 JWT `jti`/`iss`/`aud` revocation, refresh replay theft detection, brute-force `423` lockout, tiered rate limiting, `413` payload guard, CSP/HSTS/COOP/CORP headers, SHA-256 tamper-evident audit chain), live pre-trade cost & risk preview, portfolio stress-testing, live IST session header, real **29 Dec 2026 NSE Market Pulse**, and unit + functional + adversarial security test suites (`31/31` Next.js routes, `27/27` Playwright + WCAG 2.2 AA CI sweep).
 
 > **Paper Trading Only:** QuantEdge never places real-money orders or connects to live brokerage execution endpoints. Licensed live exchange feeds (`nse_official`, `bse_official`, `truedata`) require authorized subscriptions configured via `.env` and never silently fall back to simulated prices.
 

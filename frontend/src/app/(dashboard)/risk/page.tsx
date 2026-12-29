@@ -215,6 +215,44 @@ export default function RiskAnalyticsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Portfolio Stress-Test Scenarios */}
+      {(risk?.stress_tests ?? []).length > 0 && (
+        <Card className="border-border bg-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">Portfolio Stress-Test Scenarios</CardTitle>
+            <CardDescription className="text-xs">
+              Instant mark-to-market shock simulation across current open positions (INR)
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+            {(risk?.stress_tests ?? []).map((st) => {
+              const isNeg = st.pnl_impact_inr < 0;
+              return (
+                <div
+                  key={st.scenario}
+                  className="space-y-1 rounded-md border border-border/70 bg-surface-2/40 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">{st.scenario}</span>
+                    <StatusBadge
+                      label={formatPercent(st.shock_pct, { decimals: 0 })}
+                      tone={isNeg ? "negative" : "positive"}
+                    />
+                  </div>
+                  <div className={`text-sm font-semibold num ${isNeg ? "text-negative" : "text-positive"}`}>
+                    {formatMoney(st.pnl_impact_inr, { decimals: 0, signed: true })}
+                  </div>
+                  <div className="text-[11px] text-subtle num">
+                    Post-shock equity: {formatMoney(st.post_shock_equity_inr, { decimals: 0 })} · DD{" "}
+                    {formatPercent(st.post_shock_drawdown_pct, { decimals: 2 })}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

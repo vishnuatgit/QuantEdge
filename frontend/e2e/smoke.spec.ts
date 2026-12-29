@@ -35,7 +35,12 @@ test("login flow and all 27 routes pass smoke + WCAG 2.2 AA critical checks", as
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
-  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  const loginRes = await page.goto("/login", { waitUntil: "domcontentloaded" });
+  expect(loginRes?.status(), "HTTP status for /login").toBe(200);
+  const loginHeaders = loginRes?.headers() ?? {};
+  expect(loginHeaders["x-content-type-options"]).toBe("nosniff");
+  expect(loginHeaders["x-frame-options"]).toBe("DENY");
+  expect(loginHeaders["content-security-policy"]).toContain("frame-ancestors 'none'");
   await expect(page.getByText("Account Access")).toBeVisible();
 
   const loginAxe = await new AxeBuilder({ page })

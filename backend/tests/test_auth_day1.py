@@ -107,7 +107,13 @@ def test_register_login_refresh_rotation_and_logout(auth_client: TestClient):
     assert acct.json()["initial_capital"] == 1_000_000.0
     assert acct.json()["account_id"] != "QE-PAPER-INR-001"
 
-    # 5. Refresh rotates token; replaying old token is rejected with 401
+    # 5. Active session listing exposes metadata only (never token_hash)
+    ses = auth_client.get("/api/v1/auth/sessions", headers=hdr)
+    assert ses.status_code == 200
+    assert len(ses.json()["sessions"]) >= 1
+    assert "token_hash" not in ses.text
+
+    # 6. Refresh rotates token; replaying old token triggers global revocation (401)
     ref = auth_client.post("/api/v1/auth/refresh", json={"refresh_token": cookie_1})
     assert ref.status_code == 200
     cookie_2 = ref.cookies.get("qe_refresh_token")
@@ -116,18 +122,18 @@ def test_register_login_refresh_rotation_and_logout(auth_client: TestClient):
     replay = auth_client.post("/api/v1/auth/refresh", json={"refresh_token": cookie_1})
     assert replay.status_code == 401
 
-    # 6. Active session listing exposes metadata only (never token_hash)
-    ses = auth_client.get("/api/v1/auth/sessions", headers=hdr)
-    assert ses.status_code == 200
-    assert len(ses.json()["sessions"]) >= 1
-    assert "token_hash" not in ses.text
-
-    # 7. Logout revokes session
-    auth_client.cookies.set("qe_refresh_token", cookie_2, path="/api/v1/auth")
+    # 7. Re-login and logout revokes session cleanly
+    login2 = auth_client.post(
+        "/api/v1/auth/login",
+        json={"email": "meera.new@quantedge.test", "password": "MySecretPassword#99"},
+    )
+    assert login2.status_code == 200
+    cookie_3 = login2.cookies.get("qe_refresh_token")
+    auth_client.cookies.set("qe_refresh_token", cookie_3, path="/api/v1/auth")
     out = auth_client.post("/api/v1/auth/logout")
     assert out.status_code == 200
     assert out.json()["logged_out"] is True
-    assert auth_client.post("/api/v1/auth/refresh", json={"refresh_token": cookie_2}).status_code == 401
+    assert auth_client.post("/api/v1/auth/refresh", json={"refresh_token": cookie_3}).status_code == 401
 
 
 def test_strict_production_mode_blocks_demo_header_spoofing(auth_client: TestClient, monkeypatch):

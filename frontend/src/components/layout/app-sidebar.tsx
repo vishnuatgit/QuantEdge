@@ -59,7 +59,7 @@ export function AppSidebar() {
                 {APP_NAME}
               </span>
               <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-primary">
-                v1.1
+                v1.2
               </span>
             </div>
             <p className="truncate text-[11px] text-subtle">Quant Intelligence</p>
