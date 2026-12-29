@@ -395,7 +395,7 @@ function ConditionBuilder({
 
 export default function StrategyLabPage() {
   const router = useRouter();
-  const { addStrategy, settings } = useQuantEdge();
+  const { addStrategy, settings, experienceMode } = useQuantEdge();
 
   const [entryConditions, setEntryConditions] = React.useState<Condition[]>(DEFAULT_ENTRY);
   const [exitConditions, setExitConditions] = React.useState<Condition[]>(DEFAULT_EXIT);
@@ -475,6 +475,39 @@ export default function StrategyLabPage() {
           </>
         }
       />
+
+      {/* Plain-English Live Strategy Summary (Hick's Law — instant clarity for beginners & quants) */}
+      <div className="rounded-xl border border-primary/30 bg-primary/8 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold text-primary">
+            Plain-English Strategy Translation ({experienceMode === "visual" ? "Beginner Guided View" : "Live Rule Spec"})
+          </span>
+          <span className="font-mono text-[10px] text-subtle">
+            Zero Look-Ahead · Executed at Next Bar Open
+          </span>
+        </div>
+        <p className="mt-1.5 leading-relaxed text-foreground/95">
+          <strong>Buy ({entryAction})</strong> on <strong>{watched.universe}</strong> ({watched.timeframe} bars) when{" "}
+          {entryConditions.map((c, i) => (
+            <span key={c.id}>
+              {i > 0 ? ` ${c.join} ` : ""}
+              <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-primary">
+                {formatConditionText(c)}
+              </code>
+            </span>
+          ))}
+          . Exit automatically if{" "}
+          {exitConditions.map((c, i) => (
+            <span key={c.id}>
+              {i > 0 ? ` ${c.join} ` : ""}
+              <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px]">
+                {formatConditionText(c)}
+              </code>
+            </span>
+          ))}
+          , or at <strong>-{watched.stopLossPct}% stop-loss</strong> / <strong>+{watched.takeProfitPct}% take-profit</strong>.
+        </p>
+      </div>
 
       <form onSubmit={form.handleSubmit(onSubmit)} className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* Left column: metadata + rules */}

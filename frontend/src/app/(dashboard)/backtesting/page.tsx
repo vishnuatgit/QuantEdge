@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { Suspense } from "react";
-import { AlertTriangle, Download, Play, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Database, Download, Play, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { DrawdownChart } from "@/components/charts/drawdown-chart";
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { MonthlyReturnsHeatmap } from "@/components/charts/monthly-heatmap";
 import { PageHeader } from "@/components/layout/page-header";
+import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { DateRangeSelector } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
 import { LoadingState } from "@/components/shared/states";
@@ -57,6 +58,7 @@ const INSTRUMENT_CHOICES = [
 ];
 
 function BacktestingContent() {
+  const { experienceMode } = useQuantEdge();
   const [strategyId, setStrategyId] = React.useState(STRATEGY_CHOICES[0].id);
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [providerId, setProviderId] = React.useState("quantedge_sample");
@@ -65,6 +67,15 @@ function BacktestingContent() {
   const [endDate, setEndDate] = React.useState("2026-12-28");
   const [timeframe, setTimeframe] = React.useState("1d");
   const [slippageBps, setSlippageBps] = React.useState(5);
+  const [showAllMetrics, setShowAllMetrics] = React.useState(false);
+
+  const loadAuthenticNsePreset = () => {
+    setProviderId("csv_imported");
+    setStartDate("2019-01-01");
+    setEndDate("2021-04-30");
+    setTimeframe("1d");
+    toast.success("Loaded Authentic NSE Kaggle Dataset (2019–2021) — click Run Backtest!");
+  };
 
   const [result, setResult] = React.useState<BackendBacktestResponse | null>(null);
   const [running, setRunning] = React.useState(false);
@@ -164,6 +175,10 @@ function BacktestingContent() {
         }
         actions={
           <>
+            <Button variant="outline" size="sm" onClick={loadAuthenticNsePreset}>
+              <Database className="size-3.5 text-positive" />
+              Use Real NSE Data (2016–2021)
+            </Button>
             <Button variant="outline" size="sm" onClick={exportTrades} disabled={!result}>
               <Download className="size-3.5" />
               Export CSV
@@ -307,42 +322,82 @@ function BacktestingContent() {
 
       {m && result && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <MetricCard
-              label="Total Return"
-              value={formatPercent(m.total_return)}
-              delta={formatMoney(m.final_equity - m.initial_capital, { decimals: 0, signed: true })}
-              deltaTone={m.total_return >= 0 ? "positive" : "negative"}
-            />
-            <MetricCard label="CAGR" value={formatPercent(m.cagr)} sublabel="Annualised" />
-            <MetricCard
-              label="Sharpe / Sortino"
-              value={`${formatRatio(m.sharpe_ratio)} / ${formatRatio(m.sortino_ratio)}`}
-              sublabel={`Vol ${formatPercent(m.annualized_volatility, { signed: false, decimals: 1 })}`}
-            />
-            <MetricCard
-              label="Max Drawdown"
-              value={formatPercent(m.max_drawdown)}
-              deltaTone="negative"
-              sublabel={`Exposure ${formatPercent(m.exposure, { signed: false, decimals: 0 })}`}
-            />
-            <MetricCard
-              label="Win Rate"
-              value={formatPercent(m.win_rate, { signed: false, decimals: 1 })}
-              sublabel={`${m.total_trades} closed trades`}
-            />
-            <MetricCard label="Profit Factor" value={formatRatio(m.profit_factor)} sublabel="Gross P / L" />
-            <MetricCard
-              label="Expectancy / Trade"
-              value={formatMoney(m.expectancy, { decimals: 0, signed: true })}
-              sublabel={`Avg hold ${m.avg_holding_period.toFixed(1)} bars`}
-            />
-            <MetricCard
-              label="Avg Win / Loss"
-              value={`${formatMoney(m.avg_winning_trade, { compact: true })}`}
-              sublabel={`Loss ${formatMoney(m.avg_losing_trade, { compact: true })}`}
-            />
-          </div>
+          {experienceMode === "visual" && !showAllMetrics ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <MetricCard
+                  label="Total Profit / Loss"
+                  value={formatMoney(m.final_equity - m.initial_capital, { decimals: 0, signed: true })}
+                  delta={formatPercent(m.total_return)}
+                  deltaTone={m.total_return >= 0 ? "positive" : "negative"}
+                  sublabel={`Final: ${formatMoney(m.final_equity, { compact: true })}`}
+                />
+                <MetricCard
+                  label="Worst Temporary Dip (Drawdown)"
+                  value={formatPercent(m.max_drawdown)}
+                  deltaTone="negative"
+                  sublabel="Smaller dip = smoother ride"
+                />
+                <MetricCard
+                  label="Winning Trades"
+                  value={formatPercent(m.win_rate, { signed: false, decimals: 1 })}
+                  sublabel={`${m.total_trades} total simulated trades`}
+                />
+                <MetricCard
+                  label="Risk-Reward Quality (Profit Factor)"
+                  value={formatRatio(m.profit_factor)}
+                  deltaTone={m.profit_factor >= 1.2 ? "positive" : "neutral"}
+                  sublabel="> 1.5 is strong"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowAllMetrics(true)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Show Advanced Quant Metrics (Sharpe, Sortino, Expectancy) →
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <MetricCard
+                label="Total Return"
+                value={formatPercent(m.total_return)}
+                delta={formatMoney(m.final_equity - m.initial_capital, { decimals: 0, signed: true })}
+                deltaTone={m.total_return >= 0 ? "positive" : "negative"}
+              />
+              <MetricCard label="CAGR" value={formatPercent(m.cagr)} sublabel="Annualised" />
+              <MetricCard
+                label="Sharpe / Sortino"
+                value={`${formatRatio(m.sharpe_ratio)} / ${formatRatio(m.sortino_ratio)}`}
+                sublabel={`Vol ${formatPercent(m.annualized_volatility, { signed: false, decimals: 1 })}`}
+              />
+              <MetricCard
+                label="Max Drawdown"
+                value={formatPercent(m.max_drawdown)}
+                deltaTone="negative"
+                sublabel={`Exposure ${formatPercent(m.exposure, { signed: false, decimals: 0 })}`}
+              />
+              <MetricCard
+                label="Win Rate"
+                value={formatPercent(m.win_rate, { signed: false, decimals: 1 })}
+                sublabel={`${m.total_trades} closed trades`}
+              />
+              <MetricCard label="Profit Factor" value={formatRatio(m.profit_factor)} sublabel="Gross P / L" />
+              <MetricCard
+                label="Expectancy / Trade"
+                value={formatMoney(m.expectancy, { decimals: 0, signed: true })}
+                sublabel={`Avg hold ${m.avg_holding_period.toFixed(1)} bars`}
+              />
+              <MetricCard
+                label="Avg Win / Loss"
+                value={`${formatMoney(m.avg_winning_trade, { compact: true })}`}
+                sublabel={`Loss ${formatMoney(m.avg_losing_trade, { compact: true })}`}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <Card className="border-border bg-card xl:col-span-7">
