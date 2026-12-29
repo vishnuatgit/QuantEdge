@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { API_BASE_URL, quantEdgeApi, type PaperAccountSnapshot } from "@/lib/api-client";
+import { API_BASE_URL, quantEdgeApi, type BackendPaperWorkerStatus, type PaperAccountSnapshot } from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 const NSE_CASH_SYMBOLS = [
@@ -53,6 +53,7 @@ export default function ExecutionCenterPage() {
   const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
   const [orders, setOrders] = React.useState<Record<string, unknown>[]>([]);
   const [positions, setPositions] = React.useState<Record<string, unknown>[]>([]);
+  const [worker, setWorker] = React.useState<BackendPaperWorkerStatus | null>(null);
   const [offline, setOffline] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [resetOpen, setResetOpen] = React.useState(false);
@@ -130,14 +131,16 @@ export default function ExecutionCenterPage() {
 
   const refresh = React.useCallback(async () => {
     try {
-      const [acct, posRes, ordRes] = await Promise.all([
+      const [acct, posRes, ordRes, workerRes] = await Promise.all([
         quantEdgeApi.getPaperAccount(),
         quantEdgeApi.getPaperPositions(),
         quantEdgeApi.getPaperOrders(),
+        quantEdgeApi.getPaperWorkerStatus().catch(() => null),
       ]);
       setAccount(acct);
       setPositions(posRes.positions as unknown as Record<string, unknown>[]);
       setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
+      if (workerRes) setWorker(workerRes);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -150,12 +153,14 @@ export default function ExecutionCenterPage() {
       quantEdgeApi.getPaperAccount(),
       quantEdgeApi.getPaperPositions(),
       quantEdgeApi.getPaperOrders(),
+      quantEdgeApi.getPaperWorkerStatus().catch(() => null),
     ])
-      .then(([acct, posRes, ordRes]) => {
+      .then(([acct, posRes, ordRes, workerRes]) => {
         if (!active) return;
         setAccount(acct);
         setPositions(posRes.positions as unknown as Record<string, unknown>[]);
         setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
+        if (workerRes) setWorker(workerRes);
         setOffline(false);
       })
       .catch(() => {
@@ -469,6 +474,75 @@ export default function ExecutionCenterPage() {
           icon={CheckCircle2}
         />
       </div>
+
+      {/* Autonomous Background Paper-Trading Worker */}
+      {worker && (
+        <Card className="border-border bg-card">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <StatusBadge
+                label={worker.paused ? "WORKER PAUSED" : worker.running ? "WORKER RUNNING" : "WORKER IDLE"}
+                tone={worker.paused ? "warning" : worker.running ? "positive" : "neutral"}
+                dot
+              />
+              <span className="font-medium text-foreground">Autonomous Paper Worker</span>
+              <span className="text-muted-foreground num">
+                Every {worker.interval_seconds}s · Lock:{" "}
+                <strong className="text-foreground uppercase">{worker.last_lock_backend}</strong> ·{" "}
+                Cycles: <strong className="text-foreground">{worker.cycles_completed}</strong>
+                {worker.recent_cycles[0] && (
+                  <>
+                    {" "}
+                    · Last: {worker.recent_cycles[0].positions_revalued} revalued,{" "}
+                    {worker.recent_cycles[0].orders_matched} matched,{" "}
+                    {worker.recent_cycles[0].strategy_orders_routed} strategy orders (
+                    {worker.recent_cycles[0].duration_ms}ms)
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  quantEdgeApi
+                    .triggerPaperWorkerCycle()
+                    .then((res) => {
+                      setWorker(res.worker);
+                      toast.success(
+                        `Worker cycle ${res.cycle.cycle_id}: ${res.cycle.orders_matched} matched, ${res.cycle.positions_revalued} revalued`,
+                      );
+                      return refresh();
+                    })
+                    .catch((err) => toast.error(err instanceof Error ? err.message : "Worker cycle failed"))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <Play className="size-3" />
+                Run Cycle Now
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  quantEdgeApi
+                    .togglePaperWorker(!worker.paused)
+                    .then((next) => {
+                      setWorker(next);
+                      toast.info(next.paused ? "Background paper worker paused" : "Background paper worker resumed");
+                    })
+                    .catch((err) => toast.error(err instanceof Error ? err.message : "Toggle failed"));
+                }}
+              >
+                {worker.paused ? "Resume Worker" : "Pause Worker"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Order Ticket + Open Positions */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

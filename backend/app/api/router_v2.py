@@ -55,7 +55,10 @@ from app.strategies.catalogue import (
     validate_python_strategy_code,
     validate_strategy_parameters,
 )
-from app.strategies.python_sandbox import execute_python_strategy_sandboxed
+from app.strategies.python_sandbox import (
+    execute_python_strategy_sandboxed,
+    get_sandbox_capabilities,
+)
 import pandas as pd
 
 router_v2 = APIRouter(prefix="/api/v1")
@@ -755,6 +758,13 @@ def analyze_options_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router_v2.get("/developer/sandbox-status")
+def developer_sandbox_status(
+    _ctx: AuthContext = Depends(require_permission("dashboard:read")),
+):
+    return get_sandbox_capabilities()
 
 
 @router_v2.post("/developer/run-python-backtest")

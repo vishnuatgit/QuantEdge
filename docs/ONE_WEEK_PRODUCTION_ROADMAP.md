@@ -25,9 +25,9 @@ Every tool, library, database, monitoring component, and data source in this com
   - Built official **NSE/BSE publicly downloadable EOD Bhavcopy CSV** importer (`bhavcopy_importer.py`, auto-detects `nse_udiff`, `bse_udiff`, `nse_legacy`, and `bse_legacy` schemas with strict NSE/BSE identity separation) + reusable backward split/bonus corporate-action adjuster (`corporate_actions.py`, reused by `ingest_kaggle_nifty50.py`).
   - Added static `Asia/Kolkata` NSE/BSE trading holiday calendar (2025–2027) & `09:15–15:30 IST` session gate (`exchange_calendar.py`), optional `enforce_market_hours` gate in paper trading, new API routes (`/market-data/calendar`, `/market-data/corporate-actions`, `/market-data/import-bhavcopy`), and live UI on `/data-sources`.
 
-- **Day 5 — Background Paper-Trading Worker & Hardened Python Sandbox**
-  - Add a free Redis-coordinated background worker loop to automatically match open `LIMIT`/`STOP`/`STOP_LIMIT` orders, mark positions to market, and run deployed paper strategies independently of the UI.
-  - Harden the Python strategy sandbox (stricter AST/import guards + optional ephemeral Docker/Podman `--network=none --memory=256m --read-only` runner with subprocess fallback).
+- **Day 5 ✅ DONE — Background Paper-Trading Worker & Hardened Python Sandbox**
+  - Added free asyncio + optional Redis OSS distributed-lock background worker (`worker.py`, `worker_cli.py`) running automatic order matching, mark-to-market revaluation, and deployed strategy cycles across workspaces with kill-switch & market-hours guards, plus `/paper/worker/*` APIs and live worker card on `/execution`.
+  - Hardened Python strategy sandbox (`catalogue.py`, `python_sandbox.py`) with strict import allowlist (`pandas`, `numpy`, `math`), dunder/frame attribute escape blocking, 32 KB / 1,500 AST node caps, POSIX `resource` limits, optional unprivileged Docker/Podman container runner (`--network=none --memory=256m --read-only --cap-drop=ALL --user 65534:65534`), and `GET /api/v1/developer/sandbox-status`.
 
 - **Day 6 — Free CI/CD, E2E/A11y Tests & Lightweight Observability**
   - Add GitHub Actions CI (free for public repos): `pytest`, `tsc --noEmit`, `eslint`, `next build`, plus Playwright smoke & `@axe-core/playwright` WCAG 2.2 AA audit.

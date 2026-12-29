@@ -11,6 +11,7 @@ from app.api.router_v2 import router_v2
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
 from app.core.security import SecurityHeadersAndRateLimitMiddleware
+from app.execution.worker import paper_worker
 from app.iam.rbac import seed_iam
 from app.market_data.registry import seed_instruments
 from app.strategies.engine import seed_default_strategies
@@ -27,7 +28,11 @@ async def lifespan(_app: FastAPI):
         get_or_create_default_account(db)
         seed_default_strategies(db)
         seed_iam(db)
-    yield
+    paper_worker.start()
+    try:
+        yield
+    finally:
+        await paper_worker.stop()
 
 
 def create_app() -> FastAPI:

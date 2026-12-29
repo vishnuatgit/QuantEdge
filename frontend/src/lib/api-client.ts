@@ -362,6 +362,33 @@ async function downloadTextFile(
   return filename;
 }
 
+export interface BackendPaperWorkerCycle {
+  cycle_id: string;
+  timestamp_utc: string;
+  lock_backend: string;
+  provider_id: string;
+  workspaces_processed: number;
+  skipped_kill_switch: number;
+  positions_revalued: number;
+  orders_matched: number;
+  strategy_orders_routed: number;
+  duration_ms: number;
+  skipped_reason: string | null;
+}
+
+export interface BackendPaperWorkerStatus {
+  running: boolean;
+  paused: boolean;
+  interval_seconds: number;
+  provider_id: string;
+  cycles_completed: number;
+  last_cycle_at: string | null;
+  last_cycle_duration_ms: number | null;
+  last_lock_backend: string;
+  last_error: string | null;
+  recent_cycles: BackendPaperWorkerCycle[];
+}
+
 export interface BackendMarketSession {
   timezone: string;
   timestamp_ist: string;
@@ -786,6 +813,17 @@ export const quantEdgeApi = {
   downloadPaperLedgerCsv: () => downloadTextFile("/paper/ledger/export", "quantedge-ledger.csv"),
   downloadPaperExecutionsCsv: () =>
     downloadTextFile("/paper/executions/export", "quantedge-trades.csv"),
+  getPaperWorkerStatus: () => request<BackendPaperWorkerStatus>("/paper/worker/status"),
+  triggerPaperWorkerCycle: (providerId = "quantedge_sample") =>
+    request<{ cycle: BackendPaperWorkerCycle; worker: BackendPaperWorkerStatus }>(
+      `/paper/worker/run-now?provider_id=${encodeURIComponent(providerId)}`,
+      { method: "POST" },
+    ),
+  togglePaperWorker: (paused: boolean) =>
+    request<BackendPaperWorkerStatus>("/paper/worker/toggle", {
+      method: "POST",
+      body: JSON.stringify({ paused }),
+    }),
 };
 
 export interface AuthSessionPayload {

@@ -128,8 +128,22 @@ STRATEGY_MARKETPLACE: list[dict] = [
 
 # ---------------------- Python Strategy AST Safety Validator ----------------------
 
-FORBIDDEN_IMPORTS = {"os", "sys", "subprocess", "socket", "shutil", "pathlib", "ctypes", "urllib", "requests", "httpx", "http"}
-FORBIDDEN_CALLS = {"eval", "exec", "compile", "open", "__import__", "getattr", "setattr", "delattr", "globals", "locals"}
+MAX_STRATEGY_SOURCE_BYTES = 32_768
+MAX_STRATEGY_AST_NODES = 1_500
+ALLOWED_STRATEGY_IMPORTS = {"pandas", "numpy", "math"}
+FORBIDDEN_IMPORTS = {
+    "os", "sys", "subprocess", "socket", "shutil", "pathlib", "ctypes",
+    "urllib", "requests", "httpx", "http", "importlib", "pickle", "marshal",
+    "builtins", "io", "glob", "signal", "threading", "multiprocessing",
+}
+FORBIDDEN_CALLS = {
+    "eval", "exec", "compile", "open", "input", "__import__", "getattr",
+    "setattr", "delattr", "globals", "locals", "vars", "dir", "breakpoint",
+    "memoryview", "type", "object",
+}
+FORBIDDEN_ATTRS = {
+    "f_globals", "f_locals", "f_builtins", "gi_frame", "cr_frame", "tb_frame", "func_globals",
+}
 
 
 def validate_python_strategy_code(source_code: str) -> dict:
@@ -140,6 +154,18 @@ def validate_python_strategy_code(source_code: str) -> dict:
     errors: list[str] = []
     warnings: list[str] = []
     has_generate_signals = False
+
+    byte_size = len(source_code.encode("utf-8"))
+    if byte_size > MAX_STRATEGY_SOURCE_BYTES:
+        return {
+            "valid": False,
+            "sandbox_ready": False,
+            "errors": [
+                f"Strategy source exceeds max allowed size ({byte_size:,} > {MAX_STRATEGY_SOURCE_BYTES:,} bytes)."
+            ],
+            "warnings": [],
+            "execution_policy": "Sandboxed worker architecture required; arbitrary code is never executed inside the API server.",
+        }
 
     try:
         tree = ast.parse(source_code)
@@ -152,16 +178,35 @@ def validate_python_strategy_code(source_code: str) -> dict:
             "execution_policy": "Sandboxed worker architecture required; arbitrary code is never executed inside the API server.",
         }
 
+    node_count = 0
     for node in ast.walk(tree):
+        node_count += 1
+        if node_count > MAX_STRATEGY_AST_NODES:
+            errors.append(
+                f"Strategy AST exceeds complexity limit ({MAX_STRATEGY_AST_NODES} nodes)."
+            )
+            break
+
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
-                if root in FORBIDDEN_IMPORTS:
-                    errors.append(f"Forbidden import '{alias.name}' blocked by sandbox security policy.")
+                if root in FORBIDDEN_IMPORTS or root not in ALLOWED_STRATEGY_IMPORTS:
+                    errors.append(
+                        f"Forbidden or non-whitelisted import '{alias.name}' blocked by sandbox policy "
+                        f"(allowed: {sorted(ALLOWED_STRATEGY_IMPORTS)})."
+                    )
         elif isinstance(node, ast.ImportFrom):
             root = (node.module or "").split(".")[0]
-            if root in FORBIDDEN_IMPORTS:
-                errors.append(f"Forbidden import from '{node.module}' blocked by sandbox security policy.")
+            if node.level > 0 or root in FORBIDDEN_IMPORTS or root not in ALLOWED_STRATEGY_IMPORTS:
+                errors.append(
+                    f"Forbidden or non-whitelisted import from '{node.module}' blocked by sandbox policy "
+                    f"(allowed: {sorted(ALLOWED_STRATEGY_IMPORTS)})."
+                )
+        elif isinstance(node, ast.Attribute):
+            if (node.attr.startswith("__") and node.attr.endswith("__")) or node.attr in FORBIDDEN_ATTRS:
+                errors.append(
+                    f"Forbidden attribute escape '.{node.attr}' blocked by sandbox security policy."
+                )
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
                 errors.append(f"Forbidden builtin call '{node.func.id}()' blocked by sandbox security policy.")
@@ -179,5 +224,10 @@ def validate_python_strategy_code(source_code: str) -> dict:
         "sandbox_ready": len(errors) == 0,
         "errors": errors,
         "warnings": warnings,
-        "execution_policy": "Validated via AST static analysis. Production user-code execution runs only in isolated worker containers (CPU/memory/network limits).",
+        "ast_nodes": node_count,
+        "allowed_imports": sorted(ALLOWED_STRATEGY_IMPORTS),
+        "execution_policy": (
+            "Validated via defense-in-depth AST allowlist & dunder guard. Runs inside isolated "
+            "ephemeral container (when Docker/Podman is available) or restricted python -I subprocess."
+        ),
     }

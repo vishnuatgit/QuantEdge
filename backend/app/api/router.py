@@ -23,6 +23,7 @@ from app.execution.paper_engine import (
     modify_paper_order,
     place_paper_order,
 )
+from app.execution.worker import paper_worker
 from app.iam.rbac import (
     AuthContext,
     assert_permission,
@@ -1222,6 +1223,63 @@ def list_paper_executions(
             for e in rows
         ]
     }
+
+
+class WorkerToggleRequest(BaseModel):
+    paused: bool
+
+
+@router.get("/paper/worker/status")
+def get_paper_worker_status(
+    _ctx: AuthContext = Depends(require_permission("portfolio:read")),
+):
+    return paper_worker.status()
+
+
+@router.post("/paper/worker/run-now")
+def trigger_paper_worker_now(
+    provider_id: str = Query(default="quantedge_sample"),
+    ctx: AuthContext = Depends(require_permission("paper:deploy")),
+    db: Session = Depends(get_db),
+):
+    cycle = paper_worker.run_now(db=db, provider_id=provider_id)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="paper:worker_cycle",
+        resource_type="paper_worker",
+        resource_id=cycle["cycle_id"],
+        details={
+            "provider_id": provider_id,
+            "workspaces_processed": cycle["workspaces_processed"],
+            "orders_matched": cycle["orders_matched"],
+            "strategy_orders_routed": cycle["strategy_orders_routed"],
+        },
+    )
+    db.commit()
+    return {"cycle": cycle, "worker": paper_worker.status()}
+
+
+@router.post("/paper/worker/toggle")
+def toggle_paper_worker(
+    payload: WorkerToggleRequest,
+    ctx: AuthContext = Depends(require_permission("paper:deploy")),
+    db: Session = Depends(get_db),
+):
+    status = paper_worker.set_paused(payload.paused)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="paper:worker_toggle",
+        resource_type="paper_worker",
+        details={"paused": payload.paused},
+    )
+    db.commit()
+    return status
 
 
 @router.post("/paper/evaluate-strategies")

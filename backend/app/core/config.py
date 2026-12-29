@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     # Block cross-origin state-changing requests via Origin/Referer policy
     csrf_protect_origins: bool = True
 
+    # Autonomous background paper-trading worker (free stdlib asyncio + optional Redis OSS lock)
+    paper_worker_enabled: bool = True
+    paper_worker_interval_seconds: int = 30
+    paper_worker_enforce_market_hours: bool = False
+
+    # Hardened Python strategy sandbox (auto | subprocess | docker | podman)
+    sandbox_runner_mode: str = "auto"
+    sandbox_container_image: str = "python:3.11-slim"
+    sandbox_memory_limit_mb: int = 256
+    sandbox_timeout_seconds: float = 6.0
+
     # Authorized market data credentials (must be supplied via environment)
     truedata_api_key: str = ""
     truedata_username: str = ""
