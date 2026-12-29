@@ -1496,6 +1496,7 @@ class OrderPreviewRequest(BaseModel):
     order_type: str = Field(default="MARKET")
     quantity: int = Field(..., gt=0)
     limit_price: float | None = None
+    stop_price: float | None = None
     provider_id: str = "quantedge_sample"
 
 
@@ -1508,23 +1509,54 @@ def preview_paper_order(
     """Estimate itemized Indian statutory costs & run pre-trade risk checks without placing an order."""
     account = get_workspace_account(db, ctx.workspace_id)
     exchange = payload.instrument_id.split(":")[0].upper() if ":" in payload.instrument_id else "NSE"
+    otype = payload.order_type.upper()
+    if otype not in {"MARKET", "LIMIT", "STOP", "STOP_LIMIT"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid order_type '{payload.order_type}'. Must be one of MARKET, LIMIT, STOP, STOP_LIMIT.",
+        )
 
-    ref_price: Decimal | None = None
-    if payload.order_type.upper() == "LIMIT" and payload.limit_price and payload.limit_price > 0:
-        ref_price = Decimal(str(payload.limit_price))
-    else:
-        try:
-            q_res = get_provider(payload.provider_id).get_quotes([payload.instrument_id])
-            if q_res and q_res[0].last_price > 0:
-                ref_price = Decimal(str(q_res[0].last_price))
-        except Exception:
-            ref_price = None
+    market_ref_price: Decimal | None = None
+    try:
+        q_res = get_provider(payload.provider_id).get_quotes([payload.instrument_id])
+        if q_res and q_res[0].last_price > 0:
+            market_ref_price = Decimal(str(q_res[0].last_price))
+    except Exception:
+        market_ref_price = None
 
-    if ref_price is None or ref_price <= 0:
+    if market_ref_price is None or market_ref_price <= 0:
         raise HTTPException(
             status_code=400,
             detail=f"Unable to determine a valid reference price for {payload.instrument_id}.",
         )
+
+    limit_dec: Decimal | None = None
+    stop_dec: Decimal | None = None
+    if otype in {"LIMIT", "STOP_LIMIT"}:
+        if payload.limit_price is None or payload.limit_price <= 0:
+            raise HTTPException(status_code=400, detail=f"{otype} order requires a strictly positive limit_price.")
+        limit_dec = Decimal(str(payload.limit_price))
+        if limit_dec < market_ref_price * Decimal("0.80") or limit_dec > market_ref_price * Decimal("1.20"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Limit price ₹{limit_dec} falls outside ±20% simulated price circuit band around ₹{market_ref_price}.",
+            )
+    if otype in {"STOP", "STOP_LIMIT"}:
+        if payload.stop_price is None or payload.stop_price <= 0:
+            raise HTTPException(status_code=400, detail=f"{otype} order requires a strictly positive stop_price.")
+        stop_dec = Decimal(str(payload.stop_price))
+        if stop_dec < market_ref_price * Decimal("0.80") or stop_dec > market_ref_price * Decimal("1.20"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Stop price ₹{stop_dec} falls outside ±20% simulated price circuit band around ₹{market_ref_price}.",
+            )
+
+    if otype in {"LIMIT", "STOP_LIMIT"} and limit_dec is not None:
+        ref_price = limit_dec
+    elif otype == "STOP" and stop_dec is not None:
+        ref_price = stop_dec
+    else:
+        ref_price = market_ref_price
 
     notional = ref_price * Decimal(payload.quantity)
     costs = calculate_equity_costs(notional=notional, side=payload.side, exchange=exchange)
@@ -1561,9 +1593,11 @@ def preview_paper_order(
         "instrument_id": payload.instrument_id,
         "exchange": exchange,
         "side": payload.side.upper(),
-        "order_type": payload.order_type.upper(),
+        "order_type": otype,
         "quantity": payload.quantity,
         "reference_price": float(ref_price),
+        "limit_price": payload.limit_price,
+        "stop_price": payload.stop_price,
         "order_notional_inr": float(notional),
         "cost_breakdown": costs.to_dict(),
         "total_cash_required_inr": float(total_cash_required),

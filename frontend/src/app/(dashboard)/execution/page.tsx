@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Activity, AlertTriangle, CheckCircle2, Play, RefreshCw, RotateCcw, ShieldAlert, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { Activity, AlertTriangle, CheckCircle2, Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -27,7 +28,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { API_BASE_URL, quantEdgeApi, type BackendOrderPreviewResponse, type BackendPaperWorkerStatus, type PaperAccountSnapshot } from "@/lib/api-client";
+import {
+  API_BASE_URL,
+  quantEdgeApi,
+  type BackendOrderPreviewResponse,
+  type BackendPaperWorkerStatus,
+  type BackendStrategy,
+  type PaperAccountSnapshot,
+} from "@/lib/api-client";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 const NSE_CASH_SYMBOLS = [
@@ -53,6 +61,7 @@ export default function ExecutionCenterPage() {
   const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
   const [orders, setOrders] = React.useState<Record<string, unknown>[]>([]);
   const [positions, setPositions] = React.useState<Record<string, unknown>[]>([]);
+  const [strategies, setStrategies] = React.useState<BackendStrategy[]>([]);
   const [worker, setWorker] = React.useState<BackendPaperWorkerStatus | null>(null);
   const [offline, setOffline] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -63,15 +72,25 @@ export default function ExecutionCenterPage() {
   // Order ticket state
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [side, setSide] = React.useState<"BUY" | "SELL">("BUY");
-  const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT">("MARKET");
+  const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT">("MARKET");
   const [quantity, setQuantity] = React.useState(25);
   const [limitPrice, setLimitPrice] = React.useState("");
+  const [stopPrice, setStopPrice] = React.useState("");
+  const [riskStopPct, setRiskStopPct] = React.useState(2);
   const [refPrice, setRefPrice] = React.useState<number | null>(null);
   const [preview, setPreview] = React.useState<BackendOrderPreviewResponse | null>(null);
 
+  const numLimit = Number(limitPrice);
+  const numStop = Number(stopPrice);
+  const needsLimit = orderType === "LIMIT" || orderType === "STOP_LIMIT";
+  const needsStop = orderType === "STOP" || orderType === "STOP_LIMIT";
+  const previewParamsMissing = (needsLimit && !(numLimit > 0)) || (needsStop && !(numStop > 0));
+
   React.useEffect(() => {
     let active = true;
-    const numLimit = Number(limitPrice);
+    if (previewParamsMissing) {
+      return;
+    }
     const timer = setTimeout(() => {
       quantEdgeApi
         .previewPaperOrder({
@@ -79,7 +98,8 @@ export default function ExecutionCenterPage() {
           side,
           order_type: orderType,
           quantity: Math.max(1, quantity),
-          limit_price: orderType === "LIMIT" && numLimit > 0 ? numLimit : undefined,
+          limit_price: needsLimit && numLimit > 0 ? numLimit : undefined,
+          stop_price: needsStop && numStop > 0 ? numStop : undefined,
         })
         .then((res) => {
           if (active) setPreview(res);
@@ -92,7 +112,20 @@ export default function ExecutionCenterPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [instrumentId, side, orderType, quantity, limitPrice, activeWorkspace.id, activeUserId]);
+  }, [
+    instrumentId,
+    side,
+    orderType,
+    quantity,
+    numLimit,
+    numStop,
+    needsLimit,
+    needsStop,
+    previewParamsMissing,
+    activeWorkspace.id,
+    activeUserId,
+  ]);
+  const activePreview = previewParamsMissing ? null : preview;
 
   React.useEffect(() => {
     let active = true;
@@ -113,19 +146,38 @@ export default function ExecutionCenterPage() {
 
   const roundTick = (price: number) => (Math.round(price * 20) / 20).toFixed(2);
   const availableCash = account?.available_cash ?? 1_000_000;
+  const totalEquity = account?.total_equity ?? 1_000_000;
+  const riskPerTradePct = account?.risk_limits.risk_per_trade_pct ?? 0.005;
   const effectivePrice =
-    orderType === "LIMIT" && limitPrice && Number(limitPrice) > 0 ? Number(limitPrice) : refPrice;
+    (orderType === "LIMIT" || orderType === "STOP_LIMIT") && limitPrice && Number(limitPrice) > 0
+      ? Number(limitPrice)
+      : orderType === "STOP" && stopPrice && Number(stopPrice) > 0
+        ? Number(stopPrice)
+        : refPrice;
   const estimatedOrderValue = effectivePrice ? effectivePrice * quantity : null;
   const equityPct =
-    estimatedOrderValue && (account?.total_equity ?? 1_000_000) > 0
-      ? (estimatedOrderValue / (account?.total_equity ?? 1_000_000)) * 100
-      : null;
+    estimatedOrderValue && totalEquity > 0 ? (estimatedOrderValue / totalEquity) * 100 : null;
+
+  const handleSizeByRisk = () => {
+    if (!effectivePrice || effectivePrice <= 0) {
+      toast.info("Wait for a reference price before auto-sizing.");
+      return;
+    }
+    const riskBudgetInr = totalEquity * riskPerTradePct;
+    const riskPerShare = effectivePrice * (riskStopPct / 100);
+    const maxCashShares = Math.max(1, Math.floor(availableCash / effectivePrice));
+    const sizedQty = Math.max(1, Math.min(maxCashShares, Math.floor(riskBudgetInr / riskPerShare)));
+    setQuantity(sizedQty);
+    toast.success(
+      `Max risk ${formatMoney(riskBudgetInr, { decimals: 0 })} at ${riskStopPct}% stop → ${sizedQty} shares`,
+    );
+  };
 
   const applyTicketPreset = (preset: {
     label: string;
     instrumentId: string;
     side: "BUY" | "SELL";
-    orderType: "MARKET" | "LIMIT";
+    orderType: "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
     quantity: number;
     limitOffsetPct?: number;
   }) => {
@@ -133,6 +185,7 @@ export default function ExecutionCenterPage() {
     setSide(preset.side);
     setOrderType(preset.orderType);
     setQuantity(preset.quantity);
+    setStopPrice("");
     if (preset.orderType === "LIMIT") {
       const offset = preset.limitOffsetPct ?? -0.01;
       if (preset.instrumentId === instrumentId && refPrice) {
@@ -157,16 +210,18 @@ export default function ExecutionCenterPage() {
 
   const refresh = React.useCallback(async () => {
     try {
-      const [acct, posRes, ordRes, workerRes] = await Promise.all([
+      const [acct, posRes, ordRes, workerRes, stratRes] = await Promise.all([
         quantEdgeApi.getPaperAccount(),
         quantEdgeApi.getPaperPositions(),
         quantEdgeApi.getPaperOrders(),
         quantEdgeApi.getPaperWorkerStatus().catch(() => null),
+        quantEdgeApi.listStrategies().catch(() => null),
       ]);
       setAccount(acct);
       setPositions(posRes.positions as unknown as Record<string, unknown>[]);
       setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
       if (workerRes) setWorker(workerRes);
+      if (stratRes) setStrategies(stratRes.strategies);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -180,13 +235,15 @@ export default function ExecutionCenterPage() {
       quantEdgeApi.getPaperPositions(),
       quantEdgeApi.getPaperOrders(),
       quantEdgeApi.getPaperWorkerStatus().catch(() => null),
+      quantEdgeApi.listStrategies().catch(() => null),
     ])
-      .then(([acct, posRes, ordRes, workerRes]) => {
+      .then(([acct, posRes, ordRes, workerRes, stratRes]) => {
         if (!active) return;
         setAccount(acct);
         setPositions(posRes.positions as unknown as Record<string, unknown>[]);
         setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
         if (workerRes) setWorker(workerRes);
+        if (stratRes) setStrategies(stratRes.strategies);
         setOffline(false);
       })
       .catch(() => {
@@ -197,6 +254,19 @@ export default function ExecutionCenterPage() {
     };
   }, [activeWorkspace.id, activeUserId]);
 
+  const handleLifecycleChange = async (strategy: BackendStrategy, targetStatus: string) => {
+    setBusy(true);
+    try {
+      await quantEdgeApi.updateStrategyLifecycle(strategy.id, targetStatus);
+      toast.success(`${strategy.name} → ${targetStatus.replaceAll("_", " ").toUpperCase()}`);
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update strategy status");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     setConfirmOrderOpen(true);
@@ -205,12 +275,15 @@ export default function ExecutionCenterPage() {
   const confirmAndRouteOrder = async () => {
     setBusy(true);
     try {
+      const needsLimit = orderType === "LIMIT" || orderType === "STOP_LIMIT";
+      const needsStop = orderType === "STOP" || orderType === "STOP_LIMIT";
       const res = await quantEdgeApi.placePaperOrder({
         instrument_id: instrumentId,
         side,
         order_type: orderType,
         quantity: Number(quantity),
-        limit_price: orderType === "LIMIT" && limitPrice ? Number(limitPrice) : undefined,
+        limit_price: needsLimit && limitPrice ? Number(limitPrice) : undefined,
+        stop_price: needsStop && stopPrice ? Number(stopPrice) : undefined,
         provider_id: "quantedge_sample",
       });
       if (res.status === "REJECTED") {
@@ -384,7 +457,13 @@ export default function ExecutionCenterPage() {
               <span className="text-muted-foreground">Quantity</span>
               <span className="font-semibold text-foreground num">{quantity} shares</span>
             </div>
-            {orderType === "LIMIT" && limitPrice && (
+            {(orderType === "STOP" || orderType === "STOP_LIMIT") && stopPrice && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Stop Trigger</span>
+                <span className="font-semibold text-foreground num">₹{stopPrice}</span>
+              </div>
+            )}
+            {(orderType === "LIMIT" || orderType === "STOP_LIMIT") && limitPrice && (
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Limit Price</span>
                 <span className="font-semibold text-foreground num">₹{limitPrice}</span>
@@ -678,10 +757,21 @@ export default function ExecutionCenterPage() {
                   <Select
                     value={orderType}
                     onValueChange={(v) => {
-                      const next = v as "MARKET" | "LIMIT";
+                      const next = v as "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
                       setOrderType(next);
-                      if (next === "LIMIT" && !limitPrice && refPrice) {
-                        setLimitPrice(roundTick(refPrice * (side === "BUY" ? 0.99 : 1.01)));
+                      if ((next === "LIMIT" || next === "STOP_LIMIT") && !limitPrice && refPrice) {
+                        const factor =
+                          next === "STOP_LIMIT"
+                            ? side === "BUY"
+                              ? 1.025
+                              : 0.975
+                            : side === "BUY"
+                              ? 0.99
+                              : 1.01;
+                        setLimitPrice(roundTick(refPrice * factor));
+                      }
+                      if ((next === "STOP" || next === "STOP_LIMIT") && !stopPrice && refPrice) {
+                        setStopPrice(roundTick(refPrice * (side === "BUY" ? 1.02 : 0.98)));
                       }
                     }}
                   >
@@ -689,8 +779,10 @@ export default function ExecutionCenterPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="MARKET">MARKET</SelectItem>
-                      <SelectItem value="LIMIT">LIMIT</SelectItem>
+                      <SelectItem value="MARKET">MARKET (Instant Fill)</SelectItem>
+                      <SelectItem value="LIMIT">LIMIT (Price Cap)</SelectItem>
+                      <SelectItem value="STOP">STOP (SL-M Trigger)</SelectItem>
+                      <SelectItem value="STOP_LIMIT">STOP_LIMIT (SL-L Trigger)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -698,7 +790,7 @@ export default function ExecutionCenterPage() {
 
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className={orderType === "LIMIT" ? "space-y-1" : "col-span-2 space-y-1"}>
+                  <div className={orderType === "MARKET" ? "col-span-2 space-y-1" : "space-y-1"}>
                     <Label htmlFor="exec-quantity" className="text-xs">Quantity</Label>
                     <Input
                       id="exec-quantity"
@@ -709,8 +801,23 @@ export default function ExecutionCenterPage() {
                       className="h-8 bg-surface-2 text-xs num"
                     />
                   </div>
-                  {orderType === "LIMIT" && (
+                  {(orderType === "STOP" || orderType === "STOP_LIMIT") && (
                     <div className="space-y-1">
+                      <Label htmlFor="exec-stop-price" className="text-xs">Stop Trigger (₹)</Label>
+                      <Input
+                        id="exec-stop-price"
+                        type="number"
+                        step="0.05"
+                        value={stopPrice}
+                        onChange={(e) => setStopPrice(e.target.value)}
+                        placeholder={refPrice ? roundTick(refPrice * (side === "BUY" ? 1.02 : 0.98)) : "e.g. 2850"}
+                        className="h-8 bg-surface-2 text-xs num"
+                        required
+                      />
+                    </div>
+                  )}
+                  {(orderType === "LIMIT" || orderType === "STOP_LIMIT") && (
+                    <div className={orderType === "STOP_LIMIT" ? "col-span-2 space-y-1" : "space-y-1"}>
                       <Label htmlFor="exec-limit-price" className="text-xs">Limit Price (₹)</Label>
                       <Input
                         id="exec-limit-price"
@@ -755,6 +862,69 @@ export default function ExecutionCenterPage() {
                     })}
                 </div>
 
+                {/* Risk-Based Position Sizer */}
+                <div className="space-y-1.5 rounded-md border border-border/60 bg-surface-2/40 p-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-medium text-muted-foreground">Risk-Based Position Sizer</span>
+                    <span className="text-subtle num">
+                      Budget: {formatMoney(totalEquity * riskPerTradePct, { decimals: 0 })} ({(riskPerTradePct * 100).toFixed(2)}%)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div role="group" aria-label="Stop loss percentage" className="flex items-center gap-1">
+                      {[1, 2, 3, 5].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          aria-pressed={riskStopPct === pct}
+                          onClick={() => setRiskStopPct(pct)}
+                          className={
+                            riskStopPct === pct
+                              ? "rounded border border-primary/60 bg-primary/20 px-2 py-0.5 text-[10px] font-semibold text-primary num"
+                              : "rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground num"
+                          }
+                        >
+                          {pct}% SL
+                        </button>
+                      ))}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={handleSizeByRisk}
+                      disabled={!effectivePrice}
+                    >
+                      Auto-Size ({(riskPerTradePct * 100).toFixed(2)}% Risk)
+                    </Button>
+                  </div>
+                </div>
+
+                {(orderType === "STOP" || orderType === "STOP_LIMIT") && refPrice !== null && (
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: "-2% SL", factor: 0.98 },
+                      { label: "-3% SL", factor: 0.97 },
+                      { label: "+2% Breakout", factor: 1.02 },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => {
+                          setStopPrice(roundTick(refPrice * chip.factor));
+                          if (orderType === "STOP_LIMIT") {
+                            const limFactor = chip.factor < 1 ? chip.factor - 0.005 : chip.factor + 0.005;
+                            setLimitPrice(roundTick(refPrice * limFactor));
+                          }
+                        }}
+                        className="rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground num"
+                      >
+                        {chip.label} (₹{roundTick(refPrice * chip.factor)})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {orderType === "LIMIT" && refPrice !== null && (
                   <div className="flex flex-wrap gap-1">
                     {[
@@ -780,7 +950,7 @@ export default function ExecutionCenterPage() {
                   <div className="flex items-center justify-between">
                     <span className="text-subtle">Estimated Order Value</span>
                     <span className="font-semibold text-foreground num">
-                      {formatMoney(preview?.order_notional_inr ?? estimatedOrderValue, { decimals: 2 })}
+                      {formatMoney(activePreview?.order_notional_inr ?? estimatedOrderValue, { decimals: 2 })}
                       {equityPct !== null && (
                         <span className="ml-1.5 font-normal text-muted-foreground">
                           ({equityPct.toFixed(1)}% of equity)
@@ -788,31 +958,31 @@ export default function ExecutionCenterPage() {
                       )}
                     </span>
                   </div>
-                  {preview && (
+                  {activePreview && (
                     <>
                       <div className="flex items-center justify-between text-[10px] text-muted-foreground num">
                         <span>Statutory Costs (Brk + STT + GST + Stamp)</span>
                         <span className="text-foreground">
-                          {formatMoney(preview.cost_breakdown.total, { decimals: 2 })}
+                          {formatMoney(activePreview.cost_breakdown.total, { decimals: 2 })}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-muted-foreground num">
                         <span>Projected Exposure</span>
                         <span className="text-foreground">
-                          {(preview.projected_exposure_pct * 100).toFixed(1)}%
+                          {(activePreview.projected_exposure_pct * 100).toFixed(1)}%
                         </span>
                       </div>
                       <div className="flex items-center justify-between border-t border-border/50 pt-1.5">
                         <span className="text-[10px] text-subtle">Pre-Trade Risk Check</span>
                         <StatusBadge
-                          label={preview.approved ? "PASS" : "BLOCKED"}
-                          tone={preview.approved ? "positive" : "negative"}
+                          label={activePreview.approved ? "PASS" : "BLOCKED"}
+                          tone={activePreview.approved ? "positive" : "negative"}
                           dot
                         />
                       </div>
-                      {!preview.approved && preview.rejection_reason && (
+                      {!activePreview.approved && activePreview.rejection_reason && (
                         <p className="text-[10px] leading-snug text-negative">
-                          {preview.rejection_reason}
+                          {activePreview.rejection_reason}
                         </p>
                       )}
                     </>
@@ -850,24 +1020,68 @@ export default function ExecutionCenterPage() {
                       <th className="py-1.5 text-right">Avg Entry</th>
                       <th className="py-1.5 text-right">Last Price</th>
                       <th className="py-1.5 text-right">Unrealized P&amp;L</th>
+                      <th className="py-1.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
-                    {positions.map((p) => (
-                      <tr key={String(p.id)}>
-                        <td className="py-2 font-semibold text-foreground">{String(p.instrument_id)}</td>
-                        <td className="py-2 text-right num">{String(p.quantity)}</td>
-                        <td className="py-2 text-right num">{formatMoney(Number(p.avg_entry_price))}</td>
-                        <td className="py-2 text-right num">{formatMoney(Number(p.last_price))}</td>
-                        <td
-                          className={`py-2 text-right font-semibold num ${
-                            Number(p.unrealized_pnl) >= 0 ? "text-positive" : "text-negative"
-                          }`}
-                        >
-                          {formatMoney(Number(p.unrealized_pnl), { signed: true })}
-                        </td>
-                      </tr>
-                    ))}
+                    {positions.map((p) => {
+                      const sym = String(p.instrument_id);
+                      const qty = Number(p.quantity);
+                      const lp = Number(p.last_price);
+                      return (
+                        <tr key={String(p.id)}>
+                          <td className="py-2 font-semibold text-foreground">{sym}</td>
+                          <td className="py-2 text-right num">{String(p.quantity)}</td>
+                          <td className="py-2 text-right num">{formatMoney(Number(p.avg_entry_price))}</td>
+                          <td className="py-2 text-right num">{formatMoney(lp)}</td>
+                          <td
+                            className={`py-2 text-right font-semibold num ${
+                              Number(p.unrealized_pnl) >= 0 ? "text-positive" : "text-negative"
+                            }`}
+                          >
+                            {formatMoney(Number(p.unrealized_pnl), { signed: true })}
+                          </td>
+                          <td className="py-2 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                disabled={busy || offline}
+                                onClick={() => {
+                                  setInstrumentId(sym);
+                                  setSide("SELL");
+                                  setOrderType("STOP");
+                                  setQuantity(qty);
+                                  setLimitPrice("");
+                                  setStopPrice(roundTick(lp * 0.98));
+                                  toast.info(`Prefilled -2% Stop-Loss for ${sym}`);
+                                }}
+                              >
+                                Set SL
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="xs"
+                                disabled={busy || offline}
+                                onClick={() => {
+                                  setInstrumentId(sym);
+                                  setSide("SELL");
+                                  setOrderType("MARKET");
+                                  setQuantity(qty);
+                                  setLimitPrice("");
+                                  setStopPrice("");
+                                  setConfirmOrderOpen(true);
+                                }}
+                              >
+                                Exit
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -941,6 +1155,125 @@ export default function ExecutionCenterPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Live Strategy Auto-Pilot Card */}
+      <Card className="border-border bg-card">
+        <CardHeader className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-sm font-semibold">
+              Strategy Auto-Pilot (Systematic Execution)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {strategies.filter((s) => s.lifecycle_status === "paper_trading").length} active in paper trading ·{" "}
+              {strategies.filter((s) => s.lifecycle_status === "approved" || s.lifecycle_status === "paused").length} ready to deploy
+            </CardDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={runStrategyCycle} disabled={busy || offline}>
+            <Play className="size-3.5" />
+            Run Signal Cycle
+          </Button>
+        </CardHeader>
+        <CardContent className="overflow-x-auto text-xs">
+          {strategies.length === 0 ? (
+            <p className="rounded border border-dashed border-border p-3 text-subtle">
+              No strategies found in this workspace yet. Create or clone a template in Strategy Library or Marketplace.
+            </p>
+          ) : (
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-border text-[10px] text-subtle uppercase">
+                  <th className="py-1.5">Strategy</th>
+                  <th className="py-1.5">Category</th>
+                  <th className="py-1.5">Universe / TF</th>
+                  <th className="py-1.5 text-right">Last Return / Sharpe</th>
+                  <th className="py-1.5 text-right">Status</th>
+                  <th className="py-1.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {strategies.map((stg) => {
+                  const status = stg.lifecycle_status;
+                  const btRet = stg.last_backtest_metrics?.total_return;
+                  const btSharpe = stg.last_backtest_metrics?.sharpe_ratio;
+                  return (
+                    <tr key={stg.id}>
+                      <td className="py-2 font-semibold text-foreground">{stg.name}</td>
+                      <td className="py-2 text-muted-foreground">{stg.category}</td>
+                      <td className="py-2 font-mono text-[11px] text-muted-foreground">
+                        {stg.universe.slice(0, 2).join(", ")}
+                        {stg.universe.length > 2 ? ` +${stg.universe.length - 2}` : ""} · {stg.timeframe}
+                      </td>
+                      <td className="py-2 text-right num">
+                        {typeof btRet === "number" ? (
+                          <span className={btRet >= 0 ? "text-positive" : "text-negative"}>
+                            {formatPercent(btRet)}
+                            {typeof btSharpe === "number" ? ` · ${btSharpe.toFixed(2)}` : ""}
+                          </span>
+                        ) : (
+                          <span className="text-subtle">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 text-right">
+                        <StatusBadge
+                          label={status.replaceAll("_", " ").toUpperCase()}
+                          tone={
+                            status === "paper_trading"
+                              ? "positive"
+                              : status === "approved" || status === "backtested"
+                                ? "info"
+                                : status === "paused"
+                                  ? "warning"
+                                  : "neutral"
+                          }
+                          dot={status === "paper_trading"}
+                        />
+                      </td>
+                      <td className="py-2 text-right">
+                        {status === "paper_trading" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={busy || offline}
+                            onClick={() => void handleLifecycleChange(stg, "paused")}
+                          >
+                            <Pause className="size-3" />
+                            Pause
+                          </Button>
+                        ) : status === "approved" || status === "paused" ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            disabled={busy || offline}
+                            onClick={() => void handleLifecycleChange(stg, "paper_trading")}
+                          >
+                            <Play className="size-3" />
+                            Deploy to Paper
+                          </Button>
+                        ) : status === "backtested" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={busy || offline}
+                            onClick={() => void handleLifecycleChange(stg, "approved")}
+                          >
+                            Approve
+                          </Button>
+                        ) : (
+                          <Button type="button" variant="ghost" size="xs" asChild>
+                            <Link href="/backtesting">Backtest →</Link>
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

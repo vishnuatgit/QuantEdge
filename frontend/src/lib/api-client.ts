@@ -315,6 +315,8 @@ export interface BackendOrderPreviewResponse {
   order_type: string;
   quantity: number;
   reference_price: number;
+  limit_price?: number | null;
+  stop_price?: number | null;
   order_notional_inr: number;
   cost_breakdown: {
     brokerage: number;
@@ -901,6 +903,7 @@ export const quantEdgeApi = {
     order_type: string;
     quantity: number;
     limit_price?: number;
+    stop_price?: number;
     provider_id?: string;
   }) =>
     request<BackendOrderPreviewResponse>("/paper/orders/preview", {

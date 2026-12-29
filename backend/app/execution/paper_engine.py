@@ -109,6 +109,11 @@ def place_paper_order(
             raise ValueError(
                 f"Limit price ₹{limit_price} falls outside ±20% simulated price circuit band around ₹{ref_price}."
             )
+    if stop_price is not None:
+        if stop_price < ref_price * Decimal("0.80") or stop_price > ref_price * Decimal("1.20"):
+            raise ValueError(
+                f"Stop price ₹{stop_price} falls outside ±20% simulated price circuit band around ₹{ref_price}."
+            )
 
     order_id = f"ORD-{uuid.uuid4().hex[:10].upper()}"
     if enforce_market_hours:
@@ -138,7 +143,12 @@ def place_paper_order(
             db.refresh(rejected)
             return rejected
 
-    est_price = limit_price if (otype_u == "LIMIT" and limit_price) else ref_price
+    if otype_u in {"LIMIT", "STOP_LIMIT"} and limit_price:
+        est_price = limit_price
+    elif otype_u == "STOP" and stop_price:
+        est_price = stop_price
+    else:
+        est_price = ref_price
     est_costs = calculate_equity_costs(Decimal(quantity) * est_price, side=side_u, exchange=inst.exchange)
 
     # Pre-trade risk check
@@ -199,6 +209,16 @@ def place_paper_order(
         if (side_u == "BUY" and ref_price >= stop_price) or (side_u == "SELL" and ref_price <= stop_price):
             marketable = True
             fill_price = ref_price
+    elif otype_u == "STOP_LIMIT" and stop_price is not None and limit_price is not None:
+        stop_hit = (side_u == "BUY" and ref_price >= stop_price) or (
+            side_u == "SELL" and ref_price <= stop_price
+        )
+        limit_ok = (side_u == "BUY" and ref_price <= limit_price) or (
+            side_u == "SELL" and ref_price >= limit_price
+        )
+        if stop_hit and limit_ok:
+            marketable = True
+            fill_price = min(limit_price, ref_price) if side_u == "BUY" else max(limit_price, ref_price)
 
     order = PaperOrderModel(
         id=order_id,

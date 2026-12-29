@@ -157,3 +157,148 @@ def test_complete_quantedge_user_lifecycle(e2e_client: TestClient):
     out = e2e_client.post("/api/v1/auth/logout", headers=hdr)
     assert out.status_code == 200 and out.json()["access_token_revoked"] is True
     assert e2e_client.get("/api/v1/paper/account", headers=hdr).status_code == 401
+
+
+def test_stop_and_stop_limit_preview_and_matching(e2e_client: TestClient):
+    reg = e2e_client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Neha Stop Orders",
+            "email": "neha.stop@qe.test",
+            "password": "NehaQuant#2026",
+            "default_mode": "hybrid",
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    hdr = {
+        "Authorization": f"Bearer {reg.json()['access_token']}",
+        "X-Workspace-Id": reg.json()["workspace_id"],
+    }
+
+    # Fetch reference price for NSE:RELIANCE
+    base_prev = e2e_client.post(
+        "/api/v1/paper/orders/preview",
+        headers=hdr,
+        json={"instrument_id": "NSE:RELIANCE", "side": "BUY", "order_type": "MARKET", "quantity": 5},
+    )
+    assert base_prev.status_code == 200
+    ref_price = base_prev.json()["reference_price"]
+
+    # STOP order preview succeeds with in-band stop_price
+    stop_ok = e2e_client.post(
+        "/api/v1/paper/orders/preview",
+        headers=hdr,
+        json={
+            "instrument_id": "NSE:RELIANCE",
+            "side": "BUY",
+            "order_type": "STOP",
+            "quantity": 5,
+            "stop_price": round(ref_price * 1.02, 2),
+        },
+    )
+    assert stop_ok.status_code == 200, stop_ok.text
+    assert stop_ok.json()["stop_price"] == round(ref_price * 1.02, 2)
+    assert stop_ok.json()["approved"] is True
+
+    # Out-of-band stop_price (> +20%) rejected with 400
+    stop_bad = e2e_client.post(
+        "/api/v1/paper/orders/preview",
+        headers=hdr,
+        json={
+            "instrument_id": "NSE:RELIANCE",
+            "side": "BUY",
+            "order_type": "STOP",
+            "quantity": 5,
+            "stop_price": round(ref_price * 1.50, 2),
+        },
+    )
+    assert stop_bad.status_code == 400
+
+    # STOP_LIMIT order preview succeeds
+    sl_stop = round(ref_price * 1.02, 2)
+    sl_limit = round(ref_price * 1.03, 2)
+    sl_prev = e2e_client.post(
+        "/api/v1/paper/orders/preview",
+        headers=hdr,
+        json={
+            "instrument_id": "NSE:RELIANCE",
+            "side": "BUY",
+            "order_type": "STOP_LIMIT",
+            "quantity": 5,
+            "stop_price": sl_stop,
+            "limit_price": sl_limit,
+        },
+    )
+    assert sl_prev.status_code == 200, sl_prev.text
+    assert sl_prev.json()["approved"] is True
+
+    # Place OPEN STOP_LIMIT order (below trigger right now)
+    sl_ord = e2e_client.post(
+        "/api/v1/paper/orders",
+        headers=hdr,
+        json={
+            "instrument_id": "NSE:RELIANCE",
+            "side": "BUY",
+            "order_type": "STOP_LIMIT",
+            "quantity": 5,
+            "stop_price": sl_stop,
+            "limit_price": sl_limit,
+        },
+    )
+    assert sl_ord.status_code == 200, sl_ord.text
+    assert sl_ord.json()["status"] == "OPEN"
+
+    # Match order by moving price into [stop, limit] trigger zone
+    trigger_price = round(ref_price * 1.025, 2)
+    match = e2e_client.post(
+        "/api/v1/paper/match-orders",
+        headers=hdr,
+        json={"price_overrides": {"NSE:RELIANCE": trigger_price}},
+    )
+    assert match.status_code == 200, match.text
+    assert len(match.json()["matched_orders"]) == 1
+
+    orders = e2e_client.get("/api/v1/paper/orders", headers=hdr).json()["orders"]
+    matched_order = next(o for o in orders if o["id"] == sl_ord.json()["id"])
+    assert matched_order["status"] == "FILLED"
+
+
+def test_risk_config_update_and_audit_chain(e2e_client: TestClient):
+    reg = e2e_client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Arjun Risk Config",
+            "email": "arjun.risk@qe.test",
+            "password": "ArjunQuant#2026",
+            "default_mode": "visual",
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    hdr = {
+        "Authorization": f"Bearer {reg.json()['access_token']}",
+        "X-Workspace-Id": reg.json()["workspace_id"],
+    }
+
+    patch = e2e_client.patch(
+        "/api/v1/risk/config",
+        headers=hdr,
+        json={
+            "risk_per_trade_pct": 0.0025,
+            "daily_loss_limit_inr": 5000,
+            "max_open_positions": 5,
+            "max_portfolio_exposure_pct": 0.40,
+        },
+    )
+    assert patch.status_code == 200, patch.text
+
+    acct = e2e_client.get("/api/v1/paper/account", headers=hdr).json()
+    assert acct["risk_limits"]["risk_per_trade_pct"] == 0.0025
+    assert acct["risk_limits"]["daily_loss_limit_inr"] == 5000.0
+    assert acct["risk_limits"]["max_open_positions"] == 5
+    assert acct["risk_limits"]["max_portfolio_exposure_pct"] == 0.40
+
+    risk = e2e_client.get("/api/v1/risk/analytics", headers=hdr).json()
+    assert risk["risk_limits"]["max_portfolio_exposure_pct"] == 0.40
+
+    audit = e2e_client.get("/api/v1/admin/audit-logs/verify", headers=hdr).json()
+    assert audit["intact"] is True

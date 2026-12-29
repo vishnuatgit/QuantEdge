@@ -290,6 +290,114 @@ export default function CommandCenterPage() {
             />
           </div>
 
+          {/* Interactive 4-Step Getting-Started Checklist */}
+          {(() => {
+            const steps = [
+              {
+                id: "pulse",
+                title: "Check NSE Market Pulse & Breadth",
+                desc: "Inspect today's real 52W highs/lows, gainers & losers before trading.",
+                href: "/markets#nse-pulse",
+                done: true,
+                badge: "Live Data",
+                tone: "info" as const,
+              },
+              {
+                id: "backtest",
+                title: "Run Your First Backtest",
+                desc: "Test a rule on past NSE data with brokerage & slippage included.",
+                href: "/backtesting",
+                done: experiments.length > 0,
+                badge: experiments.length > 0 ? "Done" : "Next Step",
+                tone: experiments.length > 0 ? ("positive" as const) : ("warning" as const),
+              },
+              {
+                id: "paper",
+                title: "Place a Risk-Checked Paper Trade",
+                desc: "Use the ₹10L order ticket with Risk-Based Position Sizing & SL-L.",
+                href: "/execution",
+                done: (account?.reconciliation.ledger_entries_count ?? 0) > 1,
+                badge: (account?.reconciliation.ledger_entries_count ?? 0) > 1 ? "Done" : "Pending",
+                tone:
+                  (account?.reconciliation.ledger_entries_count ?? 0) > 1
+                    ? ("positive" as const)
+                    : ("neutral" as const),
+              },
+              {
+                id: "risk",
+                title: "Tune Risk Guardrails & Verify Security",
+                desc: "Pick a Beginner preset on /risk and verify your tamper-evident audit chain.",
+                href: "/risk",
+                secondaryHref: "/settings",
+                done: Boolean(account?.risk_limits),
+                badge: "Ready",
+                tone: "positive" as const,
+              },
+            ];
+            const completed = steps.filter((s) => s.done).length;
+            return (
+              <Card className="qe-panel">
+                <CardHeader className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">
+                      Start Algo Trading in 4 Steps
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Guided checklist synced with your live ₹10L paper workspace
+                    </CardDescription>
+                  </div>
+                  <StatusBadge
+                    label={`${completed} / 4 completed`}
+                    tone={completed === 4 ? "positive" : "info"}
+                    dot
+                  />
+                </CardHeader>
+                <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {steps.map((step, idx) => (
+                    <div
+                      key={step.id}
+                      className="flex flex-col justify-between gap-2 rounded-lg border border-border/70 bg-surface-2/40 p-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-semibold text-primary">
+                            0{idx + 1}
+                          </span>
+                          <StatusBadge label={step.badge} tone={step.tone} />
+                        </div>
+                        <Link
+                          href={step.href}
+                          className="block text-xs font-semibold text-foreground hover:text-primary hover:underline"
+                        >
+                          {step.title}
+                        </Link>
+                        <p className="text-[11px] leading-snug text-muted-foreground">
+                          {step.desc}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between pt-1 text-[11px]">
+                        <Link
+                          href={step.href}
+                          className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+                        >
+                          Open <ArrowUpRight className="size-3" />
+                        </Link>
+                        {step.secondaryHref && (
+                          <Link
+                            href={step.secondaryHref}
+                            className="text-subtle hover:text-foreground hover:underline"
+                          >
+                            Security →
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            );
+          })()}
+
           {/* 3 Guided Big Action Cards */}
           <section className="space-y-3">
             <span className="eyebrow">Start in 3 Simple Steps — Zero Coding Needed</span>

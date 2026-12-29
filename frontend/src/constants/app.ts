@@ -2,7 +2,7 @@ export const APP_NAME = "QuantEdge";
 export const APP_TAGLINE = "Think Quantitatively. Trade Systematically.";
 export const APP_DESCRIPTION =
   "A unified quantitative trading intelligence platform for researching, designing, evaluating and monitoring systematic trading strategies.";
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.3.0";
 export const APP_PHASE = "Paper Trading & Quant Platform";
 
 /**

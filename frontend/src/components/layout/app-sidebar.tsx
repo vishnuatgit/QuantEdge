@@ -30,7 +30,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { APP_NAME, APP_PHASE } from "@/constants/app";
+import { APP_NAME, APP_PHASE, APP_VERSION } from "@/constants/app";
 import { NAV_GROUPS } from "@/constants/navigation";
 import { getScreenGuide } from "@/constants/screen-guides";
 
@@ -59,7 +59,7 @@ export function AppSidebar() {
                 {APP_NAME}
               </span>
               <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-primary">
-                v1.2
+                v{APP_VERSION.slice(0, 3)}
               </span>
             </div>
             <p className="truncate text-[11px] text-subtle">Quant Intelligence</p>
