@@ -12,7 +12,13 @@ import {
   WORKSPACES,
 } from "@/data/mock/platform";
 import { STRATEGIES } from "@/data/mock/strategies";
-import { setApiAuthContext } from "@/lib/api-client";
+import {
+  getApiAccessToken,
+  quantEdgeApi,
+  setApiAccessToken,
+  setApiAuthContext,
+  type AuthSessionPayload,
+} from "@/lib/api-client";
 import type {
   AppNotification,
   AppSettings,
@@ -38,6 +44,10 @@ interface QuantEdgeContextValue {
   activeRoleId: string;
   permissions: string[];
   hasPermission: (perm?: string) => boolean;
+  authMode: "jwt" | "demo_header";
+  isAuthenticated: boolean;
+  loginWithSession: (payload: AuthSessionPayload) => void;
+  logoutSession: () => Promise<void>;
 
   /* Global search */
   searchOpen: boolean;
@@ -97,6 +107,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspaceId, _setActiveWorkspaceId] = React.useState<string>("ws-personal");
   const [experienceMode, setExperienceMode] = React.useState<"visual" | "hybrid" | "developer">("hybrid");
   const [activeUserId, _setActiveUserId] = React.useState<string>("usr-admin");
+  const [authMode, setAuthMode] = React.useState<"jwt" | "demo_header">("demo_header");
 
   // Keep module-level API auth headers synchronously aligned with current React state
   setApiAuthContext(activeUserId, activeWorkspaceId);
@@ -111,6 +122,9 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveUserId = React.useCallback(
     (id: string) => {
+      // Switching demo persona drops back to demo_header mode explicitly
+      setApiAccessToken(null);
+      setAuthMode("demo_header");
       setApiAuthContext(id, activeWorkspaceId);
       _setActiveUserId(id);
     },
@@ -158,13 +172,19 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let active = true;
     const base = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+    const token = getApiAccessToken();
+    const headers: Record<string, string> = token
+      ? { Authorization: `Bearer ${token}`, "X-Workspace-Id": activeWorkspaceId }
+      : { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspaceId };
     fetch(`${base}/iam/me`, {
-      headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspaceId },
+      headers,
+      credentials: "include",
       cache: "no-store",
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
+        setAuthMode(data.auth_mode === "jwt" ? "jwt" : "demo_header");
         setActiveRoleId(data.role_id ?? "viewer");
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
         if (data.user?.display_name) {
@@ -183,6 +203,49 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [activeUserId, activeWorkspaceId]);
+
+  const loginWithSession = React.useCallback((payload: AuthSessionPayload) => {
+    setApiAccessToken(payload.access_token);
+    setApiAuthContext(payload.user.id, payload.workspace_id);
+    setAuthMode("jwt");
+    _setActiveUserId(payload.user.id);
+    _setActiveWorkspaceId(payload.workspace_id);
+    setActiveRoleId(payload.role_id);
+    setPermissions(payload.permissions);
+    setExperienceMode(payload.user.default_mode ?? "visual");
+    setSettings((prev) => ({
+      ...prev,
+      displayName: payload.user.display_name,
+      email: payload.user.email,
+      role: payload.user.persona,
+    }));
+  }, []);
+
+  const logoutSession = React.useCallback(async () => {
+    await quantEdgeApi.authLogout().catch(() => null);
+    setApiAccessToken(null);
+    setAuthMode("demo_header");
+    setApiAuthContext("usr-admin", "ws-personal");
+    _setActiveUserId("usr-admin");
+    _setActiveWorkspaceId("ws-personal");
+  }, []);
+
+  // On initial mount, silently restore an existing HttpOnly refresh session if present
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .authRefresh()
+      .then((payload) => {
+        if (!active || !payload?.access_token) return;
+        loginWithSession(payload);
+      })
+      .catch(() => {
+        // No active cookie — continue in demo_header mode
+      });
+    return () => {
+      active = false;
+    };
+  }, [loginWithSession]);
 
   const hasPermission = React.useCallback(
     (perm?: string) => (!perm ? true : permissions.includes(perm)),
@@ -379,6 +442,10 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     activeRoleId,
     permissions,
     hasPermission,
+    authMode,
+    isAuthenticated: authMode === "jwt",
+    loginWithSession,
+    logoutSession,
     searchOpen,
     setSearchOpen,
     guideOpen,

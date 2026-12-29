@@ -19,7 +19,7 @@ from app.iam.rbac import (
     AuthContext,
     record_audit_log,
     require_permission,
-    resolve_auth_context,
+    resolve_request_auth,
 )
 from app.indicators.catalogue import ALGORITHM_CATALOGUE
 from app.indicators.technical import pairs_zscore_spread
@@ -100,12 +100,16 @@ class StrategyVersionRequest(BaseModel):
 
 @router_v2.get("/iam/me")
 def get_iam_me(
-    x_user_id: str = Header(default="usr-admin", alias="X-User-Id"),
-    x_workspace_id: str = Header(default="ws-personal", alias="X-Workspace-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
     db: Session = Depends(get_db),
 ):
-    ctx = resolve_auth_context(db, x_user_id=x_user_id, x_workspace_id=x_workspace_id)
+    ctx, auth_mode = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
     return {
+        "auth_mode": auth_mode,
         "user": {
             "id": ctx.user.id,
             "email": ctx.user.email,

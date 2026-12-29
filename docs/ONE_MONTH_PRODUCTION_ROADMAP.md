@@ -1,27 +1,48 @@
-# QuantEdge — 1-Month Production Implementation Roadmap
+# QuantEdge — 100% Free & Open-Source 1-Month Production Roadmap ($0 Stack)
 
-Now that the **complete end-to-end demo model** is operational (all 25 UI pages, 30/30 algorithms, 14/14 strategies, subprocess Python sandbox, workspace-isolated ₹10L paper accounts, split-adjusted Kaggle NSE data), this 4-week roadmap transitions QuantEdge from a local full-stack demo into a hardened cloud deployment.
+Every tool, library, database, monitoring component, and data source in this 30-day plan is **100% free and open-source ($0/month software cost)**.
 
 ---
 
-## Week 1 — Real Auth, Security Hardening & PostgreSQL/TimescaleDB Migration
-- Replace demo header-based `X-User-Id` switcher with **JWT / OAuth2 + Argon2 password hashing + HTTP-only refresh cookies**.
-- Enforce CSRF protection, rate limiting, and secret rotation via environment vault.
-- Bring up `docker-compose.yml` with **PostgreSQL + TimescaleDB** (hypertable on `historical_candles`), run Alembic migrations (replacing SQLite auto-ALTER), and verify multi-tenant row isolation under concurrent writes.
-- Replace analytical/default seeds with clean tenant onboarding wizards.
+## Week 1 — Free Self-Hosted Auth, Security Hardening & PostgreSQL/TimescaleDB
 
-## Week 2 — Licensed Real-Time Indian Market Data & Corporate Actions Pipeline
-- Procure authorized commercial feed credentials (e.g., **TrueData**, **NSE authorized vendor**, or **BSE market data**).
-- Implement WebSocket ingestion worker normalizing live ticks into `1m`/`5m`/`15m`/`1h`/`1d` OHLCV bars with stale-feed alerts, exchange holiday calendars (`Asia/Kolkata`), and circuit-band metadata.
-- Automate corporate action adjustment (splits, bonuses, dividends) from exchange feeds so historical indicators stay continuously accurate.
-- Connect licensed live F&O option chain + real-time OI/IV feed (replacing `ANALYTICAL_BLACK_SCHOLES` illustrative OI with live market quotes).
+- **Day 1 — Real Auth, Sessions, OWASP Middleware & `/login` UI ✅ DONE**
+  - Python stdlib **`hashlib.scrypt`** per-user salted password hashing (zero paid Auth0/Clerk/Supabase bills, zero native C build deps).
+  - **RFC 7519 HS256 JWT** access tokens + **`HttpOnly` rotating SHA-256 hashed refresh cookies** (`refresh_tokens` table) + `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/sessions`, `/auth/sessions/revoke-all`.
+  - **`ALLOW_DEMO_HEADER_AUTH=false`** flag to enforce strict Bearer JWT authentication in production (blocking spoofed `X-User-Id` headers with `HTTP 401`).
+  - Free sliding-window **rate limiter** (`HTTP 429` + `Retry-After`) + **OWASP defensive headers** (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`).
+  - Standalone **`/login`** Sign In / Create Account page (auto-provisions isolated ₹10L workspace on register) + live auth badge & Sign Out in `UserMenu`.
+- **Day 2–3 — Alembic Migrations & Free PostgreSQL / TimescaleDB OSS**
+  - Add Alembic migrations (MIT) replacing SQLite auto-`ALTER`.
+  - Test `docker-compose.yml` with **PostgreSQL 16 + TimescaleDB (Apache-2.0)** and **Redis OSS (BSD)** via Docker Desktop or Podman (both free for personal/OSS use).
+  - Convert `historical_candles` to a TimescaleDB hypertable for fast multi-year OHLCV queries.
+- **Day 4–5 — Security & Tenant Hardening**
+  - Enforce `ALLOW_DEMO_HEADER_AUTH=false` + `COOKIE_SECURE=true` in production Docker config.
+  - Add automated secret generation helper & CSRF Origin verification middleware.
+  - Add session management UI tab inside `/settings` wired to `/auth/sessions` and `/auth/sessions/revoke-all`.
 
-## Week 3 — Continuous Execution Workers, Containerized Python Sandbox & Brokerage Sandbox
-- Deploy **Redis + Celery / Arq background workers** to continuously mark positions to market, match open `LIMIT`/`STOP`/`STOP_LIMIT` orders on live ticks, and run deployed strategy evaluation schedules.
-- Move user-submitted Python strategy execution from local subprocess (`-I`) to **ephemeral containerized workers** (Docker / gVisor / Firecracker with strict CPU, memory, PID, filesystem, and egress-network isolation).
-- Build read-only portfolio import / official broker sandbox adapters (explicitly keeping live-money order placement behind regulatory/SEBI algo-approval gates).
+## Week 2 — Free, Legal Indian Market Data Pipelines (Zero Scraping, Zero Paid Vendors)
+- **Public EOD Archives & Free Datasets:**
+  - Automate validated ingestion of official **NSE/BSE publicly downloadable EOD Bhavcopy CSVs**, **Kaggle historical datasets** (`kaggle:rohanrao/nifty50-stock-market-data`), and user-uploaded CSVs.
+  - Respect exchange terms strictly — never scrape undocumented live endpoints.
+- **Automated Corporate Action Adjuster:**
+  - Extend `scripts/ingest_kaggle_nifty50.py` into a reusable split/bonus adjustment pipeline with unit tests.
+- **Exchange Calendar (`Asia/Kolkata`):**
+  - Bundle static NSE/BSE trading holiday list & 09:15–15:30 IST session gate (zero paid API).
 
-## Week 4 — Automated QA, Observability, Performance & Launch Readiness
-- Add **Playwright E2E tests** covering Journeys A–F plus Vitest component tests in GitHub Actions CI.
-- Add structured JSON logging, Prometheus/Grafana latency & error dashboards, Sentry error tracking, and automated daily DB backups + ledger reconciliation alerts.
-- Conduct security review (OWASP API Top 10, tenant-isolation pen-testing, RBAC matrix audit) and complete compliance/disclaimer review before beta user onboarding.
+## Week 3 — Free Background Workers & Stronger Free Sandbox Isolation
+- **Redis OSS + ARQ / Celery (Free/OSS):**
+  - Move open `LIMIT`/`STOP`/`STOP_LIMIT` order matching, mark-to-market revaluation, and deployed strategy evaluation onto a scheduled free background worker.
+- **Containerized Python Sandbox (Free Docker/Podman):**
+  - Upgrade local subprocess (`python -I`) strategy execution to ephemeral unprivileged Docker/Podman containers (`--network=none --memory=256m --cpus=0.5 --read-only`).
+- **Paper Trading Read-Only Statement Export:**
+  - Add downloadable PDF/CSV account ledger statements using free Python libraries.
+
+## Week 4 — Free Automated QA, Observability, CI/CD & Zero-Cost Hosting
+- **GitHub Actions CI (Free tier for public repos):**
+  - Run `pytest`, `tsc --noEmit`, `eslint`, `next build`, and **Playwright + `@axe-core/playwright`** (Apache-2.0) E2E & WCAG 2.2 AA scans on every PR.
+- **Free Self-Hosted Observability:**
+  - Structured JSON logs (`structlog` / stdlib `logging`), **Prometheus + Grafana OSS** metrics dashboard, and optional free self-hosted **GlitchTip** (Sentry-compatible OSS).
+- **Zero-Cost Deployment Options:**
+  - Frontend: **Vercel Hobby (free)** or **Cloudflare Pages (free)** / self-hosted Docker.
+  - Backend + DB: **Oracle Cloud Always Free ARM VM**, **Render/Railway free/hobby**, or local Docker Compose behind **Cloudflare Tunnel (free)**.

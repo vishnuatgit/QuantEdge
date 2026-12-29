@@ -16,7 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import DEFAULT_ACCOUNT_ID, get_or_create_default_account
+from app.core.config import get_settings
 from app.core.database import get_db
+from app.iam.auth import decode_access_token, hash_password
 from app.models.entities import (
     AuditLogModel,
     NotificationModel,
@@ -239,9 +241,13 @@ def seed_iam(db: Session) -> None:
             if ws["default_account_id"]:
                 get_or_create_default_account(db, account_id=ws["default_account_id"])
 
+    default_pw_hash = hash_password("QuantEdge@2026")
     for u in SEED_USERS:
-        if db.get(UserModel, u["id"]) is None:
-            db.add(UserModel(**u))
+        existing_u = db.get(UserModel, u["id"])
+        if existing_u is None:
+            db.add(UserModel(**u, password_hash=default_pw_hash))
+        elif not existing_u.password_hash:
+            existing_u.password_hash = default_pw_hash
 
     db.flush()
     for ws_id, usr_id, role_id in SEED_MEMBERSHIPS:
@@ -456,15 +462,56 @@ def assert_permission(db: Session, ctx: AuthContext, permission: str) -> None:
         )
 
 
+def resolve_request_auth(
+    db: Session,
+    authorization: str | None = None,
+    x_user_id: str | None = None,
+    x_workspace_id: str | None = None,
+) -> tuple[AuthContext, str]:
+    """
+    Resolve caller identity from either:
+      1. `Authorization: Bearer <jwt>` (always preferred & verified strictly), OR
+      2. `X-User-Id` header ONLY when `ALLOW_DEMO_HEADER_AUTH=true`.
+    Returns `(AuthContext, auth_mode)` where `auth_mode` is `"jwt"` or `"demo_header"`.
+    """
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        payload = decode_access_token(token)
+        uid = str(payload["sub"])
+        wid = x_workspace_id or str(payload.get("wid") or "ws-personal")
+        return resolve_auth_context(db, x_user_id=uid, x_workspace_id=wid), "jwt"
+
+    settings = get_settings()
+    if not settings.allow_demo_header_auth:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required: provide a valid Authorization Bearer JWT.",
+        )
+    return (
+        resolve_auth_context(
+            db,
+            x_user_id=x_user_id or "usr-admin",
+            x_workspace_id=x_workspace_id or "ws-personal",
+        ),
+        "demo_header",
+    )
+
+
 def require_permission(permission: str):
     """FastAPI dependency enforcing server-side RBAC for a specific permission."""
 
     def _checker(
-        x_user_id: str = Header(default="usr-admin", alias="X-User-Id"),
-        x_workspace_id: str = Header(default="ws-personal", alias="X-Workspace-Id"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+        x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+        x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
         db: Session = Depends(get_db),
     ) -> AuthContext:
-        ctx = resolve_auth_context(db, x_user_id=x_user_id, x_workspace_id=x_workspace_id)
+        ctx, _mode = resolve_request_auth(
+            db,
+            authorization=authorization,
+            x_user_id=x_user_id,
+            x_workspace_id=x_workspace_id,
+        )
         assert_permission(db, ctx, permission)
         return ctx
 
@@ -475,11 +522,17 @@ def require_any_permission(*permissions: str):
     """FastAPI dependency enforcing that caller holds at least one of the listed permissions."""
 
     def _checker(
-        x_user_id: str = Header(default="usr-admin", alias="X-User-Id"),
-        x_workspace_id: str = Header(default="ws-personal", alias="X-Workspace-Id"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+        x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+        x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
         db: Session = Depends(get_db),
     ) -> AuthContext:
-        ctx = resolve_auth_context(db, x_user_id=x_user_id, x_workspace_id=x_workspace_id)
+        ctx, _mode = resolve_request_auth(
+            db,
+            authorization=authorization,
+            x_user_id=x_user_id,
+            x_workspace_id=x_workspace_id,
+        )
         if not any(p in ctx.permissions for p in permissions):
             record_audit_log(
                 db,

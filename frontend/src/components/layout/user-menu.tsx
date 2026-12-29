@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { BookOpen, Database, Settings, ShieldCheck, User } from "lucide-react";
+import { BookOpen, Database, LogIn, LogOut, Settings, ShieldCheck, User } from "lucide-react";
+import { toast } from "sonner";
 
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 export function UserMenu() {
-  const { settings, activeWorkspace } = useQuantEdge();
+  const { settings, activeWorkspace, authMode, isAuthenticated, logoutSession } = useQuantEdge();
   const initials = settings.displayName
     .split(" ")
     .map((p) => p[0])
@@ -79,9 +80,27 @@ export function UserMenu() {
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/login" className="flex items-center gap-2 text-xs">
+            <LogIn className="size-3.5 text-primary" />
+            {isAuthenticated ? "Switch Account / Sign In" : "Sign In / Create Account"}
+          </Link>
+        </DropdownMenuItem>
+        {isAuthenticated && (
+          <DropdownMenuItem
+            onClick={() => {
+              void logoutSession().then(() => toast.info("Signed out — session revoked"));
+            }}
+            className="flex items-center gap-2 text-xs text-negative focus:text-negative"
+          >
+            <LogOut className="size-3.5" />
+            Sign Out (Revoke Session)
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
         <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-subtle">
-          <ShieldCheck className="size-3.5 text-warning" />
-          Demo Profile · No Auth Backend
+          <ShieldCheck className={authMode === "jwt" ? "size-3.5 text-positive" : "size-3.5 text-warning"} />
+          {authMode === "jwt" ? "Authenticated · JWT Session" : "Demo Header Mode"}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

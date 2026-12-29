@@ -19,27 +19,73 @@ export class ApiError extends Error {
 
 let _authUserId = "usr-admin";
 let _authWorkspaceId = "ws-personal";
+let _accessToken: string | null = null;
+let _refreshInFlight: Promise<string | null> | null = null;
 
 export function setApiAuthContext(userId: string, workspaceId: string): void {
   _authUserId = userId || "usr-admin";
   _authWorkspaceId = workspaceId || "ws-personal";
 }
 
+export function setApiAccessToken(token: string | null): void {
+  _accessToken = token;
+}
+
+export function getApiAccessToken(): string | null {
+  return _accessToken;
+}
+
 export function getApiAuthContext(): { userId: string; workspaceId: string } {
   return { userId: _authUserId, workspaceId: _authWorkspaceId };
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function _trySilentRefresh(): Promise<string | null> {
+  if (_refreshInFlight) return _refreshInFlight;
+  _refreshInFlight = fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+  })
+    .then(async (r) => {
+      if (!r.ok) {
+        _accessToken = null;
+        return null;
+      }
+      const d = await r.json().catch(() => null);
+      const tok = typeof d?.access_token === "string" ? d.access_token : null;
+      _accessToken = tok;
+      return tok;
+    })
+    .catch(() => null)
+    .finally(() => {
+      _refreshInFlight = null;
+    });
+  return _refreshInFlight;
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+  const authHeaders: Record<string, string> = _accessToken
+    ? { Authorization: `Bearer ${_accessToken}`, "X-Workspace-Id": _authWorkspaceId }
+    : { "X-User-Id": _authUserId, "X-Workspace-Id": _authWorkspaceId };
+
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
-      "X-User-Id": _authUserId,
-      "X-Workspace-Id": _authWorkspaceId,
+      ...authHeaders,
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
   });
+
+  if (res.status === 401 && _accessToken && !retried && !path.startsWith("/auth/")) {
+    const renewed = await _trySilentRefresh();
+    if (renewed) {
+      return request<T>(path, init, true);
+    }
+  }
+
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg =
@@ -611,4 +657,37 @@ export const quantEdgeApi = {
       "/settings",
       { method: "PATCH", body: JSON.stringify(body) },
     ),
+  /* Day-1 Free Self-Hosted Auth (scrypt + HS256 JWT + HttpOnly refresh cookie) */
+  authRegister: (body: { display_name: string; email: string; password: string; default_mode?: string }) =>
+    request<AuthSessionPayload>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  authLogin: (body: { email: string; password: string }) =>
+    request<AuthSessionPayload>("/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  authRefresh: () => request<AuthSessionPayload>("/auth/refresh", { method: "POST" }),
+  authLogout: () => request<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  authListSessions: () =>
+    request<{ auth_mode: string; sessions: { id: string; user_agent: string; revoked: boolean; expires_at: string; created_at: string }[] }>(
+      "/auth/sessions",
+    ),
+  authRevokeAllSessions: () =>
+    request<{ revoked_sessions: number }>("/auth/sessions/revoke-all", { method: "POST" }),
 };
+
+export interface AuthSessionPayload {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  auth_mode: "jwt" | "demo_header";
+  workspace_id: string;
+  role_id: string;
+  permissions: string[];
+  user: {
+    id: string;
+    email: string;
+    display_name: string;
+    persona: string;
+    default_mode: "visual" | "hybrid" | "developer";
+    is_super_admin: boolean;
+    is_suspended: boolean;
+  };
+  workspaces: { id: string; name: string; kind: string; default_account_id: string | null }[];
+}

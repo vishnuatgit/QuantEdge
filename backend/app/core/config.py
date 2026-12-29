@@ -27,6 +27,16 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # Free, self-hosted authentication & session security (stdlib scrypt + HS256 JWT)
+    jwt_secret_key: str = "quantedge-dev-secret-change-in-production-min-32-chars"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    # Set ALLOW_DEMO_HEADER_AUTH=false in production to strictly require Bearer JWT
+    allow_demo_header_auth: bool = True
+    auth_rate_limit_per_minute: int = 25
+    # Set COOKIE_SECURE=true behind HTTPS in production
+    cookie_secure: bool = False
+
     # Authorized market data credentials (must be supplied via environment)
     truedata_api_key: str = ""
     truedata_username: str = ""

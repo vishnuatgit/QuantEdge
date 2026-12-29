@@ -58,6 +58,10 @@ def _migrate_sqlite_columns(eng) -> None:
             conn.exec_driver_sql(
                 f"UPDATE strategies SET workspace_id = 'global' WHERE id IN ({default_strategy_ids})"
             )
+        # Day 1 Auth: idempotently add password_hash to existing users table
+        user_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+        if user_cols and "password_hash" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)")
 
 
 def init_db(target_engine=None) -> None:

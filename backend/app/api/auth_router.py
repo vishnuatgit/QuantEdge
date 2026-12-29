@@ -1,0 +1,334 @@
+"""
+QuantEdge Day-1 Free Authentication API Router (`/api/v1/auth`).
+
+Provides:
+  - POST /api/v1/auth/register         — Creates user + isolated ₹10L workspace + issues JWT & HttpOnly cookie
+  - POST /api/v1/auth/login            — Verifies scrypt password, issues JWT & HttpOnly refresh cookie
+  - POST /api/v1/auth/refresh          — Rotates refresh token cookie & issues fresh access JWT
+  - POST /api/v1/auth/logout           — Revokes refresh session & clears cookie
+  - GET  /api/v1/auth/sessions         — Lists authenticated user's session history (no hashes exposed)
+  - POST /api/v1/auth/sessions/revoke-all — Revokes all active refresh sessions for the user
+"""
+
+import uuid
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.accounting.ledger import get_or_create_default_account
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.iam.auth import (
+    create_access_token,
+    create_refresh_session,
+    hash_password,
+    revoke_all_user_sessions,
+    revoke_refresh_session,
+    rotate_refresh_session,
+    verify_password,
+)
+from app.iam.rbac import record_audit_log, resolve_auth_context, resolve_request_auth
+from app.models.entities import (
+    RefreshTokenModel,
+    UserModel,
+    WatchlistModel,
+    WorkspaceMembershipModel,
+    WorkspaceModel,
+)
+
+auth_router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
+
+_REFRESH_COOKIE_NAME = "qe_refresh_token"
+
+
+class RegisterRequest(BaseModel):
+    display_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=8, max_length=128)
+    persona: str = Field(default="Retail / Algo Trader")
+    default_mode: str = Field(default="visual")
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class RefreshBodyRequest(BaseModel):
+    refresh_token: str | None = None
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=_REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/api/v1/auth",
+        max_age=settings.refresh_token_expire_days * 86400,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(key=_REFRESH_COOKIE_NAME, path="/api/v1/auth")
+
+
+def _default_workspace_for_user(db: Session, user: UserModel) -> str:
+    membership = db.scalar(
+        select(WorkspaceMembershipModel).where(
+            WorkspaceMembershipModel.user_id == user.id,
+            WorkspaceMembershipModel.status == "active",
+        )
+    )
+    return membership.workspace_id if membership else "ws-personal"
+
+
+def _build_auth_response(db: Session, user: UserModel, workspace_id: str) -> dict:
+    settings = get_settings()
+    ctx = resolve_auth_context(db, x_user_id=user.id, x_workspace_id=workspace_id)
+    access_token = create_access_token(user.id, user.email, workspace_id)
+
+    memberships = list(
+        db.scalars(
+            select(WorkspaceMembershipModel).where(
+                WorkspaceMembershipModel.user_id == user.id,
+                WorkspaceMembershipModel.status == "active",
+            )
+        )
+    )
+    ws_ids = [m.workspace_id for m in memberships]
+    ws_rows = (
+        list(db.scalars(select(WorkspaceModel).where(WorkspaceModel.id.in_(ws_ids))))
+        if ws_ids
+        else []
+    )
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": settings.access_token_expire_minutes * 60,
+        "auth_mode": "jwt",
+        "workspace_id": workspace_id,
+        "role_id": ctx.role_id,
+        "permissions": sorted(ctx.permissions),
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "display_name": user.display_name,
+            "persona": user.persona,
+            "default_mode": user.default_mode,
+            "is_super_admin": user.is_super_admin,
+            "is_suspended": user.is_suspended,
+        },
+        "workspaces": [
+            {"id": w.id, "name": w.name, "kind": w.kind, "default_account_id": w.default_account_id}
+            for w in ws_rows
+        ],
+    }
+
+
+@auth_router.post("/register")
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    email_norm = payload.email.strip().lower()
+    if "@" not in email_norm:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    existing = db.scalar(select(UserModel).where(UserModel.email == email_norm))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    mode = payload.default_mode if payload.default_mode in {"visual", "hybrid", "developer"} else "visual"
+    user_id = f"usr-{uuid.uuid4().hex[:10]}"
+    ws_id = f"ws-{uuid.uuid4().hex[:8]}"
+    acct_id = f"QE-PAPER-{uuid.uuid4().hex[:6].upper()}"
+
+    user = UserModel(
+        id=user_id,
+        email=email_norm,
+        display_name=payload.display_name.strip(),
+        persona=payload.persona.strip(),
+        default_mode=mode,
+        is_super_admin=False,
+        is_suspended=False,
+        password_hash=hash_password(payload.password),
+    )
+    db.add(user)
+    db.flush()
+
+    get_or_create_default_account(db, account_id=acct_id, name=f"{user.display_name}'s Paper Account")
+    db.add(
+        WorkspaceModel(
+            id=ws_id,
+            name=f"{user.display_name.split()[0]}'s Workspace",
+            kind="Personal",
+            description="Auto-provisioned isolated ₹10,00,000 simulated paper workspace.",
+            default_account_id=acct_id,
+        )
+    )
+    db.flush()
+    db.add(
+        WorkspaceMembershipModel(
+            workspace_id=ws_id,
+            user_id=user.id,
+            role_id="workspace_owner",
+            status="active",
+        )
+    )
+    db.add(
+        WatchlistModel(
+            id=f"wl-{ws_id}-core",
+            workspace_id=ws_id,
+            name="NIFTY Starter Watchlist",
+            description="Default NSE watchlist for your new workspace",
+            symbols=["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS"],
+        )
+    )
+
+    raw_refresh, _ = create_refresh_session(
+        db, user.id, user_agent=request.headers.get("user-agent", "")
+    )
+    record_audit_log(
+        db,
+        workspace_id=ws_id,
+        actor_user_id=user.id,
+        actor_role="workspace_owner",
+        action="auth:register",
+        resource_type="user",
+        resource_id=user.id,
+        details={"email": user.email, "account_id": acct_id},
+    )
+    db.commit()
+
+    _set_refresh_cookie(response, raw_refresh)
+    return _build_auth_response(db, user, ws_id)
+
+
+@auth_router.post("/login")
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    email_norm = payload.email.strip().lower()
+    user = db.scalar(select(UserModel).where(UserModel.email == email_norm))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        record_audit_log(
+            db,
+            workspace_id="global",
+            actor_user_id=user.id if user else "anonymous",
+            actor_role="unknown",
+            action="auth:login",
+            resource_type="auth",
+            outcome="DENIED",
+            details={"email": email_norm},
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    if user.is_suspended:
+        raise HTTPException(status_code=403, detail="This user account is suspended.")
+
+    ws_id = _default_workspace_for_user(db, user)
+    raw_refresh, _ = create_refresh_session(
+        db, user.id, user_agent=request.headers.get("user-agent", "")
+    )
+    record_audit_log(
+        db,
+        workspace_id=ws_id,
+        actor_user_id=user.id,
+        actor_role="authenticated",
+        action="auth:login",
+        resource_type="auth",
+        resource_id=user.id,
+        details={"email": user.email},
+    )
+    db.commit()
+
+    _set_refresh_cookie(response, raw_refresh)
+    return _build_auth_response(db, user, ws_id)
+
+
+@auth_router.post("/refresh")
+def refresh(
+    request: Request,
+    response: Response,
+    payload: RefreshBodyRequest | None = None,
+    qe_refresh_token: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
+    token = (payload.refresh_token if payload and payload.refresh_token else None) or qe_refresh_token
+    if not token:
+        raise HTTPException(status_code=401, detail="No active refresh session cookie found.")
+    user, new_raw, _ = rotate_refresh_session(
+        db, token, user_agent=request.headers.get("user-agent", "")
+    )
+    ws_id = _default_workspace_for_user(db, user)
+    _set_refresh_cookie(response, new_raw)
+    return _build_auth_response(db, user, ws_id)
+
+
+@auth_router.post("/logout")
+def logout(
+    response: Response,
+    qe_refresh_token: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
+    revoked = revoke_refresh_session(db, qe_refresh_token or "")
+    _clear_refresh_cookie(response)
+    return {"logged_out": True, "session_revoked": revoked}
+
+
+@auth_router.get("/sessions")
+def list_sessions(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, auth_mode = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    rows = list(
+        db.scalars(
+            select(RefreshTokenModel)
+            .where(RefreshTokenModel.user_id == ctx.user.id)
+            .order_by(RefreshTokenModel.created_at.desc())
+            .limit(20)
+        )
+    )
+    return {
+        "auth_mode": auth_mode,
+        "sessions": [
+            {
+                "id": r.id,
+                "user_agent": r.user_agent,
+                "revoked": r.revoked,
+                "expires_at": r.expires_at.isoformat() if r.expires_at else "",
+                "created_at": r.created_at.isoformat() if r.created_at else "",
+            }
+            for r in rows
+        ],
+    }
+
+
+@auth_router.post("/sessions/revoke-all")
+def revoke_all(
+    response: Response,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    count = revoke_all_user_sessions(db, ctx.user.id)
+    _clear_refresh_cookie(response)
+    return {"revoked_sessions": count}
