@@ -1,6 +1,6 @@
 # QuantEdge — 100% Free & Open-Source Production Roadmap ($0 Stack)
 
-> **Actual Build Timeline:** Project started **2026-12-28** (core architecture, multi-persona QuantEdge 2.0, demo readiness & Laws of UX). All **7 production hardening milestones (M1–M7)** originally budgeted across a 7-day / 1-month schedule were **compressed, completed, verified (`39/39` Pytest, `31/31` Next.js routes), and pushed to `origin/main` in a single day on 2026-12-29** at **$0/month software cost**.
+> **Actual Build Timeline (`v1.0.0`):** Project started **2026-12-28** (core architecture, multi-persona QuantEdge 2.0, demo readiness & Laws of UX). All **7 production hardening milestones (M1–M7)** originally budgeted across a 7-day / 1-month schedule were **compressed, completed, verified (`39/39` Pytest, `31/31` Next.js routes, full 27-route Playwright + WCAG 2.2 AA CI sweep, Prometheus/Grafana OSS overlay), and released as `v1.0.0` on 2026-12-29** at **$0/month software cost**.
 
 Every tool, library, database, CI runner, monitoring component, and data source in this stack is **100% free and open-source**.
 
@@ -30,9 +30,10 @@ Every tool, library, database, CI runner, monitoring component, and data source 
   - Added free asyncio + optional Redis OSS distributed-lock background worker (`worker.py`, `worker_cli.py`), `/paper/worker/*` APIs, and live worker card on `/execution`.
   - Hardened Python strategy sandbox (`catalogue.py`, `python_sandbox.py`) with strict allowlist (`pandas`, `numpy`, `math`), dunder/frame escape blocking, 32 KB / 1,500 AST node caps, POSIX `resource` limits, optional unprivileged Docker/Podman container runner, and `GET /api/v1/developer/sandbox-status`.
 
-- **Milestone 6 (Day 6 Scope) ✅ DONE — 2026-12-29 · Free CI/CD, E2E/WCAG Suite & Lightweight Observability (`15770d0`)**
+- **Milestone 6 (Day 6 Scope) ✅ DONE — 2026-12-29 · Free CI/CD, E2E/WCAG Suite & Lightweight Observability (`15770d0` + `v1.0.0`)**
   - Added stdlib structured JSON access logging, `X-Request-Id` / `X-Response-Time-Ms` tracing headers, cardinality-bounded Prometheus `GET /metrics` & `GET /api/v1/metrics` (`observability.py`).
-  - Added free GitHub Actions CI (`.github/workflows/ci.yml`: `backend-ci`, `frontend-ci`, `e2e-accessibility`, `docker-compose-validate`) and Playwright + `@axe-core/playwright` WCAG 2.2 AA smoke tests (`frontend/e2e/smoke.spec.ts`).
+  - Added pre-provisioned free **Prometheus OSS + Grafana OSS** observability overlay (`docker-compose.monitoring.yml` + `infrastructure/monitoring/`).
+  - Added free GitHub Actions CI (`.github/workflows/ci.yml`: `backend-ci`, `frontend-ci`, `e2e-accessibility`, `docker-compose-validate`) and full **27-route** Playwright + `@axe-core/playwright` WCAG 2.2 AA E2E suite (`frontend/e2e/smoke.spec.ts`).
 
 - **Milestone 7 (Day 7 Scope) ✅ DONE — 2026-12-29 · Non-Root Production Packaging & Zero-Cost Deployment Guide (`15770d0`)**
   - Upgraded `backend.Dockerfile` and `frontend.Dockerfile` to multi-stage **non-root** builds with container `HEALTHCHECK` probes.
@@ -50,6 +51,6 @@ Every tool, library, database, CI runner, monitoring component, and data source 
 
 ## Deferred Post-Launch (Optional Future Upgrades)
 
-- **Grafana OSS + GlitchTip Dashboards:** `/metrics` and structured JSON logs are ready to scrape whenever you add dashboards.
+- **Live Public Cloud Hosting:** Deploy to Vercel Hobby + Oracle Cloud Always Free ARM VM or Cloudflare Tunnel when a domain/host is chosen (see [DEPLOYMENT_FREE.md](./DEPLOYMENT_FREE.md)).
 - **Distributed Multi-Node Celery Cluster:** Dedicated `quantedge-worker` with Redis OSS lock covers single/small multi-replica deployments cleanly.
 - **Licensed Real-Time Market Data Vendors:** Optional paid NSE/BSE/TrueData/broker live feeds remain decoupled behind `MarketDataProvider`.

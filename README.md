@@ -4,7 +4,7 @@
 
 QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading research, event-driven backtesting, and simulated **₹10,00,000 INR** paper-trading platform (`Asia/Kolkata`) built on a **100% free & open-source ($0/month) stack**.
 
-> **Release & Build Timeline (`v1.0.0-rc1`):** Started **2026-12-28**; all 7 free ($0 stack) production-hardening milestones (M1–M7) completed & verified **2026-12-29** (`39/39` Pytest passing · `31/31` Next.js routes).
+> **Release & Build Timeline (`v1.0.0`):** Started **2026-12-28**; all 7 free ($0 stack) production-hardening milestones (M1–M7), full **27-route** Playwright + WCAG 2.2 AA CI sweep, and pre-provisioned Prometheus OSS + Grafana OSS monitoring overlay completed & released **2026-12-29** (`39/39` Pytest passing · `31/31` Next.js routes).
 
 > **Paper Trading Only:** QuantEdge never places real-money orders or connects to live brokerage execution endpoints. Licensed live exchange feeds (`nse_official`, `bse_official`, `truedata`) require authorized subscriptions configured via `.env` and never silently fall back to simulated prices.
 
@@ -18,7 +18,7 @@ QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading resear
 - **Quant, Options & Backtesting Engine:** 30/30 operational algorithms (including Black-Scholes-Merton Greeks, IV solver, option chain/PCR/Max Pain, Engle-Granger cointegration), 14/14 runnable strategies, event-driven next-bar-open backtester (IS/OOS, walk-forward, Monte Carlo), 2-leg pairs backtester, and hardened Python strategy sandbox (`pandas`/`numpy`/`math` allowlist, dunder/frame escape guard, optional ephemeral Docker/Podman container isolation).
 - **Autonomous Paper Trading & Accounting:** ₹10,00,000 simulated account, `MARKET`/`LIMIT`/`STOP`/`STOP_LIMIT` orders, pre-trade risk limits & Kill Switch, immutable Indian statutory-cost ledger, downloadable CSV ledger & trade statements, and an autonomous background paper worker with optional Redis OSS distributed locking (`worker.py` / `worker_cli.py`).
 - **Modern UX & Financial Visualizations:** 31 Next.js App Router pages, 3 Experience Modes (Beginner / Intermediate / Advanced), WCAG 2.2 AA design system, interactive Candlestick + Volume + SMA 20/EMA 50 chart (`/markets`), Trade Return Distribution & Per-Trade Net P&L charts (`/backtesting`), zoomable Equity Curve (`₹`/`%` + Active Alpha), smooth scrolling + smart auto-fill presets, and context-aware `/guide`.
-- **Observability, CI & Hardened Packaging:** Structured JSON access logs, `X-Request-Id` / `X-Response-Time-Ms` headers, Prometheus `GET /metrics`, free GitHub Actions CI (Pytest, Alembic, Typecheck, ESLint, Next Build, Playwright + axe-core WCAG 2.2 AA, Compose check), and multi-stage **non-root** Dockerfiles with `HEALTHCHECK` probes.
+- **Observability, CI & Hardened Packaging:** Structured JSON access logs, `X-Request-Id` / `X-Response-Time-Ms` headers, Prometheus `GET /metrics`, pre-provisioned **Prometheus OSS + Grafana OSS** overlay (`docker-compose.monitoring.yml`), free GitHub Actions CI (Pytest, Alembic, Typecheck, ESLint, Next Build, **27-route** Playwright + axe-core WCAG 2.2 AA, Compose check), and multi-stage **non-root** Dockerfiles with `HEALTHCHECK` probes.
 
 ---
 
@@ -35,9 +35,10 @@ QuantEdge/
 │   ├── app/                   # accounting, api, backtesting, core, execution, iam, indicators, market_data, options, risk, strategies
 │   └── tests/                 # 39-test Pytest suite (core, v2, full-demo, Days 1–7)
 ├── docs/                      # Architecture, design system, roadmap & $0 deployment docs
-├── infrastructure/docker/     # Non-root multi-stage backend & frontend Dockerfiles
+├── infrastructure/            # Non-root Dockerfiles & Prometheus/Grafana OSS provisioning
 ├── scripts/                   # generate_prod_env.py, ingest_kaggle_nifty50.py
 ├── docker-compose.yml         # Local dev stack (TimescaleDB + Redis + Backend + Frontend)
+├── docker-compose.monitoring.yml # Free Prometheus OSS + Grafana OSS overlay (9090 / 3001)
 ├── docker-compose.prod.yml    # Hardened prod overlay (+ dedicated quantedge-worker)
 └── .env.example               # Environment template (never commit .env or .env.production)
 ```
@@ -67,10 +68,12 @@ pnpm dev
 ```
 - App: `http://localhost:3000` (Sign in at `/login` with `vishnu@quantedge.demo` / `QuantEdge@2026`, or create an isolated ₹10L workspace).
 
-### 3. Production Docker Compose ($0 Stack)
+### 3. Production Docker Compose & Free Monitoring ($0 Stack)
 ```bash
 python scripts/generate_prod_env.py --origin https://app.yourdomain.com
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Optional free Prometheus OSS (9090) + Grafana OSS (3001) dashboards:
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
 ---

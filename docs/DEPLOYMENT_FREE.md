@@ -61,13 +61,28 @@ Both `backend.Dockerfile` and `frontend.Dockerfile` run as **non-root users** (`
 
 ---
 
+## Optional Free Monitoring Overlay (Prometheus OSS + Grafana OSS)
+
+QuantEdge ships a zero-cost, pre-provisioned observability overlay scraping `/metrics`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+- **Prometheus UI:** `http://localhost:9090` (scrapes `backend:8000/metrics` every `15s`)
+- **Grafana OSS UI:** `http://localhost:3001` (default `admin` / `quantedge-local`, override via `GRAFANA_ADMIN_PASSWORD`)
+- Pre-provisioned dashboard: **QuantEdge API & Paper Worker Overview** (HTTP request rate by status class, 5xx errors, average latency, uptime, paper worker status & cycles).
+
+---
+
 ## Production Launch Verification Checklist
 
 - [ ] `GET /api/v1/health` returns `200`, `db_dialect: "postgresql"`, `schema_revision: "0002_timescaledb_hypertable"`, `app_env: "production"`.
+- [ ] `GET /openapi.json` reports `info.version: "1.0.0"`.
 - [ ] `GET /metrics` returns `200` (`text/plain; version=0.0.4`) with `quantedge_http_requests_total` and `quantedge_paper_worker_running`.
 - [ ] Response headers include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-Request-Id`, and `X-Response-Time-Ms`.
 - [ ] Unauthenticated request with spoofed `X-User-Id: usr-admin` returns **`HTTP 401`**.
 - [ ] Cross-origin `POST /api/v1/auth/login` with untrusted `Origin` returns **`HTTP 403`**.
 - [ ] `POST /api/v1/auth/login` with valid credentials sets `HttpOnly; Secure; SameSite=Lax` cookie.
-- [ ] GitHub Actions CI (`.github/workflows/ci.yml`) is green (`backend-ci`, `frontend-ci`, `e2e-accessibility`, `docker-compose-validate`).
+- [ ] GitHub Actions CI (`.github/workflows/ci.yml`) is green (`backend-ci`, `frontend-ci`, 27-route `e2e-accessibility`, `docker-compose-validate`).
 - [ ] All real exchange market data is imported legally via official NSE/BSE EOD Bhavcopy CSVs or authorized licensed vendor keys.

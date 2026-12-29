@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: QuantEdge Dashboards
+    orgId: 1
+    folder: QuantEdge
+    type: file
+    disableDeletion: false
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

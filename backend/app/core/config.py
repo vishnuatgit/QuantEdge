@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "QuantEdge API"
-    app_version: str = "1.0.0-rc1"
+    app_version: str = "1.0.0"
     app_env: str = "development"
     app_timezone: str = "Asia/Kolkata"
     default_currency: str = "INR"

@@ -113,6 +113,7 @@ jobs:
           JWT_SECRET_KEY: ci_dummy_secret_key_for_validation_at_least_32_chars
         run: |
           docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml config -q
           touch .env.production
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
           rm -f .env.production
