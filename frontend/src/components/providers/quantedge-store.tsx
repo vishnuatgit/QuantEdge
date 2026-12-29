@@ -43,6 +43,10 @@ interface QuantEdgeContextValue {
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
 
+  /* Context-aware How to Use Guide Drawer */
+  guideOpen: boolean;
+  setGuideOpen: (open: boolean) => void;
+
   /* Watchlists */
   watchlists: Watchlist[];
   createWatchlist: (name: string, description?: string) => string;
@@ -120,6 +124,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     "account:admin", "user:manage", "workspace:manage", "api:access", "audit:read",
   ]);
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [guideOpen, setGuideOpen] = React.useState(false);
   const [watchlists, setWatchlists] = React.useState<Watchlist[]>(INITIAL_WATCHLISTS);
   const [strategies, setStrategies] = React.useState<Strategy[]>(STRATEGIES);
   const [journalEntries, setJournalEntries] = React.useState<JournalEntry[]>(INITIAL_JOURNAL_ENTRIES);
@@ -376,6 +381,8 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     hasPermission,
     searchOpen,
     setSearchOpen,
+    guideOpen,
+    setGuideOpen,
     watchlists,
     createWatchlist,
     deleteWatchlist,

@@ -7,6 +7,7 @@ import {
   Briefcase,
   CandlestickChart,
   Code2,
+  Compass,
   Cpu,
   Database,
   FileSpreadsheet,
@@ -91,6 +92,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Integrations", href: "/integrations", icon: Blocks, description: "Brokerage, data & analytics marketplace", requiredPermission: "dashboard:read", modes: ["developer"] },
       { title: "Notifications", href: "/notifications", icon: Bell, description: "Strategy, market & risk alerts", requiredPermission: "dashboard:read", modes: ["hybrid", "developer"] },
       { title: "Settings", href: "/settings", icon: Settings, description: "Appearance, dashboard & regional preferences", requiredPermission: "dashboard:read" },
+      { title: "How to Use Guide", href: "/guide", icon: Compass, description: "Step-by-step guides & playbooks for every screen", requiredPermission: "dashboard:read" },
     ],
   },
 ];

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { HelpCircle, Keyboard, Search, ShieldAlert, UserCheck } from "lucide-react";
+import { HelpCircle, Search, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -17,29 +17,22 @@ import { NotificationPanel } from "@/components/layout/notification-panel";
 import { UserMenu } from "@/components/layout/user-menu";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { APP_NAME, APP_PHASE, APP_VERSION, DEMO_AS_OF_LABEL, DEMO_DISCLAIMER } from "@/constants/app";
+import { DEMO_AS_OF_LABEL } from "@/constants/app";
 import { DEMO_PERSONAS, MARKET_SESSIONS } from "@/constants/navigation";
 
 export function AppHeader() {
   const {
     setSearchOpen,
+    setGuideOpen,
     experienceMode,
     setExperienceMode,
     activeUserId,
     setActiveUserId,
     activeRoleId,
   } = useQuantEdge();
-  const [helpOpen, setHelpOpen] = React.useState(false);
 
   return (
     <>
@@ -197,9 +190,10 @@ export function AppHeader() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setHelpOpen(true)}
+            onClick={() => setGuideOpen(true)}
             className="size-8 text-muted-foreground hover:text-foreground"
-            aria-label="Help and shortcuts"
+            aria-label="How to use this page"
+            title="How to use this page"
           >
             <HelpCircle className="size-4" />
           </Button>
@@ -207,49 +201,6 @@ export function AppHeader() {
           <UserMenu />
         </div>
       </header>
-
-      <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
-        <DialogContent className="border-border bg-surface sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <Keyboard className="size-4 text-primary" />
-              {APP_NAME} Help & Keyboard Shortcuts
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {APP_PHASE} · v{APP_VERSION}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 text-xs">
-            <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-warning">
-              <div className="flex items-center gap-1.5 font-semibold">
-                <ShieldAlert className="size-3.5" />
-                Simulated Prototype Notice
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-foreground/90">
-                {DEMO_DISCLAIMER}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <div className="eyebrow">Shortcuts</div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex items-center justify-between rounded border border-border bg-surface-2 px-2.5 py-1.5">
-                  <span className="text-muted-foreground">Global Search</span>
-                  <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">
-                    Ctrl / ⌘ + K
-                  </kbd>
-                </div>
-                <div className="flex items-center justify-between rounded border border-border bg-background/50 px-2.5 py-1.5">
-                  <span className="text-muted-foreground">Toggle Sidebar</span>
-                  <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">
-                    Ctrl / ⌘ + B
-                  </kbd>
-                </div>
-              </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, ChevronsUpDown, Layers } from "lucide-react";
+import { ArrowRight, Check, ChevronsUpDown, Compass, Layers } from "lucide-react";
 
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
@@ -32,11 +32,21 @@ import {
 } from "@/components/ui/sidebar";
 import { APP_NAME, APP_PHASE } from "@/constants/app";
 import { NAV_GROUPS } from "@/constants/navigation";
+import { getScreenGuide } from "@/constants/screen-guides";
 
 export function AppSidebar() {
   const pathname = usePathname();
   const { state } = useSidebar();
-  const { workspaces, activeWorkspace, setActiveWorkspaceId, unreadCount, experienceMode, hasPermission } = useQuantEdge();
+  const {
+    workspaces,
+    activeWorkspace,
+    setActiveWorkspaceId,
+    unreadCount,
+    experienceMode,
+    hasPermission,
+    setGuideOpen,
+  } = useQuantEdge();
+  const activeGuide = getScreenGuide(pathname);
 
   return (
     <Sidebar collapsible="icon" className="border-r border-sidebar-border bg-sidebar">
@@ -146,14 +156,31 @@ export function AppSidebar() {
         })}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border px-3 py-2.5 group-data-[collapsible=icon]:hidden">
-        <div className="rounded-md border border-border/70 bg-surface/70 px-2.5 py-2">
+      <SidebarFooter className="border-t border-sidebar-border px-2.5 py-2.5">
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          title={`How to Use: ${activeGuide.title}`}
+          className="flex w-full items-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-2.5 py-2 text-left transition-colors hover:bg-primary/15 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+        >
+          <Compass className="size-4 shrink-0 text-primary" />
+          <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+            <div className="text-[11px] font-semibold text-foreground">How to Use This Page</div>
+            <div className="truncate text-[10px] text-primary">{activeGuide.title} guide</div>
+          </div>
+          <ArrowRight className="size-3.5 shrink-0 text-primary group-data-[collapsible=icon]:hidden" />
+        </button>
+
+        <div className="mt-2 rounded-md border border-border/70 bg-surface/70 px-2.5 py-2 group-data-[collapsible=icon]:hidden">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-medium text-foreground">Simulated Mode</span>
-            <span className="inline-flex items-center gap-1 text-warning">
-              <span className="size-1.5 rounded-full bg-warning" />
-              Demo
-            </span>
+            <Link
+              href="/guide"
+              className="inline-flex items-center gap-0.5 text-[10px] font-medium text-primary hover:underline"
+            >
+              Full Playbook
+              <ArrowRight className="size-2.5" />
+            </Link>
           </div>
           <p className="mt-0.5 text-[10px] text-subtle">{APP_PHASE}</p>
         </div>
