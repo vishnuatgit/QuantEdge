@@ -3,8 +3,17 @@
  * Talks to the FastAPI service at NEXT_PUBLIC_API_BASE_URL (default http://localhost:8000/api/v1).
  */
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+function normalizeApiBaseUrl(raw?: string): string {
+  const trimmed = (raw ?? "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "http://localhost:8000/api/v1";
+  const withScheme =
+    trimmed.startsWith("http://") || trimmed.startsWith("https://")
+      ? trimmed
+      : `https://${trimmed}`;
+  return withScheme.endsWith("/api/v1") ? withScheme : `${withScheme}/api/v1`;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL);
 
 export class ApiError extends Error {
   status: number;

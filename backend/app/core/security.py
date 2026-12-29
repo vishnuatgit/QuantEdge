@@ -84,21 +84,16 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
 
         # 2. CSRF Origin/Referer protection
         if settings.csrf_protect_origins and request.method in _STATE_CHANGING_METHODS:
-            allowed_origins = {
-                normalized
-                for item in settings.cors_origin_list
-                if (normalized := _extract_origin(item))
-            }
             origin_header = request.headers.get("origin", "").strip()
             if origin_header:
-                if _extract_origin(origin_header) not in allowed_origins:
+                if not settings.is_allowed_origin(origin_header):
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin state-changing request blocked by CSRF Origin policy."},
                     )
             elif path in _COOKIE_CSRF_PATHS:
                 referer_header = request.headers.get("referer", "").strip()
-                if referer_header and _extract_origin(referer_header) not in allowed_origins:
+                if referer_header and not settings.is_allowed_origin(referer_header):
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin cookie auth request blocked by CSRF Origin policy."},

@@ -91,7 +91,7 @@ def _set_refresh_cookie(response: Response, raw_token: str) -> None:
         key=_REFRESH_COOKIE_NAME,
         value=raw_token,
         httponly=True,
-        samesite="lax",
+        samesite=settings.cookie_samesite,
         secure=settings.cookie_secure,
         path="/api/v1/auth",
         max_age=settings.refresh_token_expire_days * 86400,
@@ -99,7 +99,13 @@ def _set_refresh_cookie(response: Response, raw_token: str) -> None:
 
 
 def _clear_refresh_cookie(response: Response) -> None:
-    response.delete_cookie(key=_REFRESH_COOKIE_NAME, path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key=_REFRESH_COOKIE_NAME,
+        path="/api/v1/auth",
+        samesite=settings.cookie_samesite,
+        secure=settings.cookie_secure,
+    )
 
 
 def _default_workspace_for_user(db: Session, user: UserModel) -> str:

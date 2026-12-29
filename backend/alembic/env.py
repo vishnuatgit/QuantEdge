@@ -13,7 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.database import Base  # noqa: E402
+from app.core.database import Base, normalize_database_url  # noqa: E402
 from app.models import entities  # noqa: E402,F401
 
 config = context.config
@@ -27,14 +27,14 @@ target_metadata = Base.metadata
 def _resolve_database_url() -> str:
     explicit = config.attributes.get("database_url")
     if explicit:
-        return str(explicit)
+        return normalize_database_url(str(explicit))
     env_url = os.environ.get("DATABASE_URL")
     if env_url:
-        return env_url
+        return normalize_database_url(env_url)
     settings_url = get_settings().database_url
     if settings_url:
-        return settings_url
-    return config.get_main_option("sqlalchemy.url") or "sqlite:///./quantedge.db"
+        return normalize_database_url(settings_url)
+    return normalize_database_url(config.get_main_option("sqlalchemy.url") or "sqlite:///./quantedge.db")
 
 
 def run_migrations_offline() -> None:

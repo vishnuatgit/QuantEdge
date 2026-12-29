@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 from functools import lru_cache
+import re
+from urllib.parse import urlsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origin_regex: str = ""
 
     # Free, self-hosted authentication & session security (stdlib scrypt + HS256 JWT)
     jwt_secret_key: str = DEV_JWT_SECRET_DEFAULT
@@ -39,6 +42,7 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 25
     # Set COOKIE_SECURE=true behind HTTPS in production
     cookie_secure: bool = False
+    cookie_samesite: str = "lax"
     # Block cross-origin state-changing requests via Origin/Referer policy
     csrf_protect_origins: bool = True
 
@@ -63,6 +67,22 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        parsed = urlsplit((origin or "").strip())
+        if not parsed.scheme or not parsed.netloc:
+            return False
+        normalized = f"{parsed.scheme}://{parsed.netloc}".lower()
+        allowed = set()
+        for item in self.cors_origin_list:
+            ip = urlsplit(item.strip())
+            if ip.scheme and ip.netloc:
+                allowed.add(f"{ip.scheme}://{ip.netloc}".lower())
+        if normalized in allowed:
+            return True
+        if self.cors_origin_regex:
+            return bool(re.fullmatch(self.cors_origin_regex, normalized))
+        return False
 
     def validate_production_safety(self) -> list[str]:
         """Return blocking configuration errors when APP_ENV=production."""

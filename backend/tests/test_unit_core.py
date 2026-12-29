@@ -146,3 +146,22 @@ def test_password_strength_policy_and_jwt_jti_blocklist():
     t3 = create_access_token("usr-test", "t@quantedge.test", "ws-1")
     assert decode_access_token(t3)["sub"] == "usr-test"
     reset_token_blocklist()
+
+
+def test_render_postgres_url_normalization_and_origin_regex():
+    from app.core.config import Settings
+    from app.core.database import normalize_database_url
+
+    assert normalize_database_url("postgres://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    assert normalize_database_url("postgresql://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    assert normalize_database_url("postgresql+psycopg://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    assert normalize_database_url("sqlite:///./quantedge.db") == "sqlite:///./quantedge.db"
+
+    cfg = Settings(
+        cors_origins="https://quantedge-frontend.onrender.com,https://quantedge.vercel.app",
+        cors_origin_regex=r"^https://quantedge(-[a-z0-9-]+)?\.onrender\.com$",
+    )
+    assert cfg.is_allowed_origin("https://quantedge-frontend.onrender.com") is True
+    assert cfg.is_allowed_origin("https://quantedge-frontend-abc1.onrender.com") is True
+    assert cfg.is_allowed_origin("https://quantedge.vercel.app") is True
+    assert cfg.is_allowed_origin("https://evil.example.com") is False
