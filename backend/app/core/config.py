@@ -49,7 +49,7 @@ class Settings(BaseSettings):
 
     # Hardened Python strategy sandbox (auto | subprocess | docker | podman)
     sandbox_runner_mode: str = "auto"
-    sandbox_container_image: str = "python:3.11-slim"
+    sandbox_container_image: str = "quantedge-sandbox:latest"
     sandbox_memory_limit_mb: int = 256
     sandbox_timeout_seconds: float = 6.0
 

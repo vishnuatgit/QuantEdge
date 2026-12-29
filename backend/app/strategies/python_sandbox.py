@@ -47,9 +47,10 @@ import json
 import sys
 
 # Apply POSIX resource caps when running on Linux/macOS
+# (1.5 GB virtual address limit allows OpenBLAS/NumPy virtual mappings while blocking memory bombs)
 try:
     import resource
-    mem_bytes = 256 * 1024 * 1024
+    mem_bytes = 1536 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
     resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
 except Exception:
@@ -135,6 +136,20 @@ def _is_runtime_responsive(runtime: str) -> bool:
         return False
 
 
+def _is_container_image_ready(runtime: str, image: str) -> bool:
+    """Verify the sandbox image is already present locally before auto-selecting container mode."""
+    try:
+        res = subprocess.run(
+            [runtime, "image", "inspect", image],
+            capture_output=True,
+            timeout=1.5,
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
 def build_container_sandbox_cmd(
     runtime: str,
     image: str = "python:3.11-slim",
@@ -176,7 +191,12 @@ def get_sandbox_capabilities() -> dict:
     active_backend = "subprocess"
     if configured in {"docker", "podman"}:
         active_backend = configured
-    elif configured == "auto" and detected and _is_runtime_responsive(detected):
+    elif (
+        configured == "auto"
+        and detected
+        and _is_runtime_responsive(detected)
+        and _is_container_image_ready(detected, settings.sandbox_container_image)
+    ):
         active_backend = detected
 
     return {
@@ -226,6 +246,9 @@ def execute_python_strategy_sandboxed(
         "TEMP": os.environ.get("TEMP", ""),
         "TMP": os.environ.get("TMP", ""),
         "PYTHONNOUSERSITE": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
     }
 
     mode = settings.sandbox_runner_mode.strip().lower()
@@ -243,7 +266,11 @@ def execute_python_strategy_sandboxed(
         )
     elif mode == "auto":
         detected = detect_container_runtime()
-        if detected and _is_runtime_responsive(detected):
+        if (
+            detected
+            and _is_runtime_responsive(detected)
+            and _is_container_image_ready(detected, settings.sandbox_container_image)
+        ):
             runner_mode = detected
             cmd = build_container_sandbox_cmd(
                 detected,

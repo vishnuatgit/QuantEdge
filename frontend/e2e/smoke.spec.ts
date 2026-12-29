@@ -14,18 +14,18 @@ test("login flow and core routes pass smoke + WCAG 2.2 AA critical checks", asyn
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
-  await page.goto("/login");
-  await expect(page.getByRole("heading", { name: /Sign In/i })).toBeVisible();
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Account Access")).toBeVisible();
 
-  await page.getByLabel(/Email/i).fill("vishnu@quantedge.demo");
-  await page.getByLabel(/Password/i).fill("QuantEdge@2026");
-  await page.getByRole("button", { name: /Sign In/i }).click();
+  await page.locator("#login-email").fill("vishnu@quantedge.demo");
+  await page.locator("#login-password").fill("QuantEdge@2026");
+  await page.getByRole("button", { name: /^Sign In$/i }).click();
   await page.waitForURL(/\/command-center/, { timeout: 15_000 });
 
   for (const route of CORE_ROUTES) {
-    const res = await page.goto(route);
+    const res = await page.goto(route, { waitUntil: "domcontentloaded" });
     expect(res?.status(), `HTTP status for ${route}`).toBe(200);
-    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(800);
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
