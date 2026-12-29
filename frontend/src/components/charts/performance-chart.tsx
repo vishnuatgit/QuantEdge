@@ -8,6 +8,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -89,6 +90,7 @@ export function PerformanceChart({
               tickLine={false}
               width={52}
             />
+            <ReferenceLine y={0} stroke="#8FA3BC" strokeDasharray="3 3" strokeOpacity={0.5} />
             <Tooltip
               cursor={{ fill: "#1C2A3E", opacity: 0.45 }}
               content={({ active, payload, label }) => {
@@ -127,18 +129,18 @@ export function PerformanceChart({
               <stop offset="100%" stopColor={color} stopOpacity={0.01} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="#27364b" strokeDasharray="3 3" strokeOpacity={0.5} vertical={false} />
+          <CartesianGrid stroke="#28364A" strokeDasharray="3 3" strokeOpacity={0.55} vertical={false} />
           <XAxis
             dataKey="label"
             tickFormatter={(v: string) => (isDateLabel ? formatDate(v, { style: "short" }) : v)}
-            tick={{ fill: "#718096", fontSize: 11 }}
-            axisLine={{ stroke: "#27364b" }}
+            tick={{ fill: "#93A7C0", fontSize: 11 }}
+            axisLine={{ stroke: "#28364A" }}
             tickLine={false}
             minTickGap={32}
           />
           <YAxis
             tickFormatter={formatTickY}
-            tick={{ fill: "#718096", fontSize: 11 }}
+            tick={{ fill: "#93A7C0", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
             width={64}

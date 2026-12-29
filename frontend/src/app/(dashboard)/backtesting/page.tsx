@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { DrawdownChart } from "@/components/charts/drawdown-chart";
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { MonthlyReturnsHeatmap } from "@/components/charts/monthly-heatmap";
+import { TradeDistributionChart } from "@/components/charts/trade-distribution-chart";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { DateRangeSelector } from "@/components/shared/filter-bar";
@@ -513,7 +514,7 @@ function BacktestingContent() {
                 <CardDescription className="text-xs">{result.statistical_disclaimer}</CardDescription>
               </CardHeader>
               <CardContent>
-                <EquityCurveChart data={result.equity_curve} currency="INR" showBenchmark height={270} />
+                <EquityCurveChart data={result.equity_curve} currency="INR" showBenchmark enableZoom height={290} />
               </CardContent>
             </Card>
 
@@ -536,6 +537,9 @@ function BacktestingContent() {
               <TabsTrigger value="validation" className="text-xs">
                 IS/OOS, Walk-Forward &amp; Monte Carlo
               </TabsTrigger>
+              <TabsTrigger value="distribution" className="text-xs">
+                Trade Distribution
+              </TabsTrigger>
               <TabsTrigger value="trades" className="text-xs">
                 Trade Log ({result.trades.length})
               </TabsTrigger>
@@ -543,6 +547,10 @@ function BacktestingContent() {
                 Monthly Heatmap
               </TabsTrigger>
             </TabsList>
+
+            <TabsContent value="distribution">
+              <TradeDistributionChart trades={result.trades} />
+            </TabsContent>
 
             <TabsContent value="validation" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Card className="border-border bg-card">

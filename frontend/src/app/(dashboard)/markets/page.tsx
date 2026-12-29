@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, RefreshCw, Star } from "lucide-react";
 import { toast } from "sonner";
 
-import { PerformanceChart } from "@/components/charts/performance-chart";
+import { CandlestickChart, type OhlcvBarPoint } from "@/components/charts/candlestick-chart";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
@@ -37,7 +37,7 @@ export default function MarketsPage() {
   const [search, setSearch] = React.useState("");
   const [instruments, setInstruments] = React.useState<InstRow[]>([]);
   const [selectedId, setSelectedId] = React.useState("NSE:RELIANCE");
-  const [chartBars, setChartBars] = React.useState<{ label: string; value: number }[]>([]);
+  const [chartBars, setChartBars] = React.useState<OhlcvBarPoint[]>([]);
   const [chartSource, setChartSource] = React.useState("SIMULATED");
   const [offline, setOffline] = React.useState(false);
 
@@ -108,8 +108,17 @@ export default function MarketsPage() {
       .getHistoricalBars(selectedId, providerId, "1d")
       .then((res) => {
         if (!active) return;
-        const tail = res.bars.slice(-180);
-        setChartBars(tail.map((b) => ({ label: b.timestamp.slice(0, 10), value: Number(b.close) })));
+        const tail = res.bars.slice(-365);
+        setChartBars(
+          tail.map((b) => ({
+            date: b.timestamp.slice(0, 10),
+            open: Number(b.open),
+            high: Number(b.high),
+            low: Number(b.low),
+            close: Number(b.close),
+            volume: Number(b.volume),
+          })),
+        );
         setChartSource(res.data_source_type);
       })
       .catch(() => {
@@ -170,6 +179,7 @@ export default function MarketsPage() {
               <SelectContent>
                 <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
                 <SelectItem value="csv_imported">Kaggle NSE Split-Adj (IMPORTED)</SelectItem>
+                <SelectItem value="eod_bhavcopy">Official EOD Bhavcopy (END_OF_DAY)</SelectItem>
               </SelectContent>
             </Select>
             <Button variant="outline" size="sm" onClick={() => void loadMarkets()}>
@@ -260,10 +270,10 @@ export default function MarketsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {chartBars.length > 0 ? (
-              <PerformanceChart data={chartBars} variant="area" valueFormat="price" isDateLabel height={250} />
+              <CandlestickChart bars={chartBars} symbol={selected?.symbol ?? selectedId} height={310} />
             ) : (
-              <div className="flex h-60 items-center justify-center rounded border border-border/60 bg-surface-2/40 px-4 text-center text-xs text-muted-foreground">
-                No {providerId === "csv_imported" ? "imported Kaggle NSE" : "sample"} bars available for{" "}
+              <div className="flex h-72 items-center justify-center rounded border border-border/60 bg-surface-2/40 px-4 text-center text-xs text-muted-foreground">
+                No {providerId === "csv_imported" ? "imported Kaggle NSE" : providerId === "eod_bhavcopy" ? "EOD Bhavcopy" : "sample"} bars available for{" "}
                 {selectedId}. Switch provider or upload CSV in Data Sources.
               </div>
             )}
