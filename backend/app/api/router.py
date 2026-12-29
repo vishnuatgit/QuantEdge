@@ -36,6 +36,7 @@ from app.market_data.bhavcopy_importer import import_bhavcopy_csv
 from app.market_data.corporate_actions import list_all_corporate_actions
 from app.market_data.csv_adapter import validate_and_import_csv
 from app.market_data.exchange_calendar import get_indian_market_session, list_holidays
+from app.market_data.nse_pulse import PulseFeedType, load_nse_market_pulse, update_nse_pulse_feed
 from app.market_data.registry import fetch_historical_bars, get_provider, list_provider_metadata
 from app.models.entities import (
     BacktestRunModel,
@@ -465,6 +466,44 @@ async def import_bhavcopy_dataset(
         )
         db.commit()
         return summary
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class NsePulseUploadRequest(BaseModel):
+    feed_type: PulseFeedType
+    csv_content: str = Field(..., min_length=10)
+
+
+@router.get("/market-data/nse-pulse")
+def get_nse_market_pulse(
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
+    """Return latest CSV_IMPORTED NSE Market Pulse snapshot (52W High/Low, Gainers, Losers)."""
+    return load_nse_market_pulse()
+
+
+@router.post("/market-data/nse-pulse/upload")
+def upload_nse_market_pulse(
+    payload: NsePulseUploadRequest,
+    ctx: AuthContext = Depends(require_permission("experiment:manage")),
+    db: Session = Depends(get_db),
+):
+    """Validate and persist an updated NSE Market Pulse CSV snapshot."""
+    try:
+        updated = update_nse_pulse_feed(payload.feed_type, payload.csv_content)
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="market_data:upload_nse_pulse",
+            resource_type="nse_pulse",
+            resource_id=payload.feed_type,
+            details={"uploaded_rows": updated.get("uploaded_rows", 0)},
+        )
+        db.commit()
+        return updated
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

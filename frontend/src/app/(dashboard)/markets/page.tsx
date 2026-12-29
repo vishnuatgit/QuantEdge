@@ -6,6 +6,7 @@ import { ArrowUpRight, RefreshCw, Star } from "lucide-react";
 import { toast } from "sonner";
 
 import { CandlestickChart, type OhlcvBarPoint } from "@/components/charts/candlestick-chart";
+import { NseMarketPulsePanel } from "@/components/dashboard/nse-market-pulse";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
@@ -314,6 +315,8 @@ export default function MarketsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <NseMarketPulsePanel />
     </div>
   );
 }

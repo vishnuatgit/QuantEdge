@@ -1,0 +1,431 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Activity, ArrowDownRight, ArrowUpRight, Search, TrendingDown, TrendingUp } from "lucide-react";
+
+import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { quantEdgeApi, type NseMarketPulseResponse } from "@/lib/api-client";
+import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
+
+type PulseView = "gainers" | "losers" | "52w_high" | "52w_low";
+
+export function NseMarketPulsePanel() {
+  const [pulse, setPulse] = React.useState<NseMarketPulseResponse | null>(null);
+  const [view, setView] = React.useState<PulseView>("gainers");
+  const [query, setQuery] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getNseMarketPulse()
+      .then((res) => {
+        if (!active) return;
+        setPulse(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Failed to load NSE Market Pulse");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const q = query.trim().toLowerCase();
+
+  const filteredGainers = React.useMemo(
+    () => (pulse?.top_gainers ?? []).filter((r) => !q || r.symbol.toLowerCase().includes(q)),
+    [pulse, q],
+  );
+  const filteredLosers = React.useMemo(
+    () => (pulse?.top_losers ?? []).filter((r) => !q || r.symbol.toLowerCase().includes(q)),
+    [pulse, q],
+  );
+  const filteredHighs = React.useMemo(
+    () =>
+      (pulse?.week52_highs ?? []).filter(
+        (r) => !q || r.symbol.toLowerCase().includes(q) || r.series.toLowerCase().includes(q),
+      ),
+    [pulse, q],
+  );
+  const filteredLows = React.useMemo(
+    () =>
+      (pulse?.week52_lows ?? []).filter(
+        (r) => !q || r.symbol.toLowerCase().includes(q) || r.series.toLowerCase().includes(q),
+      ),
+    [pulse, q],
+  );
+
+  if (error) {
+    return (
+      <Card id="nse-pulse" className="border-border bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">NSE Market Pulse (CSV Snapshot)</CardTitle>
+          <CardDescription className="text-xs text-warning">{error}</CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  if (!pulse) {
+    return (
+      <Card id="nse-pulse" className="border-border bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">NSE Market Pulse</CardTitle>
+          <CardDescription className="text-xs">Loading NSE CSV snapshots...</CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  const { summary } = pulse;
+  const lowSharePct = Number((100 - summary.high_share_pct).toFixed(1));
+
+  return (
+    <Card id="nse-pulse" className="border-border bg-card">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <Activity className="size-4 text-primary" />
+              NSE Market Pulse &amp; 52-Week Breadth
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {pulse.source} · Snapshot as of {pulse.as_of}
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              label={`${pulse.exchange} · ${pulse.data_classification} · ${pulse.as_of}`}
+              tone="info"
+              dot
+            />
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        {/* Breadth & Key Stats */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-lg border border-border/70 bg-surface-2/50 p-3">
+            <div className="text-[11px] text-subtle uppercase">52W High / Low Ratio</div>
+            <div className="mt-1 text-lg font-semibold text-foreground num">
+              {summary.high_low_ratio.toFixed(2)}×
+            </div>
+            <div className="text-[11px] text-muted-foreground num">
+              {summary.high_52w_count} highs vs {summary.low_52w_count} lows
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border/70 bg-surface-2/50 p-3">
+            <div className="text-[11px] text-subtle uppercase">Top Gainer</div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-sm font-semibold text-foreground">
+                {summary.top_gainer?.symbol ?? "—"}
+              </span>
+              <span className="text-xs font-semibold text-positive num">
+                {summary.top_gainer ? formatPercent(summary.top_gainer.change_pct) : "—"}
+              </span>
+            </div>
+            <div className="text-[11px] text-muted-foreground num">
+              {summary.top_gainer ? formatPrice(summary.top_gainer.ltp, "INR") : "—"} · ₹
+              {summary.gainers_turnover_cr.toFixed(0)} Cr total
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border/70 bg-surface-2/50 p-3">
+            <div className="text-[11px] text-subtle uppercase">Top Loser</div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-sm font-semibold text-foreground">
+                {summary.top_loser?.symbol ?? "—"}
+              </span>
+              <span className="text-xs font-semibold text-negative num">
+                {summary.top_loser ? formatPercent(summary.top_loser.change_pct) : "—"}
+              </span>
+            </div>
+            <div className="text-[11px] text-muted-foreground num">
+              {summary.top_loser ? formatPrice(summary.top_loser.ltp, "INR") : "—"} · ₹
+              {summary.losers_turnover_cr.toFixed(0)} Cr total
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border/70 bg-surface-2/50 p-3">
+            <div className="text-[11px] text-subtle uppercase">52W Breadth Split</div>
+            <div className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-surface">
+              <div
+                className="bg-positive"
+                style={{ width: `${summary.high_share_pct}%` }}
+                aria-label={`${summary.high_share_pct}% 52-week highs`}
+              />
+              <div
+                className="bg-negative"
+                style={{ width: `${lowSharePct}%` }}
+                aria-label={`${lowSharePct}% 52-week lows`}
+              />
+            </div>
+            <div className="mt-1.5 flex justify-between text-[11px] num">
+              <span className="text-positive">{summary.high_share_pct}% Highs</span>
+              <span className="text-negative">{lowSharePct}% Lows</span>
+            </div>
+          </div>
+        </div>
+
+        {/* View Switcher + Search */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            role="group"
+            aria-label="Select NSE Market Pulse view"
+            className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+          >
+            {(
+              [
+                { id: "gainers", label: `Top Gainers (${pulse.top_gainers.length})` },
+                { id: "losers", label: `Top Losers (${pulse.top_losers.length})` },
+                { id: "52w_high", label: `52W Highs (${pulse.week52_highs.length})` },
+                { id: "52w_low", label: `52W Lows (${pulse.week52_lows.length})` },
+              ] as { id: PulseView; label: string }[]
+            ).map((opt) => {
+              const active = view === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setView(opt.id)}
+                  className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    active
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-subtle" />
+            <Input
+              aria-label="Filter NSE Market Pulse symbols"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search symbol or series..."
+              className="h-8 bg-surface-2 pl-8 text-xs"
+            />
+          </div>
+        </div>
+
+        {/* Tables */}
+        <div className="max-h-[420px] overflow-auto rounded-lg border border-border">
+          {view === "gainers" || view === "losers" ? (
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-surface-2 text-[11px] font-semibold text-subtle uppercase">
+                <tr>
+                  <th className="px-3 py-2">Symbol</th>
+                  <th className="px-3 py-2 text-right">Open</th>
+                  <th className="px-3 py-2 text-right">High</th>
+                  <th className="px-3 py-2 text-right">Low</th>
+                  <th className="px-3 py-2 text-right">LTP (₹)</th>
+                  <th className="px-3 py-2 text-right">% Chg</th>
+                  <th className="px-3 py-2 text-right">Volume</th>
+                  <th className="px-3 py-2 text-right">Value (Cr)</th>
+                  <th className="hidden px-3 py-2 text-right md:table-cell">CA Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {(view === "gainers" ? filteredGainers : filteredLosers).map((row) => (
+                  <tr key={row.symbol} className="hover:bg-surface-2/40">
+                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.open, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.high, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatPrice(row.low, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium num text-foreground">
+                      {formatPrice(row.ltp, "INR")}
+                    </td>
+                    <td
+                      className={`px-3 py-2 text-right font-semibold num ${
+                        row.change_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.change_pct)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {formatCompact(row.volume)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-foreground">
+                      ₹{row.value_cr.toFixed(2)}
+                    </td>
+                    <td className="hidden px-3 py-2 text-right text-subtle md:table-cell">
+                      {row.corporate_action_date || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-surface-2 text-[11px] font-semibold text-subtle uppercase">
+                <tr>
+                  <th className="px-3 py-2">Symbol</th>
+                  <th className="px-3 py-2">Series</th>
+                  <th className="px-3 py-2 text-right">LTP (₹)</th>
+                  <th className="px-3 py-2 text-right">% Chg</th>
+                  <th className="px-3 py-2 text-right">
+                    {view === "52w_high" ? "New 52W High" : "New 52W Low"}
+                  </th>
+                  <th className="px-3 py-2 text-right">
+                    {view === "52w_high" ? "Prev. High" : "Prev. Low"}
+                  </th>
+                  <th className="hidden px-3 py-2 text-right sm:table-cell">Prev. Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {(view === "52w_high" ? filteredHighs : filteredLows).map((row) => (
+                  <tr key={`${row.symbol}-${row.series}`} className="hover:bg-surface-2/40">
+                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                    <td className="px-3 py-2">
+                      <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {row.series}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium num text-foreground">
+                      {formatPrice(row.ltp, "INR")}
+                    </td>
+                    <td
+                      className={`px-3 py-2 text-right font-semibold num ${
+                        row.change_pct >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {formatPercent(row.change_pct)}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-foreground">
+                      {formatPrice(row.new_52w_price, "INR")}
+                    </td>
+                    <td className="px-3 py-2 text-right num text-muted-foreground">
+                      {row.prev_extreme_price > 0 ? formatPrice(row.prev_extreme_price, "INR") : "—"}
+                    </td>
+                    <td className="hidden px-3 py-2 text-right text-subtle sm:table-cell">
+                      {row.prev_extreme_date || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function NseMarketPulseSummaryCard() {
+  const [pulse, setPulse] = React.useState<NseMarketPulseResponse | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getNseMarketPulse()
+      .then((res) => {
+        if (active) setPulse(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!pulse) return null;
+  const { summary } = pulse;
+  const lowSharePct = Number((100 - summary.high_share_pct).toFixed(1));
+
+  return (
+    <Card className="qe-panel">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+        <div>
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <Activity className="size-4 text-primary" />
+            NSE Market Pulse &amp; 52W Breadth
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Real NSE India CSV snapshot · {pulse.as_of}
+          </CardDescription>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusBadge label={`NSE · CSV_IMPORTED`} tone="info" dot />
+          <Button variant="outline" size="xs" asChild>
+            <Link href="/markets#nse-pulse">
+              Explore All
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="space-y-2 rounded-lg border border-border/60 bg-surface-2/40 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-foreground">52-Week Extremes</span>
+            <span className="font-mono text-[11px] text-muted-foreground num">
+              Ratio {summary.high_low_ratio.toFixed(2)}×
+            </span>
+          </div>
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface">
+            <div className="bg-positive" style={{ width: `${summary.high_share_pct}%` }} />
+            <div className="bg-negative" style={{ width: `${lowSharePct}%` }} />
+          </div>
+          <div className="flex justify-between text-[11px] num">
+            <span className="inline-flex items-center gap-1 text-positive">
+              <TrendingUp className="size-3" />
+              {summary.high_52w_count} Highs ({summary.high_share_pct}%)
+            </span>
+            <span className="inline-flex items-center gap-1 text-negative">
+              <TrendingDown className="size-3" />
+              {summary.low_52w_count} Lows ({lowSharePct}%)
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 rounded-lg border border-border/60 bg-surface-2/40 p-3 text-xs">
+          <div className="flex items-center gap-1 text-[11px] font-semibold text-positive uppercase">
+            <ArrowUpRight className="size-3.5" />
+            Top 3 Gainers
+          </div>
+          {pulse.top_gainers.slice(0, 3).map((g) => (
+            <div key={g.symbol} className="flex items-center justify-between">
+              <span className="font-medium text-foreground">{g.symbol}</span>
+              <span className="num text-positive">
+                {formatPrice(g.ltp, "INR")} ({formatPercent(g.change_pct)})
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-1.5 rounded-lg border border-border/60 bg-surface-2/40 p-3 text-xs">
+          <div className="flex items-center gap-1 text-[11px] font-semibold text-negative uppercase">
+            <ArrowDownRight className="size-3.5" />
+            Top 3 Losers
+          </div>
+          {pulse.top_losers.slice(0, 3).map((l) => (
+            <div key={l.symbol} className="flex items-center justify-between">
+              <span className="font-medium text-foreground">{l.symbol}</span>
+              <span className="num text-negative">
+                {formatPrice(l.ltp, "INR")} ({formatPercent(l.change_pct)})
+              </span>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
+import { NseMarketPulseSummaryCard } from "@/components/dashboard/nse-market-pulse";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -817,6 +818,8 @@ export default function CommandCenterPage() {
           </div>
         </div>
       )}
+
+      <NseMarketPulseSummaryCard />
 
       <p className="text-right text-[11px] text-subtle">
         Signed in as {settings.displayName} · Simulated paper trading environment · No live brokerage

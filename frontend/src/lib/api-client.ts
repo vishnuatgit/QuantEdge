@@ -824,7 +824,57 @@ export const quantEdgeApi = {
       method: "POST",
       body: JSON.stringify({ paused }),
     }),
+  getNseMarketPulse: () => request<NseMarketPulseResponse>("/market-data/nse-pulse"),
 };
+
+export interface NsePulse52WItem {
+  symbol: string;
+  series: string;
+  ltp: number;
+  change_pct: number;
+  new_52w_price: number;
+  prev_extreme_price: number;
+  prev_extreme_date: string;
+  exchange: string;
+  data_classification: string;
+}
+
+export interface NsePulseMoverItem {
+  symbol: string;
+  open: number;
+  high: number;
+  low: number;
+  prev_close: number;
+  ltp: number;
+  change_pct: number;
+  volume: number;
+  value_inr: number;
+  value_cr: number;
+  corporate_action_date: string;
+  exchange: string;
+  data_classification: string;
+}
+
+export interface NseMarketPulseResponse {
+  as_of: string;
+  exchange: string;
+  data_classification: string;
+  source: string;
+  summary: {
+    high_52w_count: number;
+    low_52w_count: number;
+    high_low_ratio: number;
+    high_share_pct: number;
+    top_gainer: NsePulseMoverItem | null;
+    top_loser: NsePulseMoverItem | null;
+    gainers_turnover_cr: number;
+    losers_turnover_cr: number;
+  };
+  top_gainers: NsePulseMoverItem[];
+  top_losers: NsePulseMoverItem[];
+  week52_highs: NsePulse52WItem[];
+  week52_lows: NsePulse52WItem[];
+}
 
 export interface AuthSessionPayload {
   access_token: string;
