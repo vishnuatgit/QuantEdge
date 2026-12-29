@@ -249,7 +249,7 @@ export default function ExecutionCenterPage() {
       });
       const d = await res.json();
       if (!res.ok) return toast.error(d.detail ?? "Permission denied");
-      toast.success("Seeded deterministic 3-trade NSE demo scenario on ₹10L account");
+      toast.success("Loaded 3 sample NSE paper trades on ₹10L account");
       await refresh();
     } catch {
       toast.error("Backend unreachable");
@@ -302,7 +302,7 @@ export default function ExecutionCenterPage() {
           <>
             <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={busy || offline}>
               <Sparkles className="size-3.5" />
-              Seed Demo Trades
+              Load Sample Trades
             </Button>
             <Button variant="outline" size="sm" onClick={() => setResetOpen(true)} disabled={busy || offline}>
               <RotateCcw className="size-3.5" />

@@ -102,7 +102,7 @@ export function UserMenu() {
         <DropdownMenuSeparator />
         <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-subtle">
           <ShieldCheck className={authMode === "jwt" ? "size-3.5 text-positive" : "size-3.5 text-warning"} />
-          {authMode === "jwt" ? "Authenticated · JWT Session" : "Demo Header Mode"}
+          {authMode === "jwt" ? "Authenticated · JWT Session" : "Local Workspace Mode"}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

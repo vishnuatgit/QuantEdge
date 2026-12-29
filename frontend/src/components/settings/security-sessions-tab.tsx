@@ -156,7 +156,7 @@ export function SecuritySessionsTab() {
               </CardDescription>
             </div>
             <StatusBadge
-              label={isAuthenticated ? "JWT Session" : "Demo Header Mode"}
+              label={isAuthenticated ? "JWT Session" : "Local Workspace Mode"}
               tone={isAuthenticated ? "positive" : "warning"}
               dot
             />

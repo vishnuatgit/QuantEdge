@@ -314,7 +314,7 @@ export default function PortfolioOverviewPage() {
         {tablePositions.length === 0 ? (
           <EmptyState
             title="No open paper positions"
-            description="Place a simulated NSE/BSE order or click Seed Demo Trades in Execution Center."
+            description="Place a simulated NSE/BSE order or click Load Sample Trades in Execution Center."
             action={
               <Button size="sm" asChild>
                 <Link href="/execution">Open Execution Center</Link>

@@ -211,7 +211,7 @@ export default function PositionsPage() {
       {positions.length === 0 ? (
         <EmptyState
           title="No open positions in this workspace"
-          description="Route a simulated paper order or seed deterministic demo trades in Execution Center."
+          description="Route a simulated paper order or load sample trades in Execution Center."
           action={
             <Button size="sm" asChild>
               <Link href="/execution">Open Execution Center</Link>

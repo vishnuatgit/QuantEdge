@@ -58,8 +58,8 @@ export function AppSidebar() {
               <span className="truncate text-sm font-semibold tracking-tight text-foreground">
                 {APP_NAME}
               </span>
-              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-primary uppercase">
-                DEMO
+              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-primary">
+                v1.1
               </span>
             </div>
             <p className="truncate text-[11px] text-subtle">Quant Intelligence</p>
@@ -173,7 +173,7 @@ export function AppSidebar() {
 
         <div className="mt-2 rounded-md border border-border/70 bg-surface/70 px-2.5 py-2 group-data-[collapsible=icon]:hidden">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-foreground">Simulated Mode</span>
+            <span className="font-medium text-foreground">Paper Trading</span>
             <Link
               href="/guide"
               className="inline-flex items-center gap-0.5 text-[10px] font-medium text-primary hover:underline"

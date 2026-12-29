@@ -129,7 +129,7 @@ export default function SettingsPage() {
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold">General Profile</CardTitle>
               <CardDescription className="text-xs">
-                Displayed across the sidebar, header and research notes (prototype only)
+                Displayed across the sidebar, header and research notes
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -235,13 +235,13 @@ export default function SettingsPage() {
 
               <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface-2/40 px-3 py-2.5">
                 <div>
-                  <div className="font-medium text-foreground">Show Demo / Simulated Banner</div>
+                  <div className="font-medium text-foreground">Show Paper Trading Notice</div>
                   <div className="text-[11px] text-subtle">
-                    Keep the top reminder strip visible across pages
+                    Keep the paper-trading notice strip visible across pages
                   </div>
                 </div>
                 <Switch
-                  aria-label="Show Demo or Simulated Banner"
+                  aria-label="Show Paper Trading Notice"
                   checked={settings.showDemoBanner}
                   onCheckedChange={(showDemoBanner) => updateSettings({ showDemoBanner })}
                 />

@@ -76,13 +76,13 @@ export default function LoginPage() {
             <BrandLogo />
             <div>
               <div className="text-sm font-semibold tracking-tight text-foreground">QuantEdge</div>
-              <div className="text-[11px] text-subtle">Free Self-Hosted JWT Authentication</div>
+              <div className="text-[11px] text-subtle">Quantitative Trading &amp; Paper Execution</div>
             </div>
           </Link>
           <Button variant="ghost" size="xs" asChild>
             <Link href="/command-center">
               <ArrowLeft className="size-3.5" />
-              Back to Demo
+              Back to Workspace
             </Link>
           </Button>
         </div>
@@ -142,9 +142,11 @@ export default function LoginPage() {
                   </Button>
                 </form>
 
-                <div className="space-y-2 rounded-md border border-border/70 bg-surface-2/40 p-3">
-                  <div className="eyebrow">Demo Accounts (Password: QuantEdge@2026)</div>
-                  <div className="flex flex-wrap gap-1.5">
+                <details className="rounded-md border border-border/70 bg-surface-2/40 p-3">
+                  <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                    Quick Sign-In (Seeded Workspace Accounts)
+                  </summary>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {DEMO_CREDS.map((c) => (
                       <button
                         key={c.email}
@@ -159,7 +161,7 @@ export default function LoginPage() {
                       </button>
                     ))}
                   </div>
-                </div>
+                </details>
               </TabsContent>
 
               <TabsContent value="register">

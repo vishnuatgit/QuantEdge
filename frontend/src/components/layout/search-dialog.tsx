@@ -67,7 +67,7 @@ export function SearchDialog() {
 
           <CommandSeparator />
 
-          <CommandGroup heading="Instruments (Demo Snapshot)">
+          <CommandGroup heading="Instruments (NSE & BSE)">
             {INSTRUMENTS.slice(0, 14).map((inst) => (
               <CommandItem
                 key={inst.symbol}
@@ -133,7 +133,7 @@ export function SearchDialog() {
         <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[11px] text-subtle">
           <span className="flex items-center gap-1.5">
             <Compass className="size-3" />
-            Prototype Global Command Palette
+            QuantEdge Command Palette
           </span>
           <span>ESC to close</span>
         </div>

@@ -168,7 +168,7 @@ export default function IntegrationsPage() {
                   onClick={() => void handleToggle(item.id, item.name, enabled)}
                 >
                   {enabled ? <Check className="size-3.5" /> : <Plug className="size-3.5" />}
-                  {enabled ? "Disconnect (Workspace)" : "Enable (Workspace Demo)"}
+                  {enabled ? "Disconnect" : "Enable Integration"}
                 </Button>
               </CardContent>
             </Card>

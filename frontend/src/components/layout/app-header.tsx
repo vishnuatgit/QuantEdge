@@ -21,7 +21,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DEMO_AS_OF_LABEL } from "@/constants/app";
-import { DEMO_PERSONAS, MARKET_SESSIONS } from "@/constants/navigation";
+import { DEMO_PERSONAS } from "@/constants/navigation";
+import { quantEdgeApi, type BackendMarketCalendarResponse } from "@/lib/api-client";
 
 export function AppHeader() {
   const {
@@ -32,7 +33,37 @@ export function AppHeader() {
     activeUserId,
     setActiveUserId,
     activeRoleId,
+    authMode,
   } = useQuantEdge();
+
+  const [session, setSession] = React.useState<BackendMarketCalendarResponse["session"] | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getMarketCalendar()
+      .then((res) => {
+        if (active && res?.session) setSession(res.session);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const sessionState = session?.nse_equity ?? "CLOSED";
+  const isOpen = sessionState === "OPEN";
+  const isTransition = sessionState === "PRE_OPEN" || sessionState === "POST_CLOSE";
+  const statusLabel = isOpen
+    ? "NSE Open · IST"
+    : sessionState === "PRE_OPEN"
+      ? "NSE Pre-Open · IST"
+      : sessionState === "POST_CLOSE"
+        ? "NSE Post-Close · IST"
+        : session?.holiday_name
+          ? "NSE Holiday · IST"
+          : "NSE Closed · IST";
+  const dotClass = isOpen ? "bg-positive" : isTransition ? "bg-warning" : "bg-subtle";
 
   return (
     <>
@@ -77,44 +108,56 @@ export function AppHeader() {
             ))}
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="hidden h-8 gap-1.5 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground md:inline-flex"
-                title="Switch demonstration RBAC persona"
-              >
-                <UserCheck className="size-3.5 text-primary" />
-                <span className="max-w-[115px] truncate font-mono text-[11px] text-foreground">
-                  {activeRoleId}
-                </span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 border-border bg-popover">
-              <DropdownMenuLabel className="text-[10px] font-semibold tracking-wider text-subtle uppercase">
-                Demo RBAC Persona Switcher
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {DEMO_PERSONAS.map((p) => (
-                <DropdownMenuItem
-                  key={p.id}
-                  onClick={() => {
-                    setActiveUserId(p.id);
-                    setExperienceMode(p.mode);
-                    toast.info(`Switched persona to ${p.label} (server-enforced RBAC)`);
-                  }}
-                  className={
-                    activeUserId === p.id
-                      ? "bg-surface-2 text-xs font-semibold text-primary"
-                      : "text-xs"
-                  }
+          {authMode === "jwt" ? (
+            <div
+              className="hidden h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs md:inline-flex"
+              title="Authenticated Workspace Role (server-enforced RBAC)"
+            >
+              <UserCheck className="size-3.5 text-positive" />
+              <span className="max-w-[115px] truncate font-mono text-[11px] text-foreground">
+                {activeRoleId}
+              </span>
+            </div>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="hidden h-8 gap-1.5 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground md:inline-flex"
+                  title="Switch local workspace role"
                 >
-                  {p.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  <UserCheck className="size-3.5 text-primary" />
+                  <span className="max-w-[115px] truncate font-mono text-[11px] text-foreground">
+                    {activeRoleId}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64 border-border bg-popover">
+                <DropdownMenuLabel className="text-[10px] font-semibold tracking-wider text-subtle uppercase">
+                  Workspace Role Switcher (Local)
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {DEMO_PERSONAS.map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    onClick={() => {
+                      setActiveUserId(p.id);
+                      setExperienceMode(p.mode);
+                      toast.info(`Switched role to ${p.label} (server-enforced RBAC)`);
+                    }}
+                    className={
+                      activeUserId === p.id
+                        ? "bg-surface-2 text-xs font-semibold text-primary"
+                        : "text-xs"
+                    }
+                  >
+                    {p.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -128,7 +171,7 @@ export function AppHeader() {
             </kbd>
           </Button>
 
-          {/* Market status popover */}
+          {/* Live IST Exchange Session Status */}
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -136,51 +179,50 @@ export function AppHeader() {
                 size="sm"
                 className="hidden h-8 gap-2 border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground sm:inline-flex"
               >
-                <span className="size-2 rounded-full bg-warning" />
-                <span>Simulated · {DEMO_AS_OF_LABEL}</span>
+                <span className={`size-2 rounded-full ${dotClass}`} />
+                <span>{statusLabel}</span>
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 border-border bg-popover p-3">
+            <PopoverContent align="end" className="w-76 border-border bg-popover p-3">
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">Market Sessions (Demo)</span>
-                  <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                    FROZEN SNAPSHOT
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">NSE / BSE Session</span>
+                  <span
+                    className={
+                      isOpen
+                        ? "rounded bg-positive/15 px-1.5 py-0.5 text-[10px] font-semibold text-positive"
+                        : isTransition
+                          ? "rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning"
+                          : "rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                    }
+                  >
+                    {sessionState}
                   </span>
                 </div>
-                <div className="space-y-1.5">
-                  {MARKET_SESSIONS.map((s) => (
-                    <div
-                      key={s.venue}
-                      className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5 text-xs"
-                    >
-                      <div>
-                        <div className="font-medium text-foreground">{s.label}</div>
-                        <div className="text-[10px] text-subtle">{s.hours}</div>
-                      </div>
-                      <span
-                        className={
-                          s.status === "open"
-                            ? "inline-flex items-center gap-1 text-[11px] font-medium text-positive"
-                            : "inline-flex items-center gap-1 text-[11px] font-medium text-subtle"
-                        }
-                      >
-                        <span
-                          className={
-                            s.status === "open"
-                              ? "size-1.5 rounded-full bg-positive"
-                              : "size-1.5 rounded-full bg-subtle"
-                          }
-                        />
-                        {s.status === "open" ? "Open (Sim)" : "Closed (Sim)"}
-                      </span>
-                    </div>
-                  ))}
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
+                    <span className="text-subtle">IST Clock</span>
+                    <span className="font-mono text-[11px] text-foreground tabular-nums">
+                      {session ? `${session.timestamp_ist.replace("T", " ").slice(0, 19)} IST` : "Asia/Kolkata"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
+                    <span className="text-subtle">Session Hours</span>
+                    <span className="text-[11px] text-foreground">
+                      {session?.session_hours ?? "09:15–15:30 IST"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
+                    <span className="text-subtle">Next Trading Day</span>
+                    <span className="font-mono text-[11px] text-foreground tabular-nums">
+                      {session?.next_trading_day ?? "—"}
+                    </span>
+                  </div>
                 </div>
                 <p className="text-[11px] leading-relaxed text-subtle">
-                  Snapshot frozen as of {DEMO_AS_OF_LABEL}. Sample and split-adjusted Kaggle NSE
-                  datasets are active; configure licensed NSE/BSE/TrueData keys in{" "}
-                  <code>backend/.env</code> for live feeds.
+                  Paper trading engine active with NSE/BSE <code>CSV_IMPORTED</code> snapshots (
+                  {DEMO_AS_OF_LABEL}) and labelled sample fallback series. Add licensed vendor keys
+                  in <code>backend/.env</code> for live feeds.
                 </p>
               </div>
             </PopoverContent>
