@@ -65,6 +65,68 @@ export default function ExecutionCenterPage() {
   const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT">("MARKET");
   const [quantity, setQuantity] = React.useState(25);
   const [limitPrice, setLimitPrice] = React.useState("");
+  const [refPrice, setRefPrice] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getQuotes([instrumentId], "quantedge_sample")
+      .then((res) => {
+        if (!active) return;
+        const first = res.quotes[0] as { last_price?: number } | undefined;
+        setRefPrice(typeof first?.last_price === "number" ? first.last_price : null);
+      })
+      .catch(() => {
+        if (active) setRefPrice(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [instrumentId]);
+
+  const roundTick = (price: number) => (Math.round(price * 20) / 20).toFixed(2);
+  const availableCash = account?.available_cash ?? 1_000_000;
+  const effectivePrice =
+    orderType === "LIMIT" && limitPrice && Number(limitPrice) > 0 ? Number(limitPrice) : refPrice;
+  const estimatedOrderValue = effectivePrice ? effectivePrice * quantity : null;
+  const equityPct =
+    estimatedOrderValue && (account?.total_equity ?? 1_000_000) > 0
+      ? (estimatedOrderValue / (account?.total_equity ?? 1_000_000)) * 100
+      : null;
+
+  const applyTicketPreset = (preset: {
+    label: string;
+    instrumentId: string;
+    side: "BUY" | "SELL";
+    orderType: "MARKET" | "LIMIT";
+    quantity: number;
+    limitOffsetPct?: number;
+  }) => {
+    setInstrumentId(preset.instrumentId);
+    setSide(preset.side);
+    setOrderType(preset.orderType);
+    setQuantity(preset.quantity);
+    if (preset.orderType === "LIMIT") {
+      const offset = preset.limitOffsetPct ?? -0.01;
+      if (preset.instrumentId === instrumentId && refPrice) {
+        setLimitPrice(roundTick(refPrice * (1 + offset)));
+      } else {
+        setLimitPrice("");
+        quantEdgeApi
+          .getQuotes([preset.instrumentId], "quantedge_sample")
+          .then((res) => {
+            const q = res.quotes[0] as { last_price?: number } | undefined;
+            if (typeof q?.last_price === "number") {
+              setLimitPrice(roundTick(q.last_price * (1 + offset)));
+            }
+          })
+          .catch(() => {});
+      }
+    } else {
+      setLimitPrice("");
+    }
+    toast.info(`Autofilled "${preset.label}"`);
+  };
 
   const refresh = React.useCallback(async () => {
     try {
@@ -419,8 +481,62 @@ export default function ExecutionCenterPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmitOrder} className="space-y-3 text-xs">
+              {/* 1-Click Quick Auto-Fill Presets */}
+              <div className="space-y-1.5">
+                <div className="eyebrow">Quick Auto-Fill</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      label: "RELIANCE Starter",
+                      instrumentId: "NSE:RELIANCE",
+                      side: "BUY" as const,
+                      orderType: "MARKET" as const,
+                      quantity: 10,
+                    },
+                    {
+                      label: "INFY Swing",
+                      instrumentId: "NSE:INFY",
+                      side: "BUY" as const,
+                      orderType: "MARKET" as const,
+                      quantity: 25,
+                    },
+                    {
+                      label: "TCS Dip Limit",
+                      instrumentId: "NSE:TCS",
+                      side: "BUY" as const,
+                      orderType: "LIMIT" as const,
+                      quantity: 10,
+                      limitOffsetPct: -0.01,
+                    },
+                    {
+                      label: "HDFCBANK Core",
+                      instrumentId: "NSE:HDFCBANK",
+                      side: "BUY" as const,
+                      orderType: "MARKET" as const,
+                      quantity: 20,
+                    },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyTicketPreset(preset)}
+                      className="rounded-md border border-border bg-surface-2 px-2 py-1 text-[10px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-elevated hover:text-foreground active:scale-95"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-1">
-                <Label className="text-xs">Instrument (NSE Cash Equity)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs">Instrument (NSE Cash Equity)</Label>
+                  {refPrice !== null && (
+                    <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-primary tabular-nums">
+                      Ref ₹{refPrice.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  )}
+                </div>
                 <Select value={instrumentId} onValueChange={setInstrumentId}>
                   <SelectTrigger className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
@@ -438,21 +554,36 @@ export default function ExecutionCenterPage() {
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <Label className="text-xs">Side</Label>
-                  <Select value={side} onValueChange={(v) => setSide(v as "BUY" | "SELL")}>
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="BUY">BUY</SelectItem>
-                      <SelectItem value="SELL">SELL</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <div className="grid h-8 grid-cols-2 rounded-md border border-border bg-surface-2 p-0.5">
+                    {(["BUY", "SELL"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSide(s)}
+                        className={
+                          side === s
+                            ? s === "BUY"
+                              ? "rounded bg-positive/20 text-[11px] font-semibold text-positive transition-colors"
+                              : "rounded bg-negative/20 text-[11px] font-semibold text-negative transition-colors"
+                            : "rounded text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                        }
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Order Type</Label>
                   <Select
                     value={orderType}
-                    onValueChange={(v) => setOrderType(v as "MARKET" | "LIMIT")}
+                    onValueChange={(v) => {
+                      const next = v as "MARKET" | "LIMIT";
+                      setOrderType(next);
+                      if (next === "LIMIT" && !limitPrice && refPrice) {
+                        setLimitPrice(roundTick(refPrice * (side === "BUY" ? 0.99 : 1.01)));
+                      }
+                    }}
                   >
                     <SelectTrigger className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
@@ -465,47 +596,99 @@ export default function ExecutionCenterPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Quantity</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={quantity}
-                    onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                    className="h-8 bg-surface-2 text-xs num"
-                  />
-                  <div className="flex gap-1 pt-0.5">
-                    {[10, 25, 50, 100].map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => setQuantity(q)}
-                        className="inline-flex min-h-6 min-w-8 items-center justify-center rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground num"
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {orderType === "LIMIT" && (
-                  <div className="space-y-1">
-                    <Label className="text-xs">Limit Price (₹)</Label>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className={orderType === "LIMIT" ? "space-y-1" : "col-span-2 space-y-1"}>
+                    <Label className="text-xs">Quantity</Label>
                     <Input
                       type="number"
-                      step="0.05"
-                      value={limitPrice}
-                      onChange={(e) => setLimitPrice(e.target.value)}
-                      placeholder="e.g. 2900"
+                      min={1}
+                      value={quantity}
+                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
                       className="h-8 bg-surface-2 text-xs num"
-                      required
                     />
+                  </div>
+                  {orderType === "LIMIT" && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">Limit Price (₹)</Label>
+                      <Input
+                        type="number"
+                        step="0.05"
+                        value={limitPrice}
+                        onChange={(e) => setLimitPrice(e.target.value)}
+                        placeholder={refPrice ? roundTick(refPrice) : "e.g. 2900"}
+                        className="h-8 bg-surface-2 text-xs num"
+                        required
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Fixed share chips + smart cash-% sizing chips */}
+                <div className="flex flex-wrap gap-1">
+                  {[10, 25, 50, 100].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setQuantity(q)}
+                      className="inline-flex min-h-6 min-w-8 items-center justify-center rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground num"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                  {effectivePrice &&
+                    [2, 5, 10].map((pct) => {
+                      const sizedQty = Math.max(1, Math.floor((availableCash * (pct / 100)) / effectivePrice));
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          title={`Size to ~${pct}% of available cash (${sizedQty} shares)`}
+                          onClick={() => setQuantity(sizedQty)}
+                          className="inline-flex min-h-6 items-center justify-center rounded border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/20 num"
+                        >
+                          {pct}% cash ({sizedQty})
+                        </button>
+                      );
+                    })}
+                </div>
+
+                {orderType === "LIMIT" && refPrice !== null && (
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: "-1% Dip", factor: 0.99 },
+                      { label: "At Ref", factor: 1.0 },
+                      { label: "+1%", factor: 1.01 },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => setLimitPrice(roundTick(refPrice * chip.factor))}
+                        className="rounded border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground num"
+                      >
+                        {chip.label} (₹{roundTick(refPrice * chip.factor)})
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
 
+              {estimatedOrderValue !== null && (
+                <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface-2/60 px-2.5 py-1.5 text-[11px]">
+                  <span className="text-subtle">Estimated Order Value</span>
+                  <span className="font-semibold text-foreground num">
+                    {formatMoney(estimatedOrderValue, { decimals: 2 })}
+                    {equityPct !== null && (
+                      <span className="ml-1.5 font-normal text-muted-foreground">
+                        ({equityPct.toFixed(1)}% of equity)
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
               <Button type="submit" size="sm" className="w-full" disabled={busy || offline}>
-                Submit Simulated {side} Order
+                Review &amp; Submit {side} Order
               </Button>
             </form>
           </CardContent>

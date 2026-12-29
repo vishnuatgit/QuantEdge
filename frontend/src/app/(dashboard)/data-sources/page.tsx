@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Calendar, Database, FileSpreadsheet, RefreshCw, Upload } from "lucide-react";
+import { AlertTriangle, Calendar, Database, Download, ExternalLink, FileSpreadsheet, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -111,6 +111,27 @@ export default function DataSourcesPage() {
     }
   };
 
+  const downloadSampleBhavcopy = () => {
+    const sample = [
+      "TradDt,Src,FinInstrmId,TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol",
+      "2026-12-28,NSE,2885,RELIANCE,EQ,1292.00,1318.40,1287.50,1312.25,11420000",
+      "2026-12-28,NSE,1333,HDFCBANK,EQ,1745.00,1768.20,1738.00,1761.80,14250000",
+      "2026-12-28,NSE,1594,INFY,EQ,1890.00,1922.50,1884.10,1915.40,6830000",
+      "2026-12-28,NSE,11536,TCS,EQ,4112.00,4154.00,4098.00,4146.75,2045000",
+      "2026-12-28,NSE,4963,ICICIBANK,EQ,1284.00,1302.90,1279.50,1298.60,10890000",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Sample_BhavCopy_NSE_UDiFF_20261228.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success("Downloaded Sample_BhavCopy_NSE_UDiFF_20261228.csv — upload it below to test!");
+  };
+
   const session = calendar?.session;
   const sessionTone =
     session?.nse_equity === "OPEN"
@@ -213,6 +234,77 @@ export default function DataSourcesPage() {
         </Card>
       )}
 
+      {/* Where to Get Free, Legal Real Indian Market Data */}
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <Database className="size-4 text-primary" />
+            Where to Get Free, Legal Real Indian Market Data
+          </CardTitle>
+          <CardDescription className="text-xs">
+            QuantEdge never scrapes undocumented exchange endpoints. Use official free public EOD archives now, or plug in a licensed live API later.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2">
+          {[
+            {
+              title: "NSE India Official Daily Bhavcopy (Free EOD CSV)",
+              badge: "FREE · OFFICIAL",
+              tone: "positive" as const,
+              desc: "Capital Market → CM-UDiFF Common Bhavcopy. Upload directly in the Bhavcopy Importer below.",
+              href: "https://www.nseindia.com/all-reports",
+              cta: "Open NSE All Reports",
+            },
+            {
+              title: "BSE India Official Daily Bhavcopy (Free EOD CSV)",
+              badge: "FREE · OFFICIAL",
+              tone: "positive" as const,
+              desc: "Equity Bhavcopy CSV (matches BSE scrip codes like 500325). Pass Trade Date for legacy files.",
+              href: "https://www.bseindia.com/markets/MarketInfo/BhavCopy.aspx",
+              cta: "Open BSE Bhavcopy",
+            },
+            {
+              title: "Kaggle NIFTY 50 Historical Archive (2000–2021)",
+              badge: "PRE-LOADED · 19,770 BARS",
+              tone: "brand" as const,
+              desc: "Already split/bonus-adjusted in your local DB. Select CSV Imported (IMPORTED) in Backtesting Studio.",
+              href: "https://www.kaggle.com/datasets/rohanrao/nifty50-stock-market-data",
+              cta: "View Dataset on Kaggle",
+            },
+            {
+              title: "Licensed Live / Intraday Feeds (Optional Later)",
+              badge: "PAID · REAL-TIME",
+              tone: "neutral" as const,
+              desc: "NSE Data & Analytics, BSE Market Data, TrueData, or broker APIs (Kite Connect, Upstox, Fyers, Dhan).",
+              href: "https://www.nseindia.com/static/market-data/real-time-data-subscription",
+              cta: "View NSE Licensing",
+            },
+          ].map((src) => (
+            <div
+              key={src.title}
+              className="qe-interactive flex flex-col justify-between gap-2 rounded-md border border-border bg-surface-2/60 p-3"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-semibold text-foreground">{src.title}</span>
+                  <StatusBadge label={src.badge} tone={src.tone} />
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{src.desc}</p>
+              </div>
+              <a
+                href={src.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-fit items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              >
+                {src.cta}
+                <ExternalLink className="size-3" />
+              </a>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
       {/* Provider Cards */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {providers.map((p) => (
@@ -268,15 +360,23 @@ export default function DataSourcesPage() {
       {/* Official NSE / BSE EOD Bhavcopy Archive Importer */}
       <Card className="border-border bg-card">
         <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-            <FileSpreadsheet className="size-4 text-primary" />
-            Import Official NSE / BSE EOD Bhavcopy CSV (Free Public Archives)
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Auto-detects <code>NSE UDiFF</code>, <code>NSE Legacy CM</code>, and{" "}
-            <code>BSE Legacy Equity</code> Bhavcopy schemas. Zero scraping — download official EOD
-            reports manually and ingest them here as verified <code>END_OF_DAY</code> bars.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <FileSpreadsheet className="size-4 text-primary" />
+                Import Official NSE / BSE EOD Bhavcopy CSV (Free Public Archives)
+              </CardTitle>
+              <CardDescription className="mt-1 text-xs">
+                Auto-detects <code>NSE UDiFF</code>, <code>NSE Legacy CM</code>, and{" "}
+                <code>BSE Legacy Equity</code> Bhavcopy schemas. Zero scraping — download official EOD
+                reports manually and ingest them here as verified <code>END_OF_DAY</code> bars.
+              </CardDescription>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={downloadSampleBhavcopy}>
+              <Download className="size-3.5" />
+              Sample NSE UDiFF CSV
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <form onSubmit={handleBhavcopyUpload} className="grid grid-cols-1 gap-3 sm:grid-cols-4">

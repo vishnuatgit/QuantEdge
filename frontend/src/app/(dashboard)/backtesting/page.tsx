@@ -232,6 +232,68 @@ function BacktestingContent() {
             Execution convention: signal at bar close → filled at next bar open + slippage + NSE/BSE
             statutory costs
           </CardDescription>
+          <div className="flex flex-wrap items-center gap-1.5 pt-2">
+            <span className="eyebrow mr-1">Auto-Fill Presets</span>
+            {[
+              {
+                label: "Real NSE · RELIANCE EMA",
+                providerId: "csv_imported",
+                instrumentId: "NSE:RELIANCE",
+                strategyId: "stg-ema-crossover",
+                startDate: "2019-01-01",
+                endDate: "2021-04-30",
+              },
+              {
+                label: "Real NSE · INFY RSI",
+                providerId: "csv_imported",
+                instrumentId: "NSE:INFY",
+                strategyId: "stg-rsi-mean-reversion",
+                startDate: "2019-01-01",
+                endDate: "2021-04-30",
+              },
+              {
+                label: "Real NSE · TCS Donchian",
+                providerId: "csv_imported",
+                instrumentId: "NSE:TCS",
+                strategyId: "stg-donchian-breakout",
+                startDate: "2018-01-01",
+                endDate: "2021-04-30",
+              },
+              {
+                label: "Sample · 1Y MACD",
+                providerId: "quantedge_sample",
+                instrumentId: "NSE:RELIANCE",
+                strategyId: "stg-macd-momentum",
+                startDate: "2025-12-28",
+                endDate: "2026-12-28",
+              },
+              {
+                label: "EOD Bhavcopy (NSE)",
+                providerId: "eod_bhavcopy",
+                instrumentId: "NSE:RELIANCE",
+                strategyId: "stg-ema-crossover",
+                startDate: "2024-01-01",
+                endDate: "2026-12-29",
+              },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setProviderId(preset.providerId);
+                  setInstrumentId(preset.instrumentId);
+                  setStrategyId(preset.strategyId);
+                  setStartDate(preset.startDate);
+                  setEndDate(preset.endDate);
+                  setTimeframe("1d");
+                  toast.info(`Autofilled "${preset.label}" — click Run Backtest`);
+                }}
+                className="rounded-md border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-elevated hover:text-foreground active:scale-95"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
@@ -275,6 +337,7 @@ function BacktestingContent() {
               <SelectContent>
                 <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
                 <SelectItem value="csv_imported">CSV Imported (IMPORTED)</SelectItem>
+                <SelectItem value="eod_bhavcopy">Official NSE/BSE EOD Bhavcopy (END_OF_DAY)</SelectItem>
                 <SelectItem value="nse_official">NSE Licensed (Requires Key)</SelectItem>
                 <SelectItem value="truedata">TrueData (Requires Key)</SelectItem>
               </SelectContent>
@@ -290,6 +353,27 @@ function BacktestingContent() {
               onChange={(e) => setStartingCapital(Math.max(50_000, Number(e.target.value) || 1_000_000))}
               className="h-8 bg-surface-2 text-xs num"
             />
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {[
+                { label: "₹5L", value: 500_000 },
+                { label: "₹10L", value: 1_000_000 },
+                { label: "₹25L", value: 2_500_000 },
+                { label: "₹50L", value: 5_000_000 },
+              ].map((cap) => (
+                <button
+                  key={cap.label}
+                  type="button"
+                  onClick={() => setStartingCapital(cap.value)}
+                  className={
+                    startingCapital === cap.value
+                      ? "rounded border border-primary/50 bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary num"
+                      : "rounded border border-border bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground num"
+                  }
+                >
+                  {cap.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-1.5 sm:col-span-2">
