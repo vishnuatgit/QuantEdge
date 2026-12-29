@@ -66,9 +66,9 @@ export default function ParameterOptimizerPage() {
       <Card className="border-border bg-card">
         <CardContent className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-4">
           <div className="space-y-1">
-            <Label className="text-xs">Strategy (All 11 Equity/Stat)</Label>
+            <Label htmlFor="opt-strategy" className="text-xs">Strategy (All 11 Equity/Stat)</Label>
             <Select value={strategyKey} onValueChange={setStrategyKey}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="opt-strategy" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="macd_momentum">MACD Momentum</SelectItem>
                 <SelectItem value="ema_crossover">EMA Crossover</SelectItem>
@@ -85,9 +85,9 @@ export default function ParameterOptimizerPage() {
             </Select>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">NSE Instrument</Label>
+            <Label htmlFor="opt-instrument" className="text-xs">NSE Instrument</Label>
             <Select value={instrumentId} onValueChange={setInstrumentId}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="opt-instrument" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {["NSE:BHARTIARTL", "NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS", "NSE:LT", "NSE:BAJFINANCE"].map((s) => (
                   <SelectItem key={s} value={s}>{s}</SelectItem>
@@ -96,9 +96,9 @@ export default function ParameterOptimizerPage() {
             </Select>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Data Source</Label>
+            <Label htmlFor="opt-provider" className="text-xs">Data Source</Label>
             <Select value={providerId} onValueChange={setProviderId}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="opt-provider" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="quantedge_sample">Sample (SIMULATED)</SelectItem>
                 <SelectItem value="csv_imported">Kaggle NSE (Split-Adjusted)</SelectItem>

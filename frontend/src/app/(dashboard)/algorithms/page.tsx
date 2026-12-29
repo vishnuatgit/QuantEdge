@@ -12,7 +12,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
 
 interface AlgoItem {
@@ -100,15 +99,30 @@ export default function AlgorithmLibraryPage() {
       />
 
       <div className="overflow-x-auto pb-1">
-        <Tabs value={category} onValueChange={setCategory}>
-          <TabsList className="bg-surface-2">
-            {CATEGORIES.map((c) => (
-              <TabsTrigger key={c} value={c} className="text-xs">
+        <div
+          role="group"
+          aria-label="Filter algorithms by category"
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-surface-2 p-1"
+        >
+          {CATEGORIES.map((c) => {
+            const active = category === c;
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(c)}
+                className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
                 {c}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <FilterBar search={search} onSearchChange={setSearch} placeholder="Search indicators, statistical methods..." />
@@ -155,25 +169,25 @@ export default function AlgorithmLibraryPage() {
         <CardContent className="space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
             <div className="space-y-1">
-              <Label className="text-[11px]">Spot (₹)</Label>
-              <Input type="number" value={spot} onChange={(e) => setSpot(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
+              <Label htmlFor="bs-spot" className="text-[11px]">Spot (₹)</Label>
+              <Input id="bs-spot" type="number" value={spot} onChange={(e) => setSpot(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Strike (₹)</Label>
-              <Input type="number" value={strike} onChange={(e) => setStrike(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
+              <Label htmlFor="bs-strike" className="text-[11px]">Strike (₹)</Label>
+              <Input id="bs-strike" type="number" value={strike} onChange={(e) => setStrike(Number(e.target.value) || 24500)} className="h-8 bg-surface-2 text-xs num" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Expiry (Days)</Label>
-              <Input type="number" value={expiryDays} onChange={(e) => setExpiryDays(Math.max(1, Number(e.target.value) || 14))} className="h-8 bg-surface-2 text-xs num" />
+              <Label htmlFor="bs-expiry" className="text-[11px]">Expiry (Days)</Label>
+              <Input id="bs-expiry" type="number" value={expiryDays} onChange={(e) => setExpiryDays(Math.max(1, Number(e.target.value) || 14))} className="h-8 bg-surface-2 text-xs num" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">IV (%)</Label>
-              <Input type="number" value={ivPct} onChange={(e) => setIvPct(Math.max(5, Number(e.target.value) || 16))} className="h-8 bg-surface-2 text-xs num" />
+              <Label htmlFor="bs-iv" className="text-[11px]">IV (%)</Label>
+              <Input id="bs-iv" type="number" value={ivPct} onChange={(e) => setIvPct(Math.max(5, Number(e.target.value) || 16))} className="h-8 bg-surface-2 text-xs num" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Type</Label>
+              <Label htmlFor="bs-type" className="text-[11px]">Type</Label>
               <Select value={optionType} onValueChange={(v) => setOptionType(v as "CE" | "PE")}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="bs-type" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="CE">Call (CE)</SelectItem>
                   <SelectItem value="PE">Put (PE)</SelectItem>

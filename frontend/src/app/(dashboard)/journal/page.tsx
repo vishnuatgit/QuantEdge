@@ -214,7 +214,7 @@ export default function TradingJournalPage() {
         placeholder="Search title, symbol, notes or tags..."
       >
         <Select value={outcomeFilter} onValueChange={setOutcomeFilter}>
-          <SelectTrigger className="h-8 w-36 bg-surface-2 text-xs">
+          <SelectTrigger aria-label="Filter journal entries by outcome" className="h-8 w-36 bg-surface-2 text-xs">
             <SelectValue placeholder="Outcome" />
           </SelectTrigger>
           <SelectContent>

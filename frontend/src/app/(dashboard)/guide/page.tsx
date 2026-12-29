@@ -10,7 +10,6 @@ import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ALL_SCREEN_GUIDES,
   PLATFORM_PLAYBOOKS,
@@ -123,15 +122,30 @@ export default function GuidePage() {
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="overflow-x-auto pb-1">
-            <Tabs value={category} onValueChange={(v) => setCategory(v as "All" | GuideCategory)}>
-              <TabsList className="bg-surface-2">
-                {CATEGORIES.map((c) => (
-                  <TabsTrigger key={c} value={c} className="text-xs">
+            <div
+              role="group"
+              aria-label="Filter screen guides by category"
+              className="inline-flex h-9 items-center gap-1 rounded-lg bg-surface-2 p-1"
+            >
+              {CATEGORIES.map((c) => {
+                const active = category === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCategory(c)}
+                    className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active
+                        ? "bg-surface text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
                     {c}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <FilterBar

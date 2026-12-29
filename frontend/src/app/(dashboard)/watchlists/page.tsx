@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { quantEdgeApi } from "@/lib/api-client";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 
@@ -201,18 +200,33 @@ export default function WatchlistsPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs value={activeList?.id} onValueChange={setActiveId}>
-          <TabsList className="h-9 bg-surface-2">
-            {watchlists.map((wl) => (
-              <TabsTrigger key={wl.id} value={wl.id} className="gap-1.5 px-3 text-xs">
+        <div
+          role="group"
+          aria-label="Select watchlist"
+          className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+        >
+          {watchlists.map((wl) => {
+            const active = wl.id === activeList?.id;
+            return (
+              <button
+                key={wl.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setActiveId(wl.id)}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
                 <span>{wl.name}</span>
-                <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle num">
+                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-subtle num">
                   {wl.symbols.length}
                 </span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+              </button>
+            );
+          })}
+        </div>
 
         {watchlists.length > 1 && activeList && (
           <Button variant="ghost" size="xs" className="text-negative" onClick={() => void handleDeleteList()}>
@@ -270,7 +284,12 @@ export default function WatchlistsPage() {
                             Backtest
                           </Link>
                         </Button>
-                        <Button variant="ghost" size="icon-xs" onClick={() => void handleRemoveSym(sym)}>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Remove ${sym} from watchlist`}
+                          onClick={() => void handleRemoveSym(sym)}
+                        >
                           <Trash2 className="size-3.5 text-subtle hover:text-negative" />
                         </Button>
                       </div>
@@ -293,12 +312,12 @@ export default function WatchlistsPage() {
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="space-y-1">
-              <Label className="text-xs">Name</Label>
-              <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Banking Alpha" className="h-8 bg-surface-2 text-xs" required />
+              <Label htmlFor="wl-new-name" className="text-xs">Name</Label>
+              <Input id="wl-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Banking Alpha" className="h-8 bg-surface-2 text-xs" required />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Description</Label>
-              <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Optional notes" className="h-8 bg-surface-2 text-xs" />
+              <Label htmlFor="wl-new-desc" className="text-xs">Description</Label>
+              <Input id="wl-new-desc" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Optional notes" className="h-8 bg-surface-2 text-xs" />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>

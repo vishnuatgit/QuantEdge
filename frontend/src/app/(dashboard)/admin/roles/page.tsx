@@ -153,13 +153,13 @@ export default function AdminRolesPage() {
             <CardContent>
               <form onSubmit={handleInvite} className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
-                  <Label className="text-xs">Email</Label>
-                  <Input value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="researcher@desk.in" className="h-8 w-56 bg-surface-2 text-xs" />
+                  <Label htmlFor="invite-role-email" className="text-xs">Email</Label>
+                  <Input id="invite-role-email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="researcher@desk.in" className="h-8 w-56 bg-surface-2 text-xs" />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Role</Label>
+                  <Label htmlFor="invite-role-select" className="text-xs">Role</Label>
                   <Select value={inviteRole} onValueChange={setInviteRole}>
-                    <SelectTrigger className="h-8 w-44 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="invite-role-select" className="h-8 w-44 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {roles.map((r) => (<SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>))}
                     </SelectContent>

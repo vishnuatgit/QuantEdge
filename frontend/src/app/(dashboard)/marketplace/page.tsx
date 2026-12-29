@@ -31,7 +31,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
 import { formatMoney } from "@/lib/format";
 
@@ -155,15 +154,30 @@ export default function StrategyMarketplacePage() {
       />
 
       <div className="overflow-x-auto pb-1">
-        <Tabs value={category} onValueChange={setCategory}>
-          <TabsList className="bg-surface-2">
-            {CATS.map((c) => (
-              <TabsTrigger key={c} value={c} className="text-xs">
+        <div
+          role="group"
+          aria-label="Filter strategy templates by category"
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-surface-2 p-1"
+        >
+          {CATS.map((c) => {
+            const active = category === c;
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(c)}
+                className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
                 {c}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <FilterBar search={search} onSearchChange={setSearch} placeholder="Search templates by name or logic..." />
@@ -235,8 +249,9 @@ export default function StrategyMarketplacePage() {
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="space-y-1">
-              <Label className="text-[11px]">Underlying Spot (₹)</Label>
+              <Label htmlFor="opt-spot" className="text-[11px]">Underlying Spot (₹)</Label>
               <Input
+                id="opt-spot"
                 type="number"
                 value={optSpot}
                 onChange={(e) => setOptSpot(Number(e.target.value) || 24500)}
@@ -244,8 +259,9 @@ export default function StrategyMarketplacePage() {
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Days to Expiry</Label>
+              <Label htmlFor="opt-expiry" className="text-[11px]">Days to Expiry</Label>
               <Input
+                id="opt-expiry"
                 type="number"
                 min={1}
                 max={180}
@@ -255,8 +271,9 @@ export default function StrategyMarketplacePage() {
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Implied Vol (%)</Label>
+              <Label htmlFor="opt-iv" className="text-[11px]">Implied Vol (%)</Label>
               <Input
+                id="opt-iv"
                 type="number"
                 min={5}
                 max={120}

@@ -174,9 +174,9 @@ export default function PythonWorkspacePage() {
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-36">
-                  <Label className="sr-only">Instrument</Label>
+                  <Label htmlFor="py-instrument" className="sr-only">Instrument</Label>
                   <Select value={instrumentId} onValueChange={setInstrumentId}>
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="py-instrument" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS", "NSE:BHARTIARTL"].map((s) => (
                         <SelectItem key={s} value={s}>{s}</SelectItem>
@@ -185,9 +185,9 @@ export default function PythonWorkspacePage() {
                   </Select>
                 </div>
                 <div className="w-40">
-                  <Label className="sr-only">Provider</Label>
+                  <Label htmlFor="py-provider" className="sr-only">Provider</Label>
                   <Select value={providerId} onValueChange={setProviderId}>
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="py-provider" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="quantedge_sample">Sample (SIMULATED)</SelectItem>
                       <SelectItem value="csv_imported">Kaggle NSE (IMPORTED)</SelectItem>
@@ -199,6 +199,7 @@ export default function PythonWorkspacePage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <Textarea
+              aria-label="Python strategy source code"
               rows={15}
               value={code}
               onChange={(e) => setCode(e.target.value)}

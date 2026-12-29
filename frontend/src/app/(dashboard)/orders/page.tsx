@@ -14,7 +14,6 @@ import { EmptyState } from "@/components/shared/states";
 import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
 import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { quantEdgeApi, type BackendOrder } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/csv";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -283,22 +282,37 @@ export default function OrdersPage() {
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as OrderTab)}>
-          <TabsList className="bg-surface-2">
-            <TabsTrigger value="all" className="text-xs">
-              All Orders ({orders.length})
-            </TabsTrigger>
-            <TabsTrigger value="open" className="text-xs">
-              Open ({openOrders.length})
-            </TabsTrigger>
-            <TabsTrigger value="completed" className="text-xs">
-              Filled ({completedOrders.length})
-            </TabsTrigger>
-            <TabsTrigger value="cancelled" className="text-xs">
-              Cancelled / Rejected ({cancelledOrders.length})
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div
+          role="group"
+          aria-label="Filter orders by status"
+          className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+        >
+          {(
+            [
+              { value: "all", label: `All Orders (${orders.length})` },
+              { value: "open", label: `Open (${openOrders.length})` },
+              { value: "completed", label: `Filled (${completedOrders.length})` },
+              { value: "cancelled", label: `Cancelled / Rejected (${cancelledOrders.length})` },
+            ] as { value: OrderTab; label: string }[]
+          ).map((item) => {
+            const active = tab === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTab(item.value)}
+                className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
 
         <FilterBar
           search={search}

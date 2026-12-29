@@ -213,7 +213,7 @@ export function SecuritySessionsTab() {
                   Invalidates prior refresh cookies and issues a fresh session for this browser
                 </div>
               </div>
-              <Switch checked={revokeOthers} onCheckedChange={setRevokeOthers} />
+              <Switch aria-label="Revoke other active sessions" checked={revokeOthers} onCheckedChange={setRevokeOthers} />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

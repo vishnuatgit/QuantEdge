@@ -10,7 +10,6 @@ import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { EmptyState } from "@/components/shared/states";
 import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { quantEdgeApi } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -119,15 +118,36 @@ export default function NotificationsPage() {
         }
       />
 
-      <Tabs value={category} onValueChange={setCategory}>
-        <TabsList className="bg-surface-2">
-          <TabsTrigger value="all" className="text-xs">All ({items.length})</TabsTrigger>
-          <TabsTrigger value="strategy" className="text-xs">Strategy Alerts</TabsTrigger>
-          <TabsTrigger value="market" className="text-xs">Market Alerts</TabsTrigger>
-          <TabsTrigger value="risk" className="text-xs">Risk Alerts</TabsTrigger>
-          <TabsTrigger value="system" className="text-xs">System</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div
+        role="group"
+        aria-label="Filter notifications by category"
+        className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+      >
+        {[
+          { value: "all", label: `All (${items.length})` },
+          { value: "strategy", label: "Strategy Alerts" },
+          { value: "market", label: "Market Alerts" },
+          { value: "risk", label: "Risk Alerts" },
+          { value: "system", label: "System" },
+        ].map((item) => {
+          const active = category === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setCategory(item.value)}
+              className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                active
+                  ? "bg-surface text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
 
       {filtered.length === 0 ? (
         <EmptyState title="No notifications to show" description="Alerts appear automatically when orders fill, risk limits trigger, or system events occur." />

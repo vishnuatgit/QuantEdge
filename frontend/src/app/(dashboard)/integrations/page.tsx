@@ -10,7 +10,6 @@ import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { quantEdgeApi, type BackendProviderMeta } from "@/lib/api-client";
 import type { IntegrationCategory } from "@/types";
 
@@ -105,13 +104,30 @@ export default function IntegrationsPage() {
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={category} onValueChange={(v) => setCategory(v as "All" | IntegrationCategory)}>
-          <TabsList className="bg-surface-2">
-            {CATEGORIES.map((cat) => (
-              <TabsTrigger key={cat} value={cat} className="text-xs">{cat}</TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div
+          role="group"
+          aria-label="Filter integrations by category"
+          className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+        >
+          {CATEGORIES.map((cat) => {
+            const active = category === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(cat)}
+                className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
 
         <FilterBar search={search} onSearchChange={setSearch} placeholder="Search integrations or capabilities..." />
       </div>

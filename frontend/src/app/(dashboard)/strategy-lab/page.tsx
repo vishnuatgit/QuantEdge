@@ -814,7 +814,7 @@ export default function StrategyLabPage() {
                   <div className="font-medium text-foreground">ATR Trailing Stop</div>
                   <div className="text-[11px] text-subtle">Ratchet stop on favourable moves</div>
                 </div>
-                <Switch checked={trailingStop} onCheckedChange={setTrailingStop} />
+                <Switch aria-label="Enable ATR trailing stop" checked={trailingStop} onCheckedChange={setTrailingStop} />
               </div>
             </CardContent>
           </Card>

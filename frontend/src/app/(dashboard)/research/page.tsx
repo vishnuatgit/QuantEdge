@@ -192,23 +192,23 @@ export default function ResearchWorkspacePage() {
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <div className="space-y-1">
-              <Label className="text-[11px]">Leg A (Long Spread)</Label>
+              <Label htmlFor="pairs-sym-a" className="text-[11px]">Leg A (Long Spread)</Label>
               <Select value={symA} onValueChange={setSymA}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="pairs-sym-a" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>{PAIRS_SYMBOLS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Leg B (Hedge Leg)</Label>
+              <Label htmlFor="pairs-sym-b" className="text-[11px]">Leg B (Hedge Leg)</Label>
               <Select value={symB} onValueChange={setSymB}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="pairs-sym-b" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>{PAIRS_SYMBOLS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Dataset Source</Label>
+              <Label htmlFor="pairs-provider" className="text-[11px]">Dataset Source</Label>
               <Select value={providerId} onValueChange={setProviderId}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="pairs-provider" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
                   <SelectItem value="csv_imported">Kaggle NSE Split-Adj (IMPORTED)</SelectItem>
@@ -252,7 +252,7 @@ export default function ResearchWorkspacePage() {
                 </CardTitle>
                 <div className="flex items-center gap-1.5">
                   <StatusBadge label={nb.status} tone={nb.status === "published" ? "positive" : nb.status === "review" ? "warning" : "info"} />
-                  <Button variant="ghost" size="icon-xs" onClick={() => void handleDelete(nb.id)}>
+                  <Button variant="ghost" size="icon-xs" aria-label={`Delete research note ${nb.title}`} onClick={() => void handleDelete(nb.id)}>
                     <Trash2 className="size-3.5 text-subtle hover:text-negative" />
                   </Button>
                 </div>

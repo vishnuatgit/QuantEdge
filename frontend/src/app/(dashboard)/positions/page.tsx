@@ -194,7 +194,7 @@ export default function PositionsPage() {
         placeholder="Search symbol or strategy..."
       >
         <Select value={strategyFilter} onValueChange={setStrategyFilter}>
-          <SelectTrigger className="h-8 w-52 bg-surface-2 text-xs">
+          <SelectTrigger aria-label="Filter positions by strategy" className="h-8 w-52 bg-surface-2 text-xs">
             <SelectValue placeholder="Strategy" />
           </SelectTrigger>
           <SelectContent>

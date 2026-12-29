@@ -52,20 +52,27 @@ test("login flow and all 27 routes pass smoke + WCAG 2.2 AA critical checks", as
   await page.getByRole("button", { name: /Sign In with JWT Session/i }).click();
   await page.waitForURL(/\/command-center/, { timeout: 20_000 });
 
+  const failures: string[] = [];
+
   for (const route of ALL_DASHBOARD_ROUTES) {
     const res = await page.goto(route, { waitUntil: "domcontentloaded" });
-    expect(res?.status(), `HTTP status for ${route}`).toBe(200);
+    if (res?.status() !== 200) {
+      failures.push(`${route}: HTTP ${res?.status()}`);
+      continue;
+    }
     await page.waitForTimeout(350);
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
       .analyze();
     const critical = results.violations.filter((v) => v.impact === "critical");
-    expect(
-      critical,
-      `Critical WCAG violations on ${route}: ${JSON.stringify(critical)}`
-    ).toEqual([]);
+    if (critical.length > 0) {
+      failures.push(
+        `${route}: ${critical.map((c) => `${c.id} (${c.nodes.map((n) => n.target.join(" ")).join(", ")})`).join(" | ")}`
+      );
+    }
   }
 
+  expect(failures, `Route/WCAG failures:\n${failures.join("\n")}`).toEqual([]);
   expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);
 });

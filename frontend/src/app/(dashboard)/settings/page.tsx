@@ -371,7 +371,7 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Portfolio Display Currency</Label>
+                <Label htmlFor="settings-base-currency" className="text-xs">Portfolio Display Currency</Label>
                 <Select
                   value={settings.baseCurrency}
                   onValueChange={(v) => {
@@ -379,7 +379,7 @@ export default function SettingsPage() {
                     toast.success(`Portfolio currency updated to ${v}`);
                   }}
                 >
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger id="settings-base-currency" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

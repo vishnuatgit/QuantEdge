@@ -303,7 +303,7 @@ export default function StrategyLibraryPage() {
         placeholder="Search strategies, keys or categories..."
       >
         <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="h-8 w-44 bg-surface-2 text-xs">
+          <SelectTrigger aria-label="Filter strategies by category" className="h-8 w-44 bg-surface-2 text-xs">
             <SelectValue placeholder="Category" />
           </SelectTrigger>
           <SelectContent>
@@ -316,7 +316,7 @@ export default function StrategyLibraryPage() {
         </Select>
 
         <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="h-8 w-40 bg-surface-2 text-xs">
+          <SelectTrigger aria-label="Filter strategies by lifecycle status" className="h-8 w-40 bg-surface-2 text-xs">
             <SelectValue placeholder="Lifecycle" />
           </SelectTrigger>
           <SelectContent>
