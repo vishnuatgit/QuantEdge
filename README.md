@@ -2,9 +2,21 @@
 
 **Think Quantitatively. Trade Systematically.**
 
-QuantEdge is an India-first (NSE & BSE) quantitative trading research, event-driven backtesting, and simulated **₹10,00,000 INR** paper-trading platform (`Asia/Kolkata`).
+QuantEdge is an India-first (NSE & BSE) multi-persona algorithmic trading research, event-driven backtesting, and simulated **₹10,00,000 INR** paper-trading platform (`Asia/Kolkata`) built on a **100% free & open-source ($0/month) stack**.
 
-> **Paper Trading Only:** QuantEdge never places real-money orders or connects to live brokerage execution endpoints. Licensed exchange feeds (`nse_official`, `bse_official`, `truedata`) require authorized subscriptions configured via `.env` and never silently fall back to simulated prices.
+> **Paper Trading Only:** QuantEdge never places real-money orders or connects to live brokerage execution endpoints. Licensed live exchange feeds (`nse_official`, `bse_official`, `truedata`) require authorized subscriptions configured via `.env` and never silently fall back to simulated prices.
+
+---
+
+## Highlights (Full 7-Day Free Production Sprint Complete)
+
+- **Self-Hosted Auth & RBAC ($0):** Python stdlib `hashlib.scrypt` password hashing, RFC 7519 HS256 JWT access tokens, `HttpOnly` rotating SHA-256 refresh sessions, password change & active session revocation UI (`/settings`), sliding-window `429` rate limiting, OWASP headers, CSRF `Origin`/`Referer` policy, and server-side RBAC + multi-workspace isolation.
+- **Database & Migrations:** 21 SQLAlchemy ORM models with Alembic migrations (`0001_initial_schema`, `0002_timescaledb_hypertable` with automatic SQLite / plain-PostgreSQL fallback) and `/api/v1/health` readiness reporting.
+- **Legal Free Indian Market Data:** Official NSE/BSE public EOD Bhavcopy CSV importer (`nse_udiff`, `bse_udiff`, `nse_legacy`, `bse_legacy` with strict NSE/BSE identity separation), reusable split/bonus corporate-action adjuster, static `Asia/Kolkata` NSE/BSE holiday calendar (2025–2027) & `09:15–15:30 IST` session gate, plus pre-loaded split-adjusted Kaggle NIFTY 50 daily history (`19,770` bars).
+- **Quant, Options & Backtesting Engine:** 30/30 operational algorithms (including Black-Scholes-Merton Greeks, IV solver, option chain/PCR/Max Pain, Engle-Granger cointegration), 14/14 runnable strategies, event-driven next-bar-open backtester (IS/OOS, walk-forward, Monte Carlo), 2-leg pairs backtester, and hardened Python strategy sandbox (`pandas`/`numpy`/`math` allowlist, dunder/frame escape guard, optional ephemeral Docker/Podman container isolation).
+- **Autonomous Paper Trading & Accounting:** ₹10,00,000 simulated account, `MARKET`/`LIMIT`/`STOP`/`STOP_LIMIT` orders, pre-trade risk limits & Kill Switch, immutable Indian statutory-cost ledger, downloadable CSV ledger & trade statements, and an autonomous background paper worker with optional Redis OSS distributed locking (`worker.py` / `worker_cli.py`).
+- **Modern UX & Financial Visualizations:** 31 Next.js App Router pages, 3 Experience Modes (Beginner / Intermediate / Advanced), WCAG 2.2 AA design system, interactive Candlestick + Volume + SMA 20/EMA 50 chart (`/markets`), Trade Return Distribution & Per-Trade Net P&L charts (`/backtesting`), zoomable Equity Curve (`₹`/`%` + Active Alpha), smooth scrolling + smart auto-fill presets, and context-aware `/guide`.
+- **Observability, CI & Hardened Packaging:** Structured JSON access logs, `X-Request-Id` / `X-Response-Time-Ms` headers, Prometheus `GET /metrics`, free GitHub Actions CI (Pytest, Alembic, Typecheck, ESLint, Next Build, Playwright + axe-core WCAG 2.2 AA, Compose check), and multi-stage **non-root** Dockerfiles with `HEALTHCHECK` probes.
 
 ---
 
@@ -12,35 +24,27 @@ QuantEdge is an India-first (NSE & BSE) quantitative trading research, event-dri
 
 ```text
 QuantEdge/
+├── .github/workflows/ci.yml   # Free GitHub Actions CI (backend, frontend, E2E/WCAG, Docker)
 ├── frontend/                  # Next.js 16 + TypeScript + Tailwind v4 + shadcn/ui + Recharts + TanStack Table
-│   └── src/
-│       ├── app/(dashboard)/   # 19 interactive modules (Command Center -> Developer API)
-│       ├── components/        # Persistent shell, financial charts, sortable tables, UI primitives
-│       └── lib/api-client.ts  # Typed REST client for FastAPI backend
-├── backend/                   # Python 3.11 + FastAPI + SQLAlchemy + NumPy + Pandas + SciPy
-│   ├── app/
-│   │   ├── accounting/        # Indian equity statutory cost calculator + transactional ledger
-│   │   ├── api/               # /api/v1/* REST endpoints + OpenAPI/Swagger
-│   │   ├── backtesting/       # Event-driven next-bar-open simulator + IS/OOS + walk-forward + Monte Carlo
-│   │   ├── core/              # Env-based config + SQLAlchemy DB (PostgreSQL/TimescaleDB or local SQLite)
-│   │   ├── execution/         # Simulated paper trading engine (MARKET/LIMIT/STOP, idempotency, kill switch)
-│   │   ├── indicators/        # Causal SMA, EMA, RSI, Bollinger Bands, MACD, Donchian, ATR
-│   │   ├── market_data/       # MarketDataProvider ABC + NSE/BSE/TrueData/CSV/Sample adapters
-│   │   ├── models/            # 10 relational ORM models with strict Decimal precision
-│   │   ├── risk/              # Pre-trade risk limits + portfolio VaR, CVaR & correlation matrix
-│   │   └── strategies/        # 5 working strategies + visual rule engine + lifecycle state machine
-│   └── tests/                 # End-to-end Pytest integration & accounting suite
-├── docs/                      # 13 synchronized engineering specs (BRD, PRD, SRS, HLD, LLD, etc.)
-├── infrastructure/docker/     # Backend & Frontend Dockerfiles
-├── docker-compose.yml         # TimescaleDB + Redis + FastAPI + Next.js stack
-└── .env.example               # Environment variable template (never commit .env)
+│   ├── e2e/smoke.spec.ts      # Playwright + @axe-core/playwright WCAG 2.2 AA smoke tests
+│   └── src/                   # 31 routes, institutional charts, smart auto-fill UX & API client
+├── backend/                   # Python 3.11 + FastAPI + SQLAlchemy + Alembic + NumPy + Pandas + SciPy
+│   ├── alembic/               # 0001_initial_schema + 0002_timescaledb_hypertable migrations
+│   ├── app/                   # accounting, api, backtesting, core, execution, iam, indicators, market_data, options, risk, strategies
+│   └── tests/                 # 39-test Pytest suite (core, v2, full-demo, Days 1–7)
+├── docs/                      # Architecture, design system, roadmap & $0 deployment docs
+├── infrastructure/docker/     # Non-root multi-stage backend & frontend Dockerfiles
+├── scripts/                   # generate_prod_env.py, ingest_kaggle_nifty50.py
+├── docker-compose.yml         # Local dev stack (TimescaleDB + Redis + Backend + Frontend)
+├── docker-compose.prod.yml    # Hardened prod overlay (+ dedicated quantedge-worker)
+└── .env.example               # Environment template (never commit .env or .env.production)
 ```
 
 ---
 
 ## Quick Start (Local Development)
 
-### 1. Start the Python Backend (FastAPI)
+### 1. Backend (FastAPI + Autonomous Paper Worker)
 ```bash
 cd backend
 python -m venv .venv
@@ -48,27 +52,30 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
-- OpenAPI Swagger Docs: `http://localhost:8000/docs`
-- Run test suite: `pytest -v`
+- Swagger UI: `http://localhost:8000/docs`
+- Health / Readiness: `http://localhost:8000/api/v1/health`
+- Prometheus Metrics: `http://localhost:8000/metrics`
+- Tests: `pytest -v`
 
-### 2. Start the Frontend (Next.js)
+### 2. Frontend (Next.js)
 ```bash
 cd frontend
 pnpm install
 pnpm dev
 ```
-- Open `http://localhost:3000` (redirects to `/command-center`).
+- App: `http://localhost:3000` (Sign in at `/login` with `vishnu@quantedge.demo` / `QuantEdge@2026`, or create an isolated ₹10L workspace).
 
-### 3. Docker Compose (PostgreSQL/TimescaleDB + Redis + Full Stack)
+### 3. Production Docker Compose ($0 Stack)
 ```bash
-docker compose up --build
+python scripts/generate_prod_env.py --origin https://app.yourdomain.com
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
 ```
 
 ---
 
-## Documentation Suite (`docs/`)
+## Key Documentation
 
-- Requirements: [BRD.md](docs/requirements/BRD.md), [PRD.md](docs/requirements/PRD.md), [SRS.md](docs/requirements/SRS.md)
-- Architecture: [HLD.md](docs/architecture/HLD.md), [LLD.md](docs/architecture/LLD.md), [DATABASE_SCHEMA.md](docs/architecture/DATABASE_SCHEMA.md), [MARKET_DATA_ARCHITECTURE.md](docs/architecture/MARKET_DATA_ARCHITECTURE.md), [PAPER_TRADING_ENGINE.md](docs/architecture/PAPER_TRADING_ENGINE.md), [RISK_MANAGEMENT.md](docs/architecture/RISK_MANAGEMENT.md)
-- Research & API: [BACKTESTING_ENGINE.md](docs/research/BACKTESTING_ENGINE.md), [API_SPECIFICATION.md](docs/api/API_SPECIFICATION.md)
-- QA & Ops: [TEST_PLAN.md](docs/TEST_PLAN.md), [DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **$0 Production Deployment:** [docs/DEPLOYMENT_FREE.md](docs/DEPLOYMENT_FREE.md)
+- **Completed 7-Day Roadmap:** [docs/ONE_WEEK_PRODUCTION_ROADMAP.md](docs/ONE_WEEK_PRODUCTION_ROADMAP.md)
+- **Design System & WCAG 2.2 AA Audit:** `docs/design/`
+- **Requirements & Architecture:** `docs/requirements/`, `docs/architecture/`, `docs/research/`, `docs/api/`

@@ -1,7 +1,7 @@
 """QuantEdge FastAPI Application Entrypoint."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.accounting.ledger import get_or_create_default_account
@@ -10,6 +10,7 @@ from app.api.router import router as api_v1_router
 from app.api.router_v2 import router_v2
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
+from app.core.observability import ObservabilityMiddleware, metrics_registry
 from app.core.security import SecurityHeadersAndRateLimitMiddleware
 from app.execution.worker import paper_worker
 from app.iam.rbac import seed_iam
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    app.add_middleware(ObservabilityMiddleware)
     app.add_middleware(SecurityHeadersAndRateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -55,6 +57,15 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.get("/metrics", include_in_schema=False)
+    @app.get("/api/v1/metrics", include_in_schema=False)
+    def prometheus_metrics():
+        return Response(
+            content=metrics_registry.render_prometheus(paper_worker.status()),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     app.include_router(auth_router)
     app.include_router(api_v1_router)
     app.include_router(router_v2)

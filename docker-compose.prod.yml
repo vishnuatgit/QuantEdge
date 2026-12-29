@@ -19,9 +19,33 @@ services:
       ALLOW_DEMO_HEADER_AUTH: "false"
       COOKIE_SECURE: "true"
       CSRF_PROTECT_ORIGINS: "true"
+      PAPER_WORKER_ENABLED: "false"
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env.production}
       DATABASE_URL: postgresql+psycopg://quantedge:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}@postgres:5432/quantedge
       REDIS_URL: redis://redis:6379/0
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    container_name: quantedge-worker
+    command: ["python", "-m", "app.execution.worker_cli", "--interval", "30"]
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      ALLOW_DEMO_HEADER_AUTH: "false"
+      COOKIE_SECURE: "true"
+      CSRF_PROTECT_ORIGINS: "true"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env.production}
+      DATABASE_URL: postgresql+psycopg://quantedge:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}@postgres:5432/quantedge
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
