@@ -1,5 +1,5 @@
 import { DEMO_AS_OF } from "@/constants/app";
-import { getInstrument, getPriceHistory, requireInstrument, TRADING_DATES, USD_INR } from "@/data/market";
+import { getPriceHistory, requireInstrument, TRADING_DATES } from "@/data/market";
 import { POSITION_DEFINITIONS, REALIZED_PNL, STARTING_CAPITAL } from "@/data/mock/positions";
 import { STRATEGIES } from "@/data/mock/strategies";
 import { bridgeSeries } from "@/lib/random";
@@ -14,20 +14,16 @@ import type { AllocationSlice, ChartPeriod, EquityPoint, PortfolioSummary, Posit
 
 const STRATEGY_MAP = new Map(STRATEGIES.map((s) => [s.id, s]));
 
-function toBase(amount: number, currency: "INR" | "USD"): number {
-  return currency === "USD" ? amount * USD_INR : amount;
-}
-
 const rawPositions = POSITION_DEFINITIONS.map((def) => {
   const inst = requireInstrument(def.symbol);
   const strategy = STRATEGY_MAP.get(def.strategyId);
   const marketValueLocal = def.quantity * inst.price;
   const costBasisLocal = def.quantity * def.avgEntry;
-  const marketValue = toBase(marketValueLocal, inst.currency);
-  const costBasis = toBase(costBasisLocal, inst.currency);
+  const marketValue = marketValueLocal;
+  const costBasis = costBasisLocal;
   const unrealizedPnl = marketValue - costBasis;
   const unrealizedPnlPct = costBasis > 0 ? unrealizedPnl / costBasis : 0;
-  const dayPnl = toBase(def.quantity * inst.change, inst.currency);
+  const dayPnl = def.quantity * inst.change;
   return {
     id: def.id,
     symbol: inst.symbol,
@@ -82,7 +78,6 @@ export const PORTFOLIO_SUMMARY: PortfolioSummary = {
   dayPnlPct: prevTotalValue > 0 ? totalDayPnl / prevTotalValue : 0,
   positionsCount: POSITIONS.length,
   activeStrategies: STRATEGIES.filter((s) => s.status === "active").length,
-  usdInr: USD_INR,
 };
 
 const ALLOCATION_COLORS = [
@@ -102,9 +97,8 @@ export const ASSET_ALLOCATION: AllocationSlice[] = (() => {
 
   for (const p of POSITIONS) {
     if (p.assetClass === "IN_EQUITY") add("Indian Equities", p.marketValue);
-    else if (p.assetClass === "US_EQUITY") add("US Equities", p.marketValue);
     else if (p.assetClass === "ETF") add("Index ETFs", p.marketValue);
-    else if (p.assetClass === "CRYPTO") add("Digital Assets", p.marketValue);
+    else if (p.assetClass === "COMMODITY") add("Commodities", p.marketValue);
     else add("Other", p.marketValue);
   }
   add("Cash & Reserves", availableCapital);
@@ -249,8 +243,6 @@ export function getPositionBySymbol(symbol: string): Position | undefined {
   return POSITIONS.find((p) => p.symbol === symbol);
 }
 
-export function convertToDisplayCurrency(amountInr: number, currency: "INR" | "USD"): number {
-  if (currency === "INR") return amountInr;
-  const fx = getInstrument("USDINR")?.price ?? USD_INR;
-  return amountInr / fx;
+export function convertToDisplayCurrency(amountInr: number): number {
+  return amountInr;
 }

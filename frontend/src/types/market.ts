@@ -2,29 +2,26 @@
 /*  Market & instrument types                                                 */
 /* -------------------------------------------------------------------------- */
 
-export type Currency = "INR" | "USD";
+export type Currency = "INR";
 
 export type AssetClass =
   | "IN_EQUITY"
-  | "US_EQUITY"
   | "ETF"
   | "INDEX"
   | "FUTURE"
-  | "FOREX"
-  | "COMMODITY"
-  | "CRYPTO";
+  | "COMMODITY";
 
 /** Trading venue — drives the (clock-based) session status. */
-export type MarketVenue = "NSE" | "US" | "MCX" | "CME" | "FX" | "CRYPTO";
+export type MarketVenue = "NSE" | "BSE" | "MCX";
 
-export type MarketFactor = "IN" | "US" | "CRYPTO" | "COMMODITY" | "FX";
+export type MarketFactor = "IN" | "COMMODITY";
 
 export type SessionStatus = "open" | "closed" | "pre-market" | "post-market";
 
 export interface InstrumentDefinition {
-  /** URL-safe unique key, e.g. `NIFTY50`, `BTC-USD`. */
+  /** URL-safe unique key, e.g. `NIFTY50`, `RELIANCE`. */
   symbol: string;
-  /** Human-friendly ticker, e.g. `NIFTY 50`, `USD/INR`. */
+  /** Human-friendly ticker, e.g. `NIFTY 50`, `RELIANCE`. */
   displaySymbol: string;
   name: string;
   assetClass: AssetClass;

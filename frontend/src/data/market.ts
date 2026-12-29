@@ -89,9 +89,6 @@ export function requireInstrument(symbol: string): Instrument {
   return inst;
 }
 
-/** USD → INR conversion rate, taken from the USD/INR demo instrument. */
-export const USD_INR = requireInstrument("USDINR").price;
-
 export const PERIOD_TRADING_DAYS: Record<Exclude<ChartPeriod, "1D">, number> = {
   "1W": 5,
   "1M": 21,
@@ -119,15 +116,12 @@ export function getPeriodChange(symbol: string, tradingDays: number): number {
 function sessionWindowUtc(def: InstrumentDefinition): { startUtc: string; minutes: number; step: number } {
   switch (def.venue) {
     case "NSE":
+    case "BSE":
       return { startUtc: `${DEMO_AS_OF}T03:45:00Z`, minutes: 375, step: 5 }; // 09:15–15:30 IST
     case "MCX":
       return { startUtc: `${DEMO_AS_OF}T03:30:00Z`, minutes: 870, step: 15 }; // 09:00–23:30 IST
-    case "US":
-      return { startUtc: `${DEMO_AS_OF}T14:30:00Z`, minutes: 390, step: 5 }; // 09:30–16:00 ET
-    case "CME":
-      return { startUtc: `${DEMO_AS_OF}T00:00:00Z`, minutes: 1380, step: 30 };
     default:
-      return { startUtc: `${DEMO_AS_OF}T00:00:00Z`, minutes: 1440, step: 30 };
+      return { startUtc: `${DEMO_AS_OF}T03:45:00Z`, minutes: 375, step: 5 };
   }
 }
 

@@ -1,12 +1,12 @@
 import type { Currency, NumberLocale, TimezoneOption } from "@/types";
 
 /**
- * Centralised number / currency / date formatting.
- * Every financial figure in the UI should flow through these helpers so that
- * locale (en-IN lakh grouping vs en-US), currency and precision stay consistent.
+ * Centralised INR number / currency / date formatting.
+ * Every financial figure in the UI flows through these helpers so that
+ * locale (en-IN lakh grouping vs standard), ₹ currency and precision stay consistent.
  */
 
-const CURRENCY_SYMBOL: Record<Currency, string> = { INR: "₹", USD: "$" };
+const CURRENCY_SYMBOL: Record<Currency, string> = { INR: "₹" };
 
 export interface MoneyOptions {
   currency?: Currency;
@@ -24,8 +24,8 @@ function signPrefix(value: number, signed?: boolean): string {
 }
 
 /** Compact INR uses the Indian system (L = lakh, Cr = crore). */
-function compactAbs(abs: number, currency: Currency, locale: NumberLocale): string {
-  if (currency === "INR" && locale === "en-IN") {
+function compactAbs(abs: number, locale: NumberLocale): string {
+  if (locale === "en-IN") {
     if (abs >= 1e7) return `${(abs / 1e7).toFixed(2)} Cr`;
     if (abs >= 1e5) return `${(abs / 1e5).toFixed(2)} L`;
     if (abs >= 1e3) return `${(abs / 1e3).toFixed(1)}K`;
@@ -42,9 +42,9 @@ export function formatMoney(value: number, options: MoneyOptions = {}): string {
   const { currency = "INR", locale = "en-IN", decimals = 2, compact = false, signed = false } = options;
   if (!Number.isFinite(value)) return "—";
   const abs = Math.abs(value);
-  const symbol = CURRENCY_SYMBOL[currency];
+  const symbol = CURRENCY_SYMBOL[currency] ?? "₹";
   const body = compact
-    ? compactAbs(abs, currency, locale)
+    ? compactAbs(abs, locale)
     : abs.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return `${signPrefix(value, signed)}${symbol}${body}`;
 }
@@ -72,7 +72,7 @@ export function formatPercent(
   return `${signPrefix(value, signed)}${Math.abs(value * 100).toFixed(decimals)}%`;
 }
 
-export function formatCompact(value: number, locale: NumberLocale = "en-US"): string {
+export function formatCompact(value: number, locale: NumberLocale = "en-IN"): string {
   if (!Number.isFinite(value)) return "—";
   const abs = Math.abs(value);
   if (locale === "en-IN") {
@@ -85,8 +85,8 @@ export function formatCompact(value: number, locale: NumberLocale = "en-US"): st
   return value.toFixed(0);
 }
 
-export function formatPrice(value: number, currency: Currency, decimals = 2, locale: NumberLocale = "en-IN"): string {
-  return formatMoney(value, { currency, decimals, locale: currency === "USD" ? "en-US" : locale });
+export function formatPrice(value: number, currency: Currency = "INR", decimals = 2, locale: NumberLocale = "en-IN"): string {
+  return formatMoney(value, { currency, decimals, locale });
 }
 
 export function formatRatio(value: number, decimals = 2): string {

@@ -418,7 +418,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateSettings = React.useCallback((patch: Partial<AppSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
+    setSettings((prev) => ({ ...prev, ...patch, baseCurrency: "INR" }));
   }, []);
 
   const updateDashboardSettings = React.useCallback(

@@ -1187,9 +1187,12 @@ def get_workspace_settings(
     row = db.get(WorkspaceSettingsModel, ctx.workspace_id)
     if row is None:
         return {"workspace_id": ctx.workspace_id, "preferences": {}, "integrations": {}}
+    prefs = dict(row.preferences or {})
+    if "baseCurrency" in prefs:
+        prefs["baseCurrency"] = "INR"
     return {
         "workspace_id": row.workspace_id,
-        "preferences": row.preferences or {},
+        "preferences": prefs,
         "integrations": row.integrations or {},
     }
 
@@ -1200,18 +1203,26 @@ def patch_workspace_settings(
     ctx: AuthContext = Depends(require_permission("dashboard:read")),
     db: Session = Depends(get_db),
 ):
+    incoming_prefs = None
+    if payload.preferences is not None:
+        incoming_prefs = dict(payload.preferences)
+        if "baseCurrency" in incoming_prefs:
+            incoming_prefs["baseCurrency"] = "INR"
+
     row = db.get(WorkspaceSettingsModel, ctx.workspace_id)
     if row is None:
         row = WorkspaceSettingsModel(
             workspace_id=ctx.workspace_id,
-            preferences=payload.preferences or {},
+            preferences=incoming_prefs or {},
             integrations=payload.integrations or {},
         )
         db.add(row)
     else:
-        if payload.preferences is not None:
+        if incoming_prefs is not None:
             merged_p = dict(row.preferences or {})
-            merged_p.update(payload.preferences)
+            merged_p.update(incoming_prefs)
+            if "baseCurrency" in merged_p:
+                merged_p["baseCurrency"] = "INR"
             row.preferences = merged_p
         if payload.integrations is not None:
             merged_i = dict(row.integrations or {})
@@ -1219,8 +1230,11 @@ def patch_workspace_settings(
             row.integrations = merged_i
     db.commit()
     db.refresh(row)
+    prefs = dict(row.preferences or {})
+    if "baseCurrency" in prefs:
+        prefs["baseCurrency"] = "INR"
     return {
         "workspace_id": row.workspace_id,
-        "preferences": row.preferences or {},
+        "preferences": prefs,
         "integrations": row.integrations or {},
     }

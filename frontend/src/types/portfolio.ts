@@ -54,7 +54,6 @@ export interface PortfolioSummary {
   dayPnlPct: number;
   positionsCount: number;
   activeStrategies: number;
-  usdInr: number;
 }
 
 export interface AllocationSlice {

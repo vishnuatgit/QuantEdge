@@ -54,9 +54,9 @@ export const CORRELATION_SYMBOLS = [
   "INFY",
   "TCS",
   "NIFTYBEES",
-  "AAPL",
-  "NVDA",
-  "BTC-USD",
+  "ICICIBANK",
+  "LT",
+  "GOLDBEES",
 ];
 
 export interface CorrelationCell {

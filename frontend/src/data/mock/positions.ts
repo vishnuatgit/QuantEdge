@@ -7,7 +7,7 @@ export const STARTING_CAPITAL = 11_000_000;
 export const REALIZED_PNL = 1_842_310;
 
 /**
- * Open simulated positions. Average entries are in instrument currency.
+ * Open simulated positions (100% INR · NSE / MCX).
  * Cash is derived (starting capital + realised P&L − cost basis) so that
  * portfolio totals, positions and performance always reconcile.
  */
@@ -18,10 +18,10 @@ export const POSITION_DEFINITIONS: PositionDefinition[] = [
   { id: "pos-004", symbol: "TCS", quantity: 180, avgEntry: 4210.0, strategyId: "stg-rsi-reversal", openedAt: "2026-11-18" },
   { id: "pos-005", symbol: "ICICIBANK", quantity: 700, avgEntry: 1150.25, strategyId: "stg-momentum-breakout", openedAt: "2026-06-04" },
   { id: "pos-006", symbol: "NIFTYBEES", quantity: 2500, avgEntry: 245.1, strategyId: "stg-volatility-breakout", openedAt: "2026-05-15" },
-  { id: "pos-007", symbol: "AAPL", quantity: 60, avgEntry: 198.3, strategyId: "stg-us-tech-momentum", openedAt: "2026-04-01" },
-  { id: "pos-008", symbol: "MSFT", quantity: 30, avgEntry: 405.0, strategyId: "stg-us-tech-momentum", openedAt: "2026-04-01" },
-  { id: "pos-009", symbol: "NVDA", quantity: 80, avgEntry: 112.4, strategyId: "stg-us-tech-momentum", openedAt: "2026-06-02" },
-  { id: "pos-010", symbol: "SPY", quantity: 15, avgEntry: 548.2, strategyId: "stg-volatility-breakout", openedAt: "2026-03-09" },
-  { id: "pos-011", symbol: "BTC-USD", quantity: 0.12, avgEntry: 61200, strategyId: "stg-crypto-trend", openedAt: "2026-02-17" },
-  { id: "pos-012", symbol: "ETH-USD", quantity: 2.5, avgEntry: 2890, strategyId: "stg-crypto-trend", openedAt: "2026-09-08" },
+  { id: "pos-007", symbol: "ITC", quantity: 1400, avgEntry: 442.5, strategyId: "stg-momentum-breakout", openedAt: "2026-04-01" },
+  { id: "pos-008", symbol: "AXISBANK", quantity: 600, avgEntry: 1015.0, strategyId: "stg-mean-reversion", openedAt: "2026-04-01" },
+  { id: "pos-009", symbol: "MARUTI", quantity: 65, avgEntry: 10420.0, strategyId: "stg-it-momentum", openedAt: "2026-06-02" },
+  { id: "pos-010", symbol: "BANKBEES", quantity: 1200, avgEntry: 498.5, strategyId: "stg-volatility-breakout", openedAt: "2026-03-09" },
+  { id: "pos-011", symbol: "GOLDBEES", quantity: 9500, avgEntry: 58.4, strategyId: "stg-mcx-trend", openedAt: "2026-02-17" },
+  { id: "pos-012", symbol: "LT", quantity: 220, avgEntry: 3410.0, strategyId: "stg-momentum-breakout", openedAt: "2026-09-08" },
 ];

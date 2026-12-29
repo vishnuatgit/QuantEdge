@@ -23,7 +23,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { APP_NAME, APP_PHASE, APP_TAGLINE, APP_VERSION, DEMO_AS_OF_LABEL } from "@/constants/app";
-import type { ChartPeriod, Currency, DashboardSection, NumberLocale, TimezoneOption } from "@/types";
+import type { ChartPeriod, DashboardSection, NumberLocale, TimezoneOption } from "@/types";
 
 const DASHBOARD_SECTIONS: { key: DashboardSection; label: string }[] = [
   { key: "allocation", label: "Portfolio Allocation" },
@@ -53,7 +53,7 @@ export default function SettingsPage() {
       .then((res) => {
         if (!active || !res.preferences || Object.keys(res.preferences).length === 0) return;
         const p = res.preferences as Partial<typeof settings>;
-        updateSettings(p);
+        updateSettings({ ...p, baseCurrency: "INR" });
       })
       .catch(() => {});
     return () => {
@@ -366,27 +366,19 @@ export default function SettingsPage() {
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold">Regional, Currency &amp; Timezone</CardTitle>
               <CardDescription className="text-xs">
-                Default portfolio display currency is INR; switch to USD to preview converted values
+                All portfolio values, orders, and market prices are denominated exclusively in Indian Rupees (INR · ₹).
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="settings-base-currency" className="text-xs">Portfolio Display Currency</Label>
-                <Select
-                  value={settings.baseCurrency}
-                  onValueChange={(v) => {
-                    updateSettings({ baseCurrency: v as Currency });
-                    toast.success(`Portfolio currency updated to ${v}`);
-                  }}
+                <div
+                  id="settings-base-currency"
+                  className="flex h-8 items-center justify-between rounded-md border border-border bg-surface-2/60 px-3 text-xs font-medium text-foreground"
                 >
-                  <SelectTrigger id="settings-base-currency" className="h-8 bg-surface-2 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="INR">INR (₹) — Default</SelectItem>
-                    <SelectItem value="USD">USD ($) — Converted</SelectItem>
-                  </SelectContent>
-                </Select>
+                  <span>INR (₹) — Indian Rupee</span>
+                  <StatusBadge label="INR Only" tone="brand" />
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -399,8 +391,8 @@ export default function SettingsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="en-IN">Indian (Lakhs / Crores)</SelectItem>
-                    <SelectItem value="en-US">International (K / M / B)</SelectItem>
+                    <SelectItem value="en-IN">Indian (₹ Lakhs / Crores)</SelectItem>
+                    <SelectItem value="en-US">Standard (₹ K / M)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

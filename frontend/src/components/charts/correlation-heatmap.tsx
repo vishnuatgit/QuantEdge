@@ -27,7 +27,7 @@ export function CorrelationHeatmap({ symbols, matrix, className }: CorrelationHe
             <th className="p-1 text-left font-medium text-subtle">Asset</th>
             {symbols.map((sym) => (
               <th key={sym} className="p-1 text-center font-medium text-subtle whitespace-nowrap">
-                {sym.replace("-USD", "")}
+                {sym}
               </th>
             ))}
           </tr>
@@ -36,7 +36,7 @@ export function CorrelationHeatmap({ symbols, matrix, className }: CorrelationHe
           {symbols.map((rowSym, i) => (
             <tr key={rowSym}>
               <td className="p-1 font-medium text-muted-foreground whitespace-nowrap">
-                {rowSym.replace("-USD", "")}
+                {rowSym}
               </td>
               {symbols.map((colSym, j) => {
                 const v = matrix[i]?.[j] ?? 0;
