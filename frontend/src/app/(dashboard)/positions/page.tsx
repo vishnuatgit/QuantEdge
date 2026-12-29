@@ -1,12 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
+import { EmptyState } from "@/components/shared/states";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PositionsTable } from "@/components/tables/positions-table";
 import { Button } from "@/components/ui/button";
@@ -17,68 +20,142 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PORTFOLIO_SUMMARY, POSITIONS } from "@/data/portfolio";
+import { quantEdgeApi, type BackendPosition, type PaperAccountSnapshot } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/csv";
 import { formatMoney, formatPercent } from "@/lib/format";
+import type { Position } from "@/types";
 
 export default function PositionsPage() {
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
+  const [rawPositions, setRawPositions] = React.useState<BackendPosition[]>([]);
+  const [offline, setOffline] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [strategyFilter, setStrategyFilter] = React.useState("all");
-  const [assetFilter, setAssetFilter] = React.useState("all");
+
+  const loadData = React.useCallback(async () => {
+    try {
+      const [acct, posRes] = await Promise.all([
+        quantEdgeApi.getPaperAccount(),
+        quantEdgeApi.getPaperPositions(),
+      ]);
+      setAccount(acct);
+      setRawPositions(posRes.positions);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([quantEdgeApi.getPaperAccount(), quantEdgeApi.getPaperPositions()])
+      .then(([acct, posRes]) => {
+        if (!active) return;
+        setAccount(acct);
+        setRawPositions(posRes.positions);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  const totalEquity = account?.total_equity ?? 1_000_000;
+  const positions: Position[] = React.useMemo(
+    () =>
+      rawPositions.map((p) => ({
+        id: String(p.id),
+        symbol: p.instrument_id,
+        displaySymbol: p.symbol,
+        name: `${p.exchange} Cash Equity`,
+        assetClass: "IN_EQUITY",
+        sector: p.exchange,
+        currency: "INR",
+        quantity: p.quantity,
+        avgEntry: p.avg_entry_price,
+        currentPrice: p.last_price,
+        marketValueLocal: p.market_value,
+        marketValue: p.market_value,
+        costBasis: p.cost_basis,
+        unrealizedPnl: p.unrealized_pnl,
+        unrealizedPnlPct: p.return_pct,
+        dayPnl: 0,
+        weight: totalEquity > 0 ? p.market_value / totalEquity : 0,
+        strategyId: p.strategy_id ?? "manual",
+        strategyName: p.strategy_id ?? "Manual Paper Order",
+        openedAt: new Date().toISOString(),
+      })),
+    [rawPositions, totalEquity],
+  );
 
   const strategyOptions = React.useMemo(
-    () => [...new Set(POSITIONS.map((p) => p.strategyName))],
-    [],
+    () => [...new Set(positions.map((p) => p.strategyName))],
+    [positions],
   );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return POSITIONS.filter((p) => {
+    return positions.filter((p) => {
       if (strategyFilter !== "all" && p.strategyName !== strategyFilter) return false;
-      if (assetFilter !== "all" && p.assetClass !== assetFilter) return false;
       if (
         q &&
         !p.displaySymbol.toLowerCase().includes(q) &&
-        !p.name.toLowerCase().includes(q) &&
-        !p.sector.toLowerCase().includes(q)
+        !p.symbol.toLowerCase().includes(q) &&
+        !p.strategyName.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [search, strategyFilter, assetFilter]);
+  }, [positions, search, strategyFilter]);
 
   const winners = filtered.filter((p) => p.unrealizedPnl >= 0).length;
 
   const handleExport = () => {
     downloadCsv(
-      "quantedge-demo-positions.csv",
+      `quantedge-positions-${account?.account_id ?? "paper"}.csv`,
       filtered.map((p) => ({
         Symbol: p.displaySymbol,
-        Instrument: p.name,
+        Instrument: p.symbol,
         Quantity: p.quantity,
         AvgEntry: p.avgEntry,
-        CurrentPrice: p.currentPrice,
-        MarketValueINR: Math.round(p.marketValue),
-        UnrealizedPnLINR: Math.round(p.unrealizedPnl),
+        LastPrice: p.currentPrice,
+        MarketValueINR: p.marketValue.toFixed(2),
+        UnrealizedPnLINR: p.unrealizedPnl.toFixed(2),
         ReturnPct: (p.unrealizedPnlPct * 100).toFixed(2),
         Strategy: p.strategyName,
       })),
     );
-    toast.info("Exported simulated positions CSV");
+    toast.info("Exported workspace positions CSV");
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Positions"
-        description="Open simulated portfolio holdings with cost basis, market value, unrealized P&L and strategy attribution."
-        badge={<StatusBadge label="Simulated Holdings" tone="brand" dot />}
+        description={`Open simulated holdings for ${account?.account_id ?? activeWorkspace.name} with mark-to-market cost basis and unrealized P&L.`}
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : `${account?.account_id ?? "SIMULATED"} · Live Ledger`}
+            tone={offline ? "warning" : "brand"}
+            dot
+          />
+        }
         actions={
-          <Button variant="outline" size="sm" onClick={handleExport}>
-            <Download className="size-3.5" />
-            Export CSV
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={() => void loadData()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleExport} disabled={filtered.length === 0}>
+              <Download className="size-3.5" />
+              Export CSV
+            </Button>
+          </>
         }
       />
 
@@ -90,45 +167,34 @@ export default function PositionsPage() {
         />
         <MetricCard
           label="Market Value"
-          value={formatMoney(PORTFOLIO_SUMMARY.marketValue, { decimals: 0 })}
-          sublabel="INR equivalent"
+          value={formatMoney(account?.market_value ?? 0, { decimals: 2 })}
+          sublabel="INR (mark-to-market)"
         />
         <MetricCard
           label="Unrealized P&L"
-          value={formatMoney(PORTFOLIO_SUMMARY.unrealizedPnl, { decimals: 0, signed: true })}
-          delta={formatPercent(
-            PORTFOLIO_SUMMARY.unrealizedPnl / PORTFOLIO_SUMMARY.investedCapital,
-          )}
-          deltaTone={PORTFOLIO_SUMMARY.unrealizedPnl >= 0 ? "positive" : "negative"}
+          value={formatMoney(account?.unrealized_pnl ?? 0, { decimals: 2, signed: true })}
+          delta={
+            (account?.invested_capital ?? 0) > 0
+              ? formatPercent((account?.unrealized_pnl ?? 0) / (account?.invested_capital ?? 1))
+              : "0.00%"
+          }
+          deltaTone={(account?.unrealized_pnl ?? 0) >= 0 ? "positive" : "negative"}
         />
         <MetricCard
-          label="Day's P&L"
-          value={formatMoney(PORTFOLIO_SUMMARY.dayPnl, { decimals: 0, signed: true })}
-          delta={formatPercent(PORTFOLIO_SUMMARY.dayPnlPct)}
-          deltaTone={PORTFOLIO_SUMMARY.dayPnl >= 0 ? "positive" : "negative"}
+          label="Realized P&L"
+          value={formatMoney(account?.realized_pnl ?? 0, { decimals: 2, signed: true })}
+          sublabel={`Trading costs: ${formatMoney(account?.total_trading_costs ?? 0)}`}
+          deltaTone={(account?.realized_pnl ?? 0) >= 0 ? "positive" : "negative"}
         />
       </div>
 
       <FilterBar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search symbol, instrument or sector..."
+        placeholder="Search symbol or strategy..."
       >
-        <Select value={assetFilter} onValueChange={setAssetFilter}>
-          <SelectTrigger className="h-8 w-40 bg-surface-2 text-xs">
-            <SelectValue placeholder="Asset Class" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Asset Classes</SelectItem>
-            <SelectItem value="IN_EQUITY">Indian Equities</SelectItem>
-            <SelectItem value="US_EQUITY">US Equities</SelectItem>
-            <SelectItem value="ETF">ETFs</SelectItem>
-            <SelectItem value="CRYPTO">Cryptocurrency</SelectItem>
-          </SelectContent>
-        </Select>
-
         <Select value={strategyFilter} onValueChange={setStrategyFilter}>
-          <SelectTrigger className="h-8 w-48 bg-surface-2 text-xs">
+          <SelectTrigger className="h-8 w-52 bg-surface-2 text-xs">
             <SelectValue placeholder="Strategy" />
           </SelectTrigger>
           <SelectContent>
@@ -142,7 +208,19 @@ export default function PositionsPage() {
         </Select>
       </FilterBar>
 
-      <PositionsTable positions={filtered} />
+      {positions.length === 0 ? (
+        <EmptyState
+          title="No open positions in this workspace"
+          description="Route a simulated paper order or seed deterministic demo trades in Execution Center."
+          action={
+            <Button size="sm" asChild>
+              <Link href="/execution">Open Execution Center</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <PositionsTable positions={filtered} />
+      )}
     </div>
   );
 }

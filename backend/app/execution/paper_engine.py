@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.accounting.costs import calculate_equity_costs, q2
 from app.accounting.ledger import (
+    DEFAULT_ACCOUNT_ID,
     compute_account_snapshot,
     get_or_create_default_account,
     record_buy_fill,
@@ -65,9 +66,10 @@ def place_paper_order(
     slippage_bps: Decimal = Decimal("4.0"),
     partial_fill_ratio: float = 1.0,
     provider_id: str = "quantedge_sample",
+    account_id: str | None = None,
 ) -> PaperOrderModel:
     """Place and (when immediately marketable) simulate-fill a paper order."""
-    account = get_or_create_default_account(db)
+    account = get_or_create_default_account(db, account_id=account_id or DEFAULT_ACCOUNT_ID)
 
     # Duplicate-order protection
     if idempotency_key:
@@ -195,7 +197,7 @@ def place_paper_order(
         exec_id = f"EXE-{uuid.uuid4().hex[:10].upper()}"
 
         if side_u == "BUY":
-            _, realized = record_buy_fill(
+            pos, realized = record_buy_fill(
                 db=db,
                 account=account,
                 instrument_id=inst.id,
@@ -207,8 +209,10 @@ def place_paper_order(
                 reference_id=exec_id,
                 strategy_id=strategy_id,
             )
+            # Mark-to-market at prevailing quote (before slippage) rather than frozen fill price
+            pos.last_price = ref_price
         else:
-            _, realized = record_sell_fill(
+            pos, realized = record_sell_fill(
                 db=db,
                 account=account,
                 instrument_id=inst.id,
@@ -218,6 +222,8 @@ def place_paper_order(
                 costs=costs,
                 reference_id=exec_id,
             )
+            if pos is not None:
+                pos.last_price = ref_price
 
         order.filled_quantity = fill_qty
         order.avg_fill_price = fill_price
@@ -258,10 +264,13 @@ def modify_paper_order(
     quantity: int | None = None,
     limit_price: Decimal | None = None,
     stop_price: Decimal | None = None,
+    account_id: str | None = None,
 ) -> PaperOrderModel:
     order = db.get(PaperOrderModel, order_id)
     if order is None:
         raise ValueError(f"Order '{order_id}' not found.")
+    if account_id is not None and order.account_id != account_id:
+        raise ValueError("Order does not belong to this workspace account.")
     if order.status not in {"OPEN", "PARTIALLY_FILLED"}:
         raise ValueError(f"Cannot modify order in terminal status '{order.status}'.")
     if quantity is not None:
@@ -277,10 +286,16 @@ def modify_paper_order(
     return order
 
 
-def cancel_paper_order(db: Session, order_id: str) -> PaperOrderModel:
+def cancel_paper_order(
+    db: Session,
+    order_id: str,
+    account_id: str | None = None,
+) -> PaperOrderModel:
     order = db.get(PaperOrderModel, order_id)
     if order is None:
         raise ValueError(f"Order '{order_id}' not found.")
+    if account_id is not None and order.account_id != account_id:
+        raise ValueError("Order does not belong to this workspace account.")
     if order.status not in {"OPEN", "PARTIALLY_FILLED"}:
         raise ValueError(f"Cannot cancel order in status '{order.status}'.")
     order.status = "CANCELLED"
@@ -289,20 +304,234 @@ def cancel_paper_order(db: Session, order_id: str) -> PaperOrderModel:
     return order
 
 
+def match_open_orders_and_revalue(
+    db: Session,
+    account_id: str,
+    provider_id: str = "quantedge_sample",
+    price_overrides: dict[str, float] | None = None,
+    shock_bps: float = 0.0,
+) -> dict:
+    """
+    Mark open positions to current/override market prices and evaluate OPEN
+    LIMIT / STOP / STOP_LIMIT orders against those prices on the workspace account.
+    """
+    account = get_or_create_default_account(db, account_id=account_id)
+    overrides = price_overrides or {}
+    shock_mult = Decimal("1") + (Decimal(str(shock_bps)) / Decimal("10000"))
+
+    def _quote_for(instrument_id: str) -> tuple[Decimal, str]:
+        if instrument_id in overrides:
+            return Decimal(str(overrides[instrument_id])).quantize(Decimal("0.05")), "SIMULATED"
+        base_price, src = _get_reference_price(db, instrument_id, provider_id=provider_id)
+        if shock_bps != 0.0:
+            base_price = (base_price * shock_mult).quantize(Decimal("0.05"))
+        return base_price, src
+
+    # 1. Mark-to-market all open positions
+    positions = list(
+        db.scalars(
+            select(PaperPositionModel).where(
+                PaperPositionModel.account_id == account.id,
+                PaperPositionModel.quantity > 0,
+            )
+        )
+    )
+    revalued_count = 0
+    for pos in positions:
+        try:
+            ref_p, _ = _quote_for(pos.instrument_id)
+            if ref_p > 0:
+                pos.last_price = ref_p
+                revalued_count += 1
+        except Exception:
+            continue
+    db.flush()
+
+    # 2. Match OPEN LIMIT / STOP / STOP_LIMIT orders
+    open_orders = list(
+        db.scalars(
+            select(PaperOrderModel)
+            .where(
+                PaperOrderModel.account_id == account.id,
+                PaperOrderModel.status.in_(["OPEN", "PARTIALLY_FILLED"]),
+            )
+            .order_by(PaperOrderModel.created_at.asc())
+        )
+    )
+    matched: list[dict] = []
+    remaining_open = 0
+
+    for order in open_orders:
+        rem_qty = order.quantity - order.filled_quantity
+        if rem_qty <= 0:
+            continue
+        try:
+            ref_price, _ = _quote_for(order.instrument_id)
+        except Exception:
+            remaining_open += 1
+            continue
+
+        triggered = False
+        fill_price = ref_price
+        otype = order.order_type.upper()
+        side_u = order.side.upper()
+
+        if otype == "LIMIT" and order.limit_price is not None:
+            if side_u == "BUY" and ref_price <= order.limit_price:
+                triggered = True
+                fill_price = min(order.limit_price, ref_price)
+            elif side_u == "SELL" and ref_price >= order.limit_price:
+                triggered = True
+                fill_price = max(order.limit_price, ref_price)
+        elif otype == "STOP" and order.stop_price is not None:
+            if (side_u == "BUY" and ref_price >= order.stop_price) or (
+                side_u == "SELL" and ref_price <= order.stop_price
+            ):
+                triggered = True
+                fill_price = ref_price
+        elif otype == "STOP_LIMIT" and order.stop_price is not None and order.limit_price is not None:
+            stop_hit = (side_u == "BUY" and ref_price >= order.stop_price) or (
+                side_u == "SELL" and ref_price <= order.stop_price
+            )
+            limit_ok = (side_u == "BUY" and ref_price <= order.limit_price) or (
+                side_u == "SELL" and ref_price >= order.limit_price
+            )
+            if stop_hit and limit_ok:
+                triggered = True
+                fill_price = min(order.limit_price, ref_price) if side_u == "BUY" else max(order.limit_price, ref_price)
+
+        if not triggered:
+            remaining_open += 1
+            continue
+
+        costs = calculate_equity_costs(Decimal(rem_qty) * fill_price, side=side_u, exchange=order.exchange)
+        try:
+            validate_pre_trade_risk(
+                db=db,
+                account=account,
+                instrument_id=order.instrument_id,
+                side=side_u,
+                quantity=rem_qty,
+                reference_price=fill_price,
+                estimated_cost=costs.total,
+            )
+            exec_id = f"EXE-{uuid.uuid4().hex[:10].upper()}"
+            if side_u == "BUY":
+                pos, realized = record_buy_fill(
+                    db=db,
+                    account=account,
+                    instrument_id=order.instrument_id,
+                    symbol=order.symbol,
+                    exchange=order.exchange,
+                    quantity=rem_qty,
+                    fill_price=fill_price,
+                    costs=costs,
+                    reference_id=exec_id,
+                    strategy_id=order.strategy_id,
+                )
+                pos.last_price = ref_price
+            else:
+                pos, realized = record_sell_fill(
+                    db=db,
+                    account=account,
+                    instrument_id=order.instrument_id,
+                    symbol=order.symbol,
+                    quantity=rem_qty,
+                    fill_price=fill_price,
+                    costs=costs,
+                    reference_id=exec_id,
+                )
+                if pos is not None:
+                    pos.last_price = ref_price
+
+            prev_filled = order.filled_quantity
+            total_filled = prev_filled + rem_qty
+            if order.avg_fill_price is not None and prev_filled > 0:
+                order.avg_fill_price = (
+                    (order.avg_fill_price * Decimal(prev_filled) + fill_price * Decimal(rem_qty))
+                    / Decimal(total_filled)
+                ).quantize(Decimal("0.0001"))
+            else:
+                order.avg_fill_price = fill_price
+            order.filled_quantity = total_filled
+            order.status = "FILLED"
+
+            actual_slip_bps = (
+                ((fill_price - ref_price) / ref_price) * Decimal("10000")
+                if ref_price > 0
+                else Decimal("0")
+            )
+            db.add(
+                PaperExecutionModel(
+                    id=exec_id,
+                    order_id=order.id,
+                    account_id=account.id,
+                    instrument_id=order.instrument_id,
+                    symbol=order.symbol,
+                    side=side_u,
+                    quantity=rem_qty,
+                    fill_price=fill_price,
+                    reference_price=ref_price,
+                    slippage_bps=q2(actual_slip_bps),
+                    total_cost=costs.total,
+                    cost_breakdown=costs.to_dict(),
+                    realized_pnl=realized,
+                    strategy_id=order.strategy_id,
+                )
+            )
+            matched.append(
+                {
+                    "order_id": order.id,
+                    "symbol": order.symbol,
+                    "side": side_u,
+                    "quantity": rem_qty,
+                    "fill_price": float(fill_price),
+                    "status": "FILLED",
+                }
+            )
+        except Exception as exc:
+            order.status = "REJECTED"
+            order.rejection_reason = str(exc)
+            matched.append(
+                {
+                    "order_id": order.id,
+                    "symbol": order.symbol,
+                    "side": side_u,
+                    "quantity": rem_qty,
+                    "status": "REJECTED",
+                    "rejection_reason": str(exc),
+                }
+            )
+
+    db.commit()
+    db.refresh(account)
+    return {
+        "account_id": account.id,
+        "positions_revalued": revalued_count,
+        "matched_orders": matched,
+        "remaining_open_orders": remaining_open,
+        "account": compute_account_snapshot(db, account),
+    }
+
+
 def evaluate_deployed_strategies(
-    db: Session, provider_id: str = "quantedge_sample"
+    db: Session,
+    provider_id: str = "quantedge_sample",
+    account_id: str | None = None,
+    workspace_id: str | None = None,
 ) -> dict:
     """
     Evaluate all strategies currently in `paper_trading` lifecycle status against
     the latest available bars and route valid BUY/SELL signals through the paper engine.
     """
-    account = get_or_create_default_account(db)
+    account = get_or_create_default_account(db, account_id=account_id or DEFAULT_ACCOUNT_ID)
     if account.kill_switch_active:
         return {"executed_orders": [], "message": "Kill switch active — strategy evaluation skipped."}
 
-    active_strategies = list(
-        db.scalars(select(StrategyModel).where(StrategyModel.lifecycle_status == "paper_trading"))
-    )
+    stmt = select(StrategyModel).where(StrategyModel.lifecycle_status == "paper_trading")
+    if workspace_id:
+        stmt = stmt.where(StrategyModel.workspace_id.in_([workspace_id, "global"]))
+    active_strategies = list(db.scalars(stmt))
     executed_orders: list[dict] = []
 
     for stg in active_strategies:
@@ -338,7 +567,7 @@ def evaluate_deployed_strategies(
                     risk_budget = Decimal(str(snap["total_equity"])) * stg.risk_per_trade_pct
                     stop_dist = max(last_price * stg.stop_loss_pct, Decimal("1.0"))
                     qty = max(1, min(int(risk_budget // stop_dist), int((Decimal(str(snap["total_equity"])) * Decimal("0.10")) // last_price)))
-                    idem = f"stg-cycle-{stg.id}-{iid}-{bars[-1].timestamp.date().isoformat()}-BUY"
+                    idem = f"stg-cycle-{account.id}-{stg.id}-{iid}-{bars[-1].timestamp.date().isoformat()}-BUY"
                     order = place_paper_order(
                         db=db,
                         instrument_id=iid,
@@ -348,10 +577,11 @@ def evaluate_deployed_strategies(
                         strategy_id=stg.id,
                         idempotency_key=idem,
                         provider_id=provider_id,
+                        account_id=account.id,
                     )
                     executed_orders.append({"order_id": order.id, "symbol": order.symbol, "side": "BUY", "status": order.status, "strategy_id": stg.id})
                 elif recent_sig == -1 and pos is not None:
-                    idem = f"stg-cycle-{stg.id}-{iid}-{bars[-1].timestamp.date().isoformat()}-SELL"
+                    idem = f"stg-cycle-{account.id}-{stg.id}-{iid}-{bars[-1].timestamp.date().isoformat()}-SELL"
                     order = place_paper_order(
                         db=db,
                         instrument_id=iid,
@@ -361,6 +591,7 @@ def evaluate_deployed_strategies(
                         strategy_id=stg.id,
                         idempotency_key=idem,
                         provider_id=provider_id,
+                        account_id=account.id,
                     )
                     executed_orders.append({"order_id": order.id, "symbol": order.symbol, "side": "SELL", "status": order.status, "strategy_id": stg.id})
             except Exception:

@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import (
-    DEFAULT_ACCOUNT_ID,
     compute_account_snapshot,
     get_or_create_default_account,
+    get_workspace_account,
 )
 from app.core.database import get_db
 from app.execution.paper_engine import place_paper_order
@@ -109,7 +109,10 @@ def get_iam_me(
 
 
 @router_v2.get("/iam/users")
-def list_iam_users(db: Session = Depends(get_db)):
+def list_iam_users(
+    _ctx: AuthContext = Depends(require_permission("user:manage")),
+    db: Session = Depends(get_db),
+):
     users = list(db.scalars(select(UserModel).order_by(UserModel.created_at.asc())))
     memberships = list(db.scalars(select(WorkspaceMembershipModel)))
     by_user: dict[str, list[dict]] = {}
@@ -135,7 +138,10 @@ def list_iam_users(db: Session = Depends(get_db)):
 
 
 @router_v2.get("/iam/roles")
-def list_iam_roles(db: Session = Depends(get_db)):
+def list_iam_roles(
+    _ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
     roles = list(db.scalars(select(RoleModel)))
     return {
         "all_permissions": ALL_PERMISSIONS,
@@ -153,7 +159,10 @@ def list_iam_roles(db: Session = Depends(get_db)):
 
 
 @router_v2.get("/iam/workspaces")
-def list_iam_workspaces(db: Session = Depends(get_db)):
+def list_iam_workspaces(
+    _ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
     workspaces = list(db.scalars(select(WorkspaceModel)))
     out = []
     for w in workspaces:
@@ -307,9 +316,10 @@ def get_audit_logs(
     ctx: AuthContext = Depends(require_permission("audit:read")),
     db: Session = Depends(get_db),
 ):
-    rows = list(
-        db.scalars(select(AuditLogModel).order_by(AuditLogModel.id.desc()).limit(limit))
-    )
+    stmt = select(AuditLogModel)
+    if not ctx.user.is_super_admin:
+        stmt = stmt.where(AuditLogModel.workspace_id == ctx.workspace_id)
+    rows = list(db.scalars(stmt.order_by(AuditLogModel.id.desc()).limit(limit)))
     return {
         "requested_by": ctx.user.id,
         "logs": [
@@ -383,6 +393,7 @@ def clone_marketplace_template(
     defaults = {f["id"]: f["default"] for f in schema if f["id"] not in {"stop_loss_pct", "take_profit_pct"}}
     stg = StrategyModel(
         id=f"stg-{uuid.uuid4().hex[:8]}",
+        workspace_id=ctx.workspace_id,
         name=f"{tpl['name']} (Cloned)",
         strategy_key=tpl["strategy_key"],
         category=tpl["category"],
@@ -529,8 +540,8 @@ def reset_paper_account(
     ctx: AuthContext = Depends(require_permission("account:admin")),
     db: Session = Depends(get_db),
 ):
-    """Reset the simulated paper account back to ₹10,00,000.00 with a clean reconciled ledger."""
-    account = get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
+    """Reset the workspace's simulated paper account back to ₹10,00,000.00 with a clean reconciled ledger."""
+    account = get_workspace_account(db, ctx.workspace_id)
     for model in (PaperExecutionModel, PaperOrderModel, PaperPositionModel, LedgerEntryModel):
         rows = list(db.scalars(select(model).where(model.account_id == account.id)))
         for r in rows:
@@ -578,19 +589,23 @@ def seed_demo_paper_scenario(
     ctx: AuthContext = Depends(require_permission("paper:order")),
     db: Session = Depends(get_db),
 ):
-    """Populate a deterministic 3-trade NSE cash-equity demonstration scenario on the ₹10L account."""
+    """Populate a deterministic 3-trade NSE cash-equity demonstration scenario on the workspace's ₹10L account."""
+    account = get_workspace_account(db, ctx.workspace_id)
     orders = [
         place_paper_order(
             db, "NSE:RELIANCE", "BUY", "MARKET", 40, strategy_id="stg-macd-momentum",
-            idempotency_key="demo-seed-rel-buy", provider_id="quantedge_sample",
+            idempotency_key=f"demo-seed-{account.id}-rel-buy", provider_id="quantedge_sample",
+            account_id=account.id,
         ),
         place_paper_order(
             db, "NSE:HDFCBANK", "BUY", "MARKET", 60, strategy_id="stg-rsi-mean-reversion",
-            idempotency_key="demo-seed-hdfc-buy", provider_id="quantedge_sample",
+            idempotency_key=f"demo-seed-{account.id}-hdfc-buy", provider_id="quantedge_sample",
+            account_id=account.id,
         ),
         place_paper_order(
             db, "NSE:RELIANCE", "SELL", "MARKET", 15, strategy_id="stg-macd-momentum",
-            idempotency_key="demo-seed-rel-sell", provider_id="quantedge_sample",
+            idempotency_key=f"demo-seed-{account.id}-rel-sell", provider_id="quantedge_sample",
+            account_id=account.id,
         ),
     ]
     record_audit_log(
@@ -600,11 +615,10 @@ def seed_demo_paper_scenario(
         actor_role=ctx.role_id,
         action="paper_account:seed_demo",
         resource_type="paper_account",
-        resource_id=DEFAULT_ACCOUNT_ID,
+        resource_id=account.id,
         details={"orders_seeded": len(orders)},
     )
     db.commit()
-    account = get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
     return {
         "seeded_orders": [o.id for o in orders],
         "account": compute_account_snapshot(db, account),

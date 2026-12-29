@@ -211,7 +211,12 @@ class SampleHistoricalAdapter(MarketDataProvider):
                 f"Frequency '{timeframe}' not supported. Available: {self.metadata.supported_frequencies}",
             )
         if tf != "1d":
-            return self.get_intraday_data(instrument_id, timeframe=tf)
+            return self.get_intraday_data(
+                instrument_id,
+                timeframe=tf,
+                start_date=start_date,
+                end_date=end_date,
+            )
 
         bars = self._build_daily(instrument_id)
         if start_date:
@@ -220,55 +225,78 @@ class SampleHistoricalAdapter(MarketDataProvider):
             bars = [b for b in bars if b.timestamp.date().isoformat() <= end_date]
         return bars
 
-    def get_intraday_data(self, instrument_id: str, timeframe: str = "5m") -> list[OHLCVBar]:
+    def get_intraday_data(
+        self,
+        instrument_id: str,
+        timeframe: str = "5m",
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> list[OHLCVBar]:
         tf = timeframe.lower()
         step_map = {"5m": 5, "15m": 15, "1h": 60}
+        days_map = {"5m": 5, "15m": 20, "1h": 30}
         if tf not in step_map:
             raise DataUnavailableError("quantedge_sample", f"Intraday timeframe '{timeframe}' not supported.")
         daily = self._build_daily(instrument_id)
-        last_bar = daily[-1]
+        filtered = daily
+        if start_date:
+            filtered = [b for b in filtered if b.timestamp.date().isoformat() >= start_date]
+        if end_date:
+            filtered = [b for b in filtered if b.timestamp.date().isoformat() <= end_date]
+        if len(filtered) < 5:
+            filtered = daily
+
+        days_count = days_map[tf]
+        selected_days = filtered[-days_count:]
         step = step_map[tf]
         total_mins = 375  # 09:15 to 15:30 IST
         count = total_mins // step
-        rng = random.Random(_seed_int(f"qe-intraday-{instrument_id}-{tf}"))
-        start_utc = datetime(
-            last_bar.timestamp.year,
-            last_bar.timestamp.month,
-            last_bar.timestamp.day,
-            3,
-            45,
-            tzinfo=timezone.utc,
-        )
-        p = float(last_bar.open)
-        target = float(last_bar.close)
-        bars: list[OHLCVBar] = []
         now_utc = datetime.now(timezone.utc)
-        for i in range(count):
-            frac = (i + 1) / count
-            drift = (target - p) * (0.25 if i < count - 1 else 1.0)
-            close_p = max(1.0, p + drift + (0 if i == count - 1 else rng.gauss(0.0, p * 0.0012)))
-            high_p = max(p, close_p) * 1.0008
-            low_p = min(p, close_p) * 0.9992
-            bars.append(
-                OHLCVBar(
-                    exchange=last_bar.exchange,
-                    instrument_id=last_bar.instrument_id,
-                    symbol=last_bar.symbol,
-                    timestamp=start_utc + timedelta(minutes=i * step),
-                    open=Decimal(f"{p:.2f}"),
-                    high=Decimal(f"{high_p:.2f}"),
-                    low=Decimal(f"{low_p:.2f}"),
-                    close=Decimal(f"{close_p:.2f}"),
-                    volume=max(0, last_bar.volume // count),
-                    data_provider="quantedge_sample",
-                    data_frequency=tf,
-                    data_source_type=DataSourceType.SIMULATED,
-                    delay_seconds=0,
-                    retrieved_at=now_utc,
-                    quality_status=DataQualityStatus.SAMPLE_DATASET,
-                )
+        bars: list[OHLCVBar] = []
+
+        for day_bar in selected_days:
+            day_iso = day_bar.timestamp.date().isoformat()
+            rng = random.Random(_seed_int(f"qe-intraday-{instrument_id}-{tf}-{day_iso}"))
+            start_utc = datetime(
+                day_bar.timestamp.year,
+                day_bar.timestamp.month,
+                day_bar.timestamp.day,
+                3,
+                45,
+                tzinfo=timezone.utc,
             )
-            p = close_p
+            p = float(day_bar.open)
+            target = float(day_bar.close)
+            day_low = float(day_bar.low)
+            day_high = float(day_bar.high)
+            for i in range(count):
+                remaining = max(1, count - i)
+                drift = (target - p) * (1.0 / remaining if i < count - 1 else 1.0)
+                noise = 0.0 if i == count - 1 else rng.gauss(0.0, max(0.01, (day_high - day_low) * 0.14))
+                close_p = target if i == count - 1 else max(day_low, min(day_high, p + drift + noise))
+                wick = max(0.02, (day_high - day_low) * 0.05)
+                high_p = min(day_high, max(p, close_p) + abs(rng.gauss(0.0, wick)))
+                low_p = max(day_low, min(p, close_p) - abs(rng.gauss(0.0, wick)))
+                bars.append(
+                    OHLCVBar(
+                        exchange=day_bar.exchange,
+                        instrument_id=day_bar.instrument_id,
+                        symbol=day_bar.symbol,
+                        timestamp=start_utc + timedelta(minutes=i * step),
+                        open=Decimal(f"{p:.2f}"),
+                        high=Decimal(f"{max(high_p, p, close_p):.2f}"),
+                        low=Decimal(f"{min(low_p, p, close_p):.2f}"),
+                        close=Decimal(f"{close_p:.2f}"),
+                        volume=max(0, day_bar.volume // count),
+                        data_provider="quantedge_sample",
+                        data_frequency=tf,
+                        data_source_type=DataSourceType.SIMULATED,
+                        delay_seconds=0,
+                        retrieved_at=now_utc,
+                        quality_status=DataQualityStatus.SAMPLE_DATASET,
+                    )
+                )
+                p = close_p
         return bars
 
     def get_quotes(self, instrument_ids: list[str]) -> list[QuoteSnapshot]:

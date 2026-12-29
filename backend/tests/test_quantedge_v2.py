@@ -180,3 +180,125 @@ def test_journey_f_workspace_admin_rbac_isolation_and_audit_logs(v2_client: Test
     assert reset_res.json()["available_cash"] == 1_000_000.0
     assert reset_res.json()["open_positions_count"] == 0
     assert reset_res.json()["reconciliation"]["reconciled"] is True
+
+
+def test_v1_rbac_enforcement_and_workspace_isolation(v2_client: TestClient):
+    viewer = {"X-User-Id": "usr-viewer", "X-Workspace-Id": "ws-personal"}
+    admin_res = {"X-User-Id": "usr-admin", "X-Workspace-Id": "ws-research"}
+    admin_team = {"X-User-Id": "usr-admin", "X-Workspace-Id": "ws-team"}
+
+    # Read-only viewer must be blocked from mutating/sensitive v1 endpoints
+    assert v2_client.patch("/api/v1/risk/config", headers=viewer, json={"kill_switch_active": True}).status_code == 403
+    assert v2_client.post(
+        "/api/v1/paper/orders",
+        headers=viewer,
+        json={"instrument_id": "NSE:INFY", "side": "BUY", "order_type": "MARKET", "quantity": 1},
+    ).status_code == 403
+    assert v2_client.patch(
+        "/api/v1/strategies/stg-ema-crossover/lifecycle",
+        headers=viewer,
+        json={"target_status": "paper_trading"},
+    ).status_code == 403
+    assert v2_client.post("/api/v1/strategies", headers=viewer, json={"name": "Viewer Hack"}).status_code == 403
+    assert v2_client.post(
+        "/api/v1/journal",
+        headers=viewer,
+        json={
+            "title": "Blocked entry",
+            "symbol": "RELIANCE",
+            "strategy_id": "stg-ema-crossover",
+            "entry_date": "2026-12-28",
+            "entry_price": 2900.0,
+            "quantity": 10,
+        },
+    ).status_code == 403
+    assert v2_client.get("/api/v1/iam/users", headers=viewer).status_code == 403
+
+    # Each workspace resolves its own isolated ₹10L simulated paper account
+    res_acct = v2_client.get("/api/v1/paper/account", headers=admin_res).json()
+    team_acct = v2_client.get("/api/v1/paper/account", headers=admin_team).json()
+    assert res_acct["account_id"] == "QE-PAPER-RES-002"
+    assert team_acct["account_id"] == "QE-PAPER-TEAM-004"
+    assert res_acct["account_id"] != team_acct["account_id"]
+
+    # Buying in ws-research does NOT leak into ws-team
+    buy = v2_client.post(
+        "/api/v1/paper/orders",
+        headers=admin_res,
+        json={"instrument_id": "NSE:TCS", "side": "BUY", "order_type": "MARKET", "quantity": 5},
+    )
+    assert buy.status_code == 200 and buy.json()["status"] == "FILLED"
+    assert len(v2_client.get("/api/v1/paper/positions", headers=admin_res).json()["positions"]) == 1
+    assert len(v2_client.get("/api/v1/paper/positions", headers=admin_team).json()["positions"]) == 0
+
+    # Creating a strategy & journal entry in ws-research does NOT leak into ws-team
+    stg = v2_client.post("/api/v1/strategies", headers=admin_res, json={"name": "Research Alpha v1"})
+    assert stg.status_code == 200
+    assert any(s["id"] == stg.json()["id"] for s in v2_client.get("/api/v1/strategies", headers=admin_res).json()["strategies"])
+    assert not any(s["id"] == stg.json()["id"] for s in v2_client.get("/api/v1/strategies", headers=admin_team).json()["strategies"])
+
+    jrn = v2_client.post(
+        "/api/v1/journal",
+        headers=admin_res,
+        json={
+            "title": "Research note",
+            "symbol": "TCS",
+            "strategy_id": stg.json()["id"],
+            "entry_date": "2026-12-28",
+            "entry_price": 3800.0,
+            "quantity": 5,
+        },
+    )
+    assert jrn.status_code == 200
+    assert len(v2_client.get("/api/v1/journal", headers=admin_res).json()["entries"]) == 1
+    assert len(v2_client.get("/api/v1/journal", headers=admin_team).json()["entries"]) == 0
+
+
+def test_intraday_backtests_and_open_order_matcher(v2_client: TestClient):
+    headers = {"X-User-Id": "usr-admin", "X-Workspace-Id": "ws-personal"}
+
+    # Multi-day intraday timeframes (15m and 1h) must succeed cleanly
+    for tf in ("15m", "1h"):
+        r = v2_client.post(
+            "/api/v1/backtests/run",
+            headers=headers,
+            json={
+                "strategy_id": "stg-ema-crossover",
+                "instrument_id": "NSE:RELIANCE",
+                "timeframe": tf,
+                "include_validation": False,
+            },
+        )
+        assert r.status_code == 200, f"{tf} failed: {r.text}"
+        assert len(r.json()["equity_curve"]) >= 100
+
+    # Place a non-marketable LIMIT BUY order -> stays OPEN until matched
+    q = v2_client.get("/api/v1/market-data/quotes?instrument_ids=NSE:ITC", headers=headers).json()["quotes"][0]
+    ref_price = float(q["last_price"])
+    limit_p = round(ref_price * 0.90, 2)
+    ord_res = v2_client.post(
+        "/api/v1/paper/orders",
+        headers=headers,
+        json={
+            "instrument_id": "NSE:ITC",
+            "side": "BUY",
+            "order_type": "LIMIT",
+            "quantity": 10,
+            "limit_price": limit_p,
+        },
+    )
+    assert ord_res.status_code == 200
+    assert ord_res.json()["status"] == "OPEN"
+
+    # Match open orders with triggering price override -> transitions to FILLED and reconciles
+    match_res = v2_client.post(
+        "/api/v1/paper/match-orders",
+        headers=headers,
+        json={"price_overrides": {"NSE:ITC": round(limit_p - 1.0, 2)}},
+    )
+    assert match_res.status_code == 200
+    body = match_res.json()
+    assert len(body["matched_orders"]) == 1
+    assert body["matched_orders"][0]["status"] == "FILLED"
+    assert body["account"]["reconciliation"]["reconciled"] is True
+    assert body["account"]["open_positions_count"] == 1

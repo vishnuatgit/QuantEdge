@@ -4,7 +4,7 @@ import * as React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { BookOpen, Plus, Star, Trash2 } from "lucide-react";
+import { BookOpen, Plus, RefreshCw, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -34,8 +34,9 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { DEMO_AS_OF } from "@/constants/app";
 import { INSTRUMENTS } from "@/data/market";
+import { quantEdgeApi, type BackendJournalEntry } from "@/lib/api-client";
 import { formatDate, formatMoney } from "@/lib/format";
-import type { OrderSide, TradeOutcome } from "@/types";
+import type { TradeOutcome } from "@/types";
 
 const OUTCOME_TONE: Record<TradeOutcome, StatusTone> = {
   win: "positive",
@@ -53,7 +54,7 @@ const journalSchema = z.object({
   exitDate: z.string().optional(),
   entryPrice: z.number().positive(),
   exitPrice: z.number().optional(),
-  quantity: z.number().positive(),
+  quantity: z.number().int().positive(),
   outcome: z.enum(["win", "loss", "breakeven", "open"]),
   pnl: z.number().optional(),
   tags: z.string(),
@@ -65,29 +66,53 @@ const journalSchema = z.object({
 type JournalFormValues = z.infer<typeof journalSchema>;
 
 export default function TradingJournalPage() {
-  const { journalEntries, addJournalEntry, deleteJournalEntry, strategies } = useQuantEdge();
+  const { activeWorkspace, activeUserId, strategies } = useQuantEdge();
+  const [entries, setEntries] = React.useState<BackendJournalEntry[]>([]);
+  const [offline, setOffline] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [outcomeFilter, setOutcomeFilter] = React.useState<string>("all");
   const [modalOpen, setModalOpen] = React.useState(false);
 
-  const strategyMap = React.useMemo(
-    () => new Map(strategies.map((s) => [s.id, s.name])),
-    [strategies],
-  );
+  const loadJournal = React.useCallback(async () => {
+    try {
+      const res = await quantEdgeApi.listJournal();
+      setEntries(res.entries);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listJournal()
+      .then((res) => {
+        if (!active) return;
+        setEntries(res.entries);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
 
   const form = useForm<JournalFormValues>({
     resolver: zodResolver(journalSchema),
     defaultValues: {
       title: "",
       symbol: "RELIANCE",
-      strategyId: strategies[0]?.id ?? "stg-momentum-breakout",
+      strategyId: strategies[0]?.id ?? "stg-ema-crossover",
       side: "BUY",
       entryDate: DEMO_AS_OF,
       exitDate: "",
       entryPrice: 2940,
-      quantity: 50,
+      quantity: 25,
       outcome: "win",
-      pnl: 8500,
+      pnl: 4500,
       tags: "breakout, disciplined-exit",
       notes: "",
       lessons: "",
@@ -101,7 +126,7 @@ export default function TradingJournalPage() {
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return journalEntries.filter((e) => {
+    return entries.filter((e) => {
       if (outcomeFilter !== "all" && e.outcome !== outcomeFilter) return false;
       if (
         q &&
@@ -114,45 +139,72 @@ export default function TradingJournalPage() {
       }
       return true;
     });
-  }, [journalEntries, search, outcomeFilter]);
+  }, [entries, search, outcomeFilter]);
 
-  const onSubmit = (values: JournalFormValues) => {
-    addJournalEntry({
-      title: values.title,
-      symbol: values.symbol,
-      strategyId: values.strategyId,
-      side: values.side as OrderSide,
-      entryDate: values.entryDate,
-      exitDate: values.exitDate || undefined,
-      entryPrice: values.entryPrice,
-      exitPrice: values.exitPrice || undefined,
-      quantity: values.quantity,
-      outcome: values.outcome as TradeOutcome,
-      pnl: values.pnl,
-      tags: values.tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-      notes: values.notes,
-      lessons: values.lessons,
-      rating: values.rating as 1 | 2 | 3 | 4 | 5,
-    });
-    toast.success("Journal entry saved to local state");
-    form.reset();
-    setModalOpen(false);
+  const onSubmit = async (values: JournalFormValues) => {
+    try {
+      await quantEdgeApi.createJournalEntry({
+        title: values.title,
+        symbol: values.symbol,
+        strategy_id: values.strategyId,
+        side: values.side,
+        entry_date: values.entryDate,
+        exit_date: values.exitDate || null,
+        entry_price: values.entryPrice,
+        exit_price: values.exitPrice || null,
+        quantity: values.quantity,
+        outcome: values.outcome,
+        pnl: Number.isFinite(values.pnl) ? values.pnl : null,
+        tags: values.tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        notes: values.notes,
+        lessons: values.lessons,
+        rating: values.rating,
+      });
+      toast.success(`Saved journal entry in ${activeWorkspace.name}`);
+      form.reset();
+      setModalOpen(false);
+      await loadJournal();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save journal entry");
+    }
+  };
+
+  const handleDelete = async (entryId: string) => {
+    try {
+      await quantEdgeApi.deleteJournalEntry(entryId);
+      toast.info("Deleted journal entry");
+      await loadJournal();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete entry");
+    }
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Trading Journal"
-        description="Structured trade post-mortems, execution notes, tags and systematic lessons learned."
-        badge={<StatusBadge label="Local State · Demo" tone="brand" />}
+        description={`Workspace-isolated trade post-mortems, execution notes and systematic lessons (${activeWorkspace.name}).`}
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : "Backend-Synced"}
+            tone={offline ? "warning" : "brand"}
+            dot
+          />
+        }
         actions={
-          <Button size="sm" onClick={() => setModalOpen(true)}>
-            <Plus className="size-3.5" />
-            New Journal Entry
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={() => void loadJournal()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button size="sm" onClick={() => setModalOpen(true)}>
+              <Plus className="size-3.5" />
+              New Journal Entry
+            </Button>
+          </>
         }
       />
 
@@ -177,8 +229,8 @@ export default function TradingJournalPage() {
 
       {filtered.length === 0 ? (
         <EmptyState
-          title="No journal entries match"
-          description="Clear filters or log a new trade reflection."
+          title="No journal entries yet"
+          description="Log a trade reflection to record it permanently in this workspace's journal."
           action={
             <Button size="sm" onClick={() => setModalOpen(true)}>
               <Plus className="size-3.5" />
@@ -205,13 +257,12 @@ export default function TradingJournalPage() {
                     </div>
                     <CardDescription className="mt-1 text-xs">
                       <span className="font-semibold text-foreground">{entry.symbol}</span> ·{" "}
-                      {strategyMap.get(entry.strategyId) ?? entry.strategyId} · Entry{" "}
-                      {formatDate(entry.entryDate)}
-                      {entry.exitDate ? ` → Exit ${formatDate(entry.exitDate)}` : " (Open)"}
+                      {entry.strategy_id} · Entry {formatDate(entry.entry_date)}
+                      {entry.exit_date ? ` → Exit ${formatDate(entry.exit_date)}` : " (Open)"}
                     </CardDescription>
                   </div>
                   <div className="flex items-center gap-2">
-                    {entry.pnl !== undefined && (
+                    {entry.pnl !== null && (
                       <span
                         className={`text-sm font-semibold num ${
                           entry.pnl >= 0 ? "text-positive" : "text-negative"
@@ -223,10 +274,7 @@ export default function TradingJournalPage() {
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      onClick={() => {
-                        deleteJournalEntry(entry.id);
-                        toast.info("Deleted journal entry");
-                      }}
+                      onClick={() => void handleDelete(entry.id)}
                       aria-label="Delete entry"
                     >
                       <Trash2 className="size-3.5 text-subtle hover:text-negative" />
@@ -248,21 +296,19 @@ export default function TradingJournalPage() {
                     {entry.tags.map((t) => (
                       <span
                         key={t}
-                        className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground"
                       >
                         #{t}
                       </span>
                     ))}
                   </div>
-                  <div className="flex items-center gap-0.5" title={`Execution rating: ${entry.rating}/5`}>
+                  <div className="flex items-center gap-0.5">
                     {Array.from({ length: 5 }).map((_, i) => (
                       <Star
                         key={i}
-                        className={
-                          i < entry.rating
-                            ? "size-3 fill-warning text-warning"
-                            : "size-3 text-border"
-                        }
+                        className={`size-3 ${
+                          i < entry.rating ? "fill-warning text-warning" : "text-surface-3"
+                        }`}
                       />
                     ))}
                   </div>
@@ -273,40 +319,29 @@ export default function TradingJournalPage() {
         </div>
       )}
 
-      {/* Creation modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-surface sm:max-w-lg">
+        <DialogContent className="border-border bg-surface sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-base">Log Trading Journal Entry</DialogTitle>
+            <DialogTitle className="text-base">New Journal Entry</DialogTitle>
             <DialogDescription className="text-xs">
-              Frontend-only journal record stored in local session state.
+              Persisted to <strong>{activeWorkspace.name}</strong> via the FastAPI backend.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3 text-xs">
             <div className="space-y-1">
-              <Label className="text-xs">Entry Title</Label>
-              <Input
-                {...form.register("title")}
-                placeholder="e.g. RELIANCE breakout continuation"
-                className="h-8 bg-surface-2 text-xs"
-              />
-              {form.formState.errors.title && (
-                <p className="text-[11px] text-negative">{form.formState.errors.title.message}</p>
-              )}
+              <Label className="text-xs">Title</Label>
+              <Input {...form.register("title")} placeholder="e.g. RELIANCE pullback entry" className="h-8 bg-surface-2 text-xs" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label className="text-xs">Instrument</Label>
-                <Select
-                  value={watchedSymbol}
-                  onValueChange={(v) => form.setValue("symbol", v)}
-                >
+                <Label className="text-xs">Symbol</Label>
+                <Select value={watchedSymbol} onValueChange={(v) => form.setValue("symbol", v)}>
                   <SelectTrigger className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {INSTRUMENTS.slice(0, 18).map((i) => (
+                    {INSTRUMENTS.map((i) => (
                       <SelectItem key={i.symbol} value={i.symbol}>
                         {i.displaySymbol}
                       </SelectItem>
@@ -314,13 +349,9 @@ export default function TradingJournalPage() {
                   </SelectContent>
                 </Select>
               </div>
-
               <div className="space-y-1">
                 <Label className="text-xs">Strategy</Label>
-                <Select
-                  value={watchedStrategyId}
-                  onValueChange={(v) => form.setValue("strategyId", v)}
-                >
+                <Select value={watchedStrategyId} onValueChange={(v) => form.setValue("strategyId", v)}>
                   <SelectTrigger className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -377,7 +408,6 @@ export default function TradingJournalPage() {
                 <Label className="text-xs">Quantity</Label>
                 <Input
                   type="number"
-                  step="0.01"
                   {...form.register("quantity", { valueAsNumber: true })}
                   className="h-8 bg-surface-2 text-xs num"
                 />

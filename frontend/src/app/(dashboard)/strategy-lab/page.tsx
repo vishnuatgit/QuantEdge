@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { quantEdgeApi } from "@/lib/api-client";
 import type {
   ComparisonOperator,
   Condition,
@@ -31,7 +32,6 @@ import type {
   LogicalOperator,
   PositionSizingMethod,
   SignalAction,
-  StrategyCategory,
   Timeframe,
 } from "@/types";
 
@@ -395,7 +395,7 @@ function ConditionBuilder({
 
 export default function StrategyLabPage() {
   const router = useRouter();
-  const { addStrategy, settings, experienceMode } = useQuantEdge();
+  const { activeWorkspace, experienceMode } = useQuantEdge();
 
   const [entryConditions, setEntryConditions] = React.useState<Condition[]>(DEFAULT_ENTRY);
   const [exitConditions, setExitConditions] = React.useState<Condition[]>(DEFAULT_EXIT);
@@ -423,27 +423,35 @@ export default function StrategyLabPage() {
 
   const watched = useWatch({ control: form.control });
 
-  const onSubmit = (values: StrategyFormValues) => {
-    const created = addStrategy({
-      name: values.name,
-      category: values.category as StrategyCategory,
-      description: values.description,
-      universe: values.universe,
-      symbols: ["RELIANCE", "HDFCBANK", "INFY"],
-      timeframe: values.timeframe as Timeframe,
-      status: "draft",
-      health: "idle",
-      simulatedReturn: 0.164,
-      sharpe: 1.24,
-      maxDrawdown: -0.092,
-      winRate: 0.56,
-      totalTrades: 84,
-      signalsToday: 0,
-      author: settings.displayName,
-      tags: [values.category.toLowerCase().replace(/\s+/g, "-"), values.timeframe, "custom"],
-    });
-    toast.success(`Saved "${created.name}" to Strategy Library (local prototype state)`);
-    router.push("/strategies");
+  const onSubmit = async (values: StrategyFormValues) => {
+    try {
+      const created = await quantEdgeApi.createStrategy({
+        name: values.name,
+        strategy_key: "visual_custom",
+        category: values.category,
+        description: values.description,
+        exchange: "NSE",
+        universe: ["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:INFY"],
+        timeframe: values.timeframe.toLowerCase(),
+        parameters: {
+          sizing_method: values.sizingMethod,
+          sizing_value: values.sizingValue,
+          trailing_stop: trailingStop,
+          entry_action: entryAction,
+          exit_action: exitAction,
+        },
+        entry_rules: entryConditions,
+        exit_rules: exitConditions,
+        stop_loss_pct: Math.max(0.005, Math.min(0.45, values.stopLossPct / 100)),
+        take_profit_pct: Math.max(0.01, Math.min(1.9, values.takeProfitPct / 100)),
+        risk_per_trade_pct: Math.max(0.001, Math.min(0.1, values.maxDailyLossPct / 100)),
+        max_positions: values.maxOpenPositions,
+      });
+      toast.success(`Saved "${created.name}" to ${activeWorkspace.name} (FastAPI backend)`);
+      router.push("/strategies");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save strategy (check role permissions)");
+    }
   };
 
   const resetBuilder = () => {
@@ -584,7 +592,7 @@ export default function StrategyLabPage() {
                   <Label className="text-xs">Strategy Type</Label>
                   <Select
                     value={watched.category}
-                    onValueChange={(v) => form.setValue("category", v as StrategyCategory)}
+                    onValueChange={(v) => form.setValue("category", v as StrategyFormValues["category"])}
                   >
                     <SelectTrigger className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
@@ -598,7 +606,7 @@ export default function StrategyLabPage() {
                           "Volatility",
                           "Statistical Arbitrage",
                           "Rotation",
-                        ] as StrategyCategory[]
+                        ] as const
                       ).map((cat) => (
                         <SelectItem key={cat} value={cat}>
                           {cat}

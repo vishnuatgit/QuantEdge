@@ -34,11 +34,39 @@ engine = _build_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 
+def _migrate_sqlite_columns(eng) -> None:
+    """Idempotently add newly introduced columns to existing SQLite tables."""
+    if eng.dialect.name != "sqlite":
+        return
+    default_strategy_ids = (
+        "'stg-ema-crossover',"
+        "'stg-rsi-mean-reversion',"
+        "'stg-bollinger-reversal',"
+        "'stg-macd-momentum',"
+        "'stg-donchian-breakout'"
+    )
+    with eng.begin() as conn:
+        for table in ("strategies", "backtest_runs", "journal_entries"):
+            cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
+            if cols and "workspace_id" not in cols:
+                conn.exec_driver_sql(
+                    f"ALTER TABLE {table} ADD COLUMN workspace_id VARCHAR(64) NOT NULL DEFAULT 'ws-personal'"
+                )
+        # Ensure the 5 built-in strategies are readable/backtestable across all workspaces
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(strategies)").fetchall()}
+        if cols and "workspace_id" in cols:
+            conn.exec_driver_sql(
+                f"UPDATE strategies SET workspace_id = 'global' WHERE id IN ({default_strategy_ids})"
+            )
+
+
 def init_db(target_engine=None) -> None:
-    """Create all tables if they do not exist."""
+    """Create all tables if they do not exist and run safe SQLite column migrations."""
     from app.models import entities  # noqa: F401
 
-    Base.metadata.create_all(bind=target_engine or engine)
+    eng = target_engine or engine
+    Base.metadata.create_all(bind=eng)
+    _migrate_sqlite_columns(eng)
 
 
 def get_db() -> Generator[Session, None, None]:

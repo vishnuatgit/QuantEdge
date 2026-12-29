@@ -20,6 +20,7 @@ from app.accounting.costs import calculate_equity_costs
 from app.accounting.ledger import compute_account_snapshot, get_or_create_default_account
 from app.backtesting.engine import BacktestParameters, bars_to_dataframe, run_backtest
 from app.core.database import Base, get_db
+from app.iam.rbac import seed_iam
 from app.main import create_app
 from app.market_data.base import DataSourceType, DataUnavailableError
 from app.market_data.registry import fetch_historical_bars, get_provider, seed_instruments
@@ -41,6 +42,7 @@ def test_client():
         seed_instruments(db)
         get_or_create_default_account(db)
         seed_default_strategies(db)
+        seed_iam(db)
 
     app = create_app()
 

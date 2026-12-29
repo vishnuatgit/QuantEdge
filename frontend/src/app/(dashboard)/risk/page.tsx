@@ -1,171 +1,217 @@
 "use client";
 
 import * as React from "react";
-import { ShieldAlert } from "lucide-react";
+import { RefreshCw, ShieldAlert } from "lucide-react";
 
 import { CorrelationHeatmap } from "@/components/charts/correlation-heatmap";
-import { DrawdownChart } from "@/components/charts/drawdown-chart";
 import { PageHeader } from "@/components/layout/page-header";
+import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { POSITIONS } from "@/data/portfolio";
-import {
-  CORRELATION_MATRIX,
-  PORTFOLIO_DRAWDOWN_CURVE,
-  PORTFOLIO_RISK_METRICS,
-  RISK_CONTRIBUTIONS,
-} from "@/data/risk";
+import { quantEdgeApi, type BackendRiskAnalytics, type PaperAccountSnapshot } from "@/lib/api-client";
 import { formatMoney, formatPercent, formatRatio } from "@/lib/format";
 
 export default function RiskAnalyticsPage() {
-  const r = PORTFOLIO_RISK_METRICS;
+  const { activeWorkspace, activeUserId } = useQuantEdge();
+  const [risk, setRisk] = React.useState<BackendRiskAnalytics | null>(null);
+  const [account, setAccount] = React.useState<PaperAccountSnapshot | null>(null);
+  const [offline, setOffline] = React.useState(false);
+
+  const loadData = React.useCallback(async () => {
+    try {
+      const [riskRes, acctRes] = await Promise.all([
+        quantEdgeApi.getRiskAnalytics(),
+        quantEdgeApi.getPaperAccount(),
+      ]);
+      setRisk(riskRes);
+      setAccount(acctRes);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([quantEdgeApi.getRiskAnalytics(), quantEdgeApi.getPaperAccount()])
+      .then(([riskRes, acctRes]) => {
+        if (!active) return;
+        setRisk(riskRes);
+        setAccount(acctRes);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  const limits = risk?.risk_limits ?? account?.risk_limits;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Risk Analytics"
-        description="Portfolio volatility, tail risk (VaR / CVaR), beta, underwater drawdown, correlation matrix and risk contribution."
-        badge={<StatusBadge label="Simulated Risk Model" tone="warning" dot />}
+        description={`Live portfolio risk engine for ${risk?.account_id ?? activeWorkspace.name}: historical volatility, VaR/CVaR, drawdown, correlation matrix and pre-trade limits.`}
+        badge={
+          <StatusBadge
+            label={
+              offline
+                ? "Backend Offline"
+                : limits?.kill_switch_active
+                  ? "KILL SWITCH ACTIVE"
+                  : `${risk?.account_id ?? "SIMULATED"} · Live Risk Model`
+            }
+            tone={offline || limits?.kill_switch_active ? "negative" : "warning"}
+            dot
+          />
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={() => void loadData()}>
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </Button>
+        }
       />
 
-      {/* 8 core risk KPIs */}
+      {/* 8 live risk KPIs */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <MetricCard
-          label="Portfolio Volatility"
-          value={formatPercent(r.volatility, { signed: false })}
-          sublabel={`NIFTY 50: ${formatPercent(r.benchmarkVolatility, { signed: false })}`}
+          label="Annualized Volatility"
+          value={formatPercent(risk?.annualized_volatility ?? 0, { signed: false })}
+          sublabel="Portfolio weighted"
         />
         <MetricCard
           label="Maximum Drawdown"
-          value={formatPercent(r.maxDrawdown)}
-          delta={`Current ${formatPercent(r.currentDrawdown)}`}
-          deltaTone="negative"
+          value={formatPercent(risk?.max_drawdown ?? 0)}
+          delta={`Current ${formatPercent(account?.drawdown_pct ?? 0)}`}
+          deltaTone={(risk?.max_drawdown ?? 0) < 0 ? "negative" : "neutral"}
         />
         <MetricCard
           label="Sharpe Ratio"
-          value={formatRatio(r.sharpe)}
-          sublabel="Rf = 6.5% (demo)"
+          value={formatRatio(risk?.sharpe_ratio ?? 0)}
+          sublabel="Rf = 6.5% (India)"
         />
         <MetricCard
-          label="Sortino Ratio"
-          value={formatRatio(r.sortino)}
-          sublabel="Downside deviation"
+          label="Portfolio Exposure"
+          value={formatPercent(risk?.exposure_pct ?? 0, { signed: false, decimals: 1 })}
+          sublabel={`Limit ${formatPercent(limits?.max_portfolio_exposure_pct ?? 0.7, { signed: false, decimals: 0 })}`}
         />
         <MetricCard
           label="Daily VaR (95%)"
-          value={formatPercent(-r.var95)}
-          sublabel={formatMoney(r.var95Inr, { compact: true })}
+          value={formatPercent(-(risk?.daily_var_95_pct ?? 0))}
+          sublabel={formatMoney(risk?.daily_var_95_inr ?? 0, { compact: true })}
           icon={ShieldAlert}
         />
         <MetricCard
           label="Daily CVaR / ES (95%)"
-          value={formatPercent(-r.cvar95)}
-          sublabel={formatMoney(r.cvar95Inr, { compact: true })}
+          value={formatPercent(-(risk?.daily_cvar_95_pct ?? 0))}
+          sublabel={formatMoney(risk?.daily_cvar_95_inr ?? 0, { compact: true })}
         />
         <MetricCard
-          label="Portfolio Beta"
-          value={formatRatio(r.beta)}
-          sublabel="vs NIFTY 50"
+          label="Top-3 Concentration"
+          value={formatPercent(risk?.top3_weight_pct ?? 0, { signed: false, decimals: 1 })}
+          sublabel={`HHI ${(risk?.concentration_hhi ?? 0).toFixed(3)}`}
         />
         <MetricCard
-          label="Top-5 Concentration"
-          value={formatPercent(r.top5Weight, { signed: false, decimals: 1 })}
-          sublabel={`HHI ${r.hhi.toFixed(3)}`}
+          label="Daily Loss Limit"
+          value={formatMoney(limits?.daily_loss_limit_inr ?? 10_000, { decimals: 0 })}
+          sublabel={`Risk/trade ${formatPercent(limits?.risk_per_trade_pct ?? 0.005, { signed: false, decimals: 2 })}`}
         />
       </div>
 
-      {/* Drawdown + Correlation Matrix */}
+      {/* Correlation Matrix + Asset Concentration */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="border-border bg-card xl:col-span-5">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Portfolio Drawdown Profile</CardTitle>
-            <CardDescription className="text-xs">
-              Historical underwater equity curve since inception (simulated)
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DrawdownChart data={PORTFOLIO_DRAWDOWN_CURVE} height={260} />
-          </CardContent>
-        </Card>
-
         <Card className="border-border bg-card xl:col-span-7">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold">Cross-Asset Correlation Matrix</CardTitle>
             <CardDescription className="text-xs">
-              Pairwise daily return correlations across core portfolio instruments (demo series)
+              Pairwise daily return correlations from backend historical dataset (SIMULATED)
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CorrelationHeatmap
-              symbols={CORRELATION_MATRIX.symbols}
-              matrix={CORRELATION_MATRIX.matrix}
-            />
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Risk Contribution + Asset Concentration */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Card className="border-border bg-card lg:col-span-7">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Marginal Risk Contribution</CardTitle>
-            <CardDescription className="text-xs">
-              Approximate volatility-weighted share of total portfolio risk
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {RISK_CONTRIBUTIONS.slice(0, 8).map((item) => (
-              <div key={item.symbol} className="space-y-1 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-foreground">{item.displaySymbol}</span>
-                    <span className="text-[11px] text-subtle">{item.sector}</span>
-                  </div>
-                  <div className="flex items-center gap-4 num">
-                    <span className="text-subtle">
-                      Vol {formatPercent(item.volatility, { signed: false, decimals: 1 })}
-                    </span>
-                    <span className="w-14 text-right font-semibold text-warning">
-                      {formatPercent(item.riskContribution, { signed: false, decimals: 1 })}
-                    </span>
-                  </div>
-                </div>
-                <Progress value={item.riskContribution * 100} className="h-1.5 bg-surface-2" />
+            {risk && risk.correlation.symbols.length >= 2 ? (
+              <CorrelationHeatmap
+                symbols={risk.correlation.symbols}
+                matrix={risk.correlation.matrix}
+              />
+            ) : (
+              <div className="py-12 text-center text-xs text-muted-foreground">
+                Correlation matrix unavailable (check backend connection).
               </div>
-            ))}
+            )}
           </CardContent>
         </Card>
 
-        <Card className="border-border bg-card lg:col-span-5">
+        <Card className="border-border bg-card xl:col-span-5">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Asset Concentration &amp; Tail Limits</CardTitle>
+            <CardTitle className="text-sm font-semibold">Asset Concentration &amp; Guardrails</CardTitle>
             <CardDescription className="text-xs">
-              Capital weights vs institutional single-name soft caps (15%)
+              Live position weights vs 15% single-name soft cap
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 text-xs">
-            {POSITIONS.slice(0, 7).map((p) => {
-              const nearCap = p.weight >= 0.12;
-              return (
-                <div key={p.id} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">{p.displaySymbol}</span>
-                    <div className="flex items-center gap-2 num">
-                      <span className={nearCap ? "font-semibold text-warning" : "text-foreground"}>
-                        {formatPercent(p.weight, { signed: false, decimals: 1 })}
-                      </span>
-                      <span className="text-[10px] text-subtle">/ 15% cap</span>
+          <CardContent className="space-y-4 text-xs">
+            {(risk?.positions_concentration ?? []).length === 0 ? (
+              <div className="rounded-md border border-border/60 bg-surface-2/40 p-3 text-muted-foreground">
+                Flat portfolio — no active single-name concentration risk.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {(risk?.positions_concentration ?? []).slice(0, 7).map((item) => {
+                  const nearCap = item.weight_pct >= 0.12;
+                  return (
+                    <div key={item.symbol} className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-foreground">{item.symbol}</span>
+                        <div className="flex items-center gap-2 num">
+                          <span className={nearCap ? "font-semibold text-warning" : "text-foreground"}>
+                            {formatPercent(item.weight_pct, { signed: false, decimals: 1 })}
+                          </span>
+                          <span className="text-[10px] text-subtle">/ 15% cap</span>
+                        </div>
+                      </div>
+                      <Progress
+                        value={Math.min(100, (item.weight_pct / 0.15) * 100)}
+                        className="h-1.5 bg-surface-2"
+                      />
                     </div>
-                  </div>
-                  <Progress
-                    value={Math.min(100, (p.weight / 0.15) * 100)}
-                    className="h-1.5 bg-surface-2"
-                  />
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-2 rounded-md border border-border/60 bg-surface-2/40 p-3">
+              <div className="eyebrow">Active Pre-Trade Controls</div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Emergency Kill Switch</span>
+                <span className={limits?.kill_switch_active ? "font-semibold text-negative" : "font-semibold text-positive"}>
+                  {limits?.kill_switch_active ? "ACTIVE (HALTED)" : "ARMED / NORMAL"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Max Open Positions</span>
+                <span className="num text-foreground">
+                  {account?.open_positions_count ?? 0} / {limits?.max_open_positions ?? 10}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Max Portfolio Exposure</span>
+                <span className="num text-foreground">
+                  {formatPercent(limits?.max_portfolio_exposure_pct ?? 0.7, { signed: false, decimals: 0 })}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Daily Loss Threshold</span>
+                <span className="num text-foreground">
+                  {formatMoney(limits?.daily_loss_limit_inr ?? 10_000, { decimals: 0 })}
+                </span>
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>

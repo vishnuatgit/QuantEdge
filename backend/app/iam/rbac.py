@@ -316,6 +316,26 @@ def resolve_auth_context(
     return AuthContext(user=user, workspace_id=x_workspace_id, role_id=membership.role_id, permissions=perms)
 
 
+def assert_permission(db: Session, ctx: AuthContext, permission: str) -> None:
+    """Check a permission dynamically inside an endpoint handler; audit-logs and raises 403 if missing."""
+    if permission not in ctx.permissions:
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action=f"denied:{permission}",
+            resource_type="rbac",
+            outcome="DENIED",
+            details={"required_permission": permission},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: role '{ctx.role_id}' lacks '{permission}' in workspace '{ctx.workspace_id}'.",
+        )
+
+
 def require_permission(permission: str):
     """FastAPI dependency enforcing server-side RBAC for a specific permission."""
 
@@ -325,21 +345,36 @@ def require_permission(permission: str):
         db: Session = Depends(get_db),
     ) -> AuthContext:
         ctx = resolve_auth_context(db, x_user_id=x_user_id, x_workspace_id=x_workspace_id)
-        if permission not in ctx.permissions:
+        assert_permission(db, ctx, permission)
+        return ctx
+
+    return _checker
+
+
+def require_any_permission(*permissions: str):
+    """FastAPI dependency enforcing that caller holds at least one of the listed permissions."""
+
+    def _checker(
+        x_user_id: str = Header(default="usr-admin", alias="X-User-Id"),
+        x_workspace_id: str = Header(default="ws-personal", alias="X-Workspace-Id"),
+        db: Session = Depends(get_db),
+    ) -> AuthContext:
+        ctx = resolve_auth_context(db, x_user_id=x_user_id, x_workspace_id=x_workspace_id)
+        if not any(p in ctx.permissions for p in permissions):
             record_audit_log(
                 db,
                 workspace_id=ctx.workspace_id,
                 actor_user_id=ctx.user.id,
                 actor_role=ctx.role_id,
-                action=f"denied:{permission}",
+                action=f"denied:any({','.join(permissions)})",
                 resource_type="rbac",
                 outcome="DENIED",
-                details={"required_permission": permission},
+                details={"required_any_of": list(permissions)},
             )
             db.commit()
             raise HTTPException(
                 status_code=403,
-                detail=f"Permission denied: role '{ctx.role_id}' lacks '{permission}' in workspace '{ctx.workspace_id}'.",
+                detail=f"Permission denied: role '{ctx.role_id}' lacks any of {list(permissions)} in workspace '{ctx.workspace_id}'.",
             )
         return ctx
 

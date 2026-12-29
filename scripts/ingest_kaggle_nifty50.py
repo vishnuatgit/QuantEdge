@@ -2,8 +2,9 @@
 Ingest authentic historical NSE daily OHLCV bars from Kaggle's
 `rohanrao/nifty50-stock-market-data` dataset into QuantEdge's SQLite/PostgreSQL database.
 
-Every ingested bar is validated for OHLC integrity and persisted with:
-  data_provider    = "csv_imported"
+Every ingested bar is backward split/bonus-adjusted for known NSE corporate actions,
+validated for OHLC integrity, and persisted with:
+  data_provider    = "kaggle:rohanrao/nifty50-stock-market-data"
   data_source_type = "IMPORTED"
   quality_status   = "VERIFIED"
 """
@@ -47,6 +48,29 @@ NSE_SYMBOLS = [
 ]
 
 MIN_DATE = "2016-01-01"
+DATA_PROVIDER_SLUG = "kaggle:rohanrao/nifty50-stock-market-data"
+
+# Verified NSE split / bonus corporate action factors (ex_date, divisor).
+# Prices strictly prior to ex_date are divided by the cumulative product of
+# subsequent factors; volumes are multiplied by the same factor.
+CORPORATE_ACTIONS: dict[str, list[tuple[str, float]]] = {
+    "RELIANCE": [("2017-09-07", 2.0)],          # 1:1 bonus
+    "HDFCBANK": [("2019-09-19", 2.0)],          # 2:1 split
+    "INFY": [("2018-09-04", 2.0)],              # 1:1 bonus
+    "TCS": [("2018-05-31", 2.0)],               # 1:1 bonus
+    "ITC": [("2016-07-01", 1.5)],               # 1:2 bonus
+    "LT": [("2017-07-13", 1.5)],                # 1:2 bonus
+    "WIPRO": [("2017-06-13", 2.0), ("2019-03-06", 4.0 / 3.0)],  # 1:1 + 1:3 bonus
+    "BAJFINANCE": [("2016-09-08", 10.0)],       # 5:1 split + 1:1 bonus
+}
+
+
+def _adjustment_factor(symbol: str, date_str: str) -> float:
+    factor = 1.0
+    for ex_date, mult in CORPORATE_ACTIONS.get(symbol, []):
+        if date_str < ex_date:
+            factor *= mult
+    return factor
 
 
 def main() -> None:
@@ -91,6 +115,14 @@ def main() -> None:
                 v = int(r["Volume"]) if pd.notna(r["Volume"]) else 0
                 if min(o, h, l, c) <= 0 or v < 0:
                     continue
+                # Backward split/bonus adjustment
+                adj = _adjustment_factor(sym, d_str)
+                if adj != 1.0:
+                    o /= adj
+                    h /= adj
+                    l /= adj
+                    c /= adj
+                    v = int(round(v * adj))
                 # Normalize minor exchange rounding anomalies if any
                 h = max(h, o, c)
                 l = min(l, o, c)
@@ -108,7 +140,7 @@ def main() -> None:
                         low=Decimal(f"{l:.2f}"),
                         close=Decimal(f"{c:.2f}"),
                         volume=v,
-                        data_provider="csv_imported",
+                        data_provider=DATA_PROVIDER_SLUG,
                         data_source_type="IMPORTED",
                         delay_seconds=0,
                         retrieved_at=datetime.now(timezone.utc),

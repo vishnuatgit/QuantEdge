@@ -7,15 +7,23 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.accounting.ledger import compute_account_snapshot, get_or_create_default_account
+from app.accounting.ledger import compute_account_snapshot, get_workspace_account
 from app.backtesting.engine import BacktestParameters, run_backtest, run_portfolio_backtest
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.database import get_db
 from app.execution.paper_engine import (
     cancel_paper_order,
     evaluate_deployed_strategies,
+    match_open_orders_and_revalue,
     modify_paper_order,
     place_paper_order,
+)
+from app.iam.rbac import (
+    AuthContext,
+    assert_permission,
+    record_audit_log,
+    require_any_permission,
+    require_permission,
 )
 from app.market_data.base import DataUnavailableError
 from app.market_data.csv_adapter import validate_and_import_csv
@@ -163,6 +171,12 @@ class OrderModifyRequest(BaseModel):
     stop_price: float | None = Field(default=None, gt=0)
 
 
+class MatchOrdersRequest(BaseModel):
+    provider_id: str = Field(default="quantedge_sample")
+    shock_bps: float = Field(default=0.0, ge=-1500.0, le=1500.0)
+    price_overrides: dict[str, float] | None = None
+
+
 class RiskConfigRequest(BaseModel):
     risk_per_trade_pct: float | None = Field(default=None, gt=0.0005, le=0.1)
     daily_loss_limit_inr: float | None = Field(default=None, gt=0)
@@ -207,7 +221,9 @@ def health_check():
 
 
 @router.get("/market-data/providers")
-def get_providers():
+def get_providers(
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
     return {
         "providers": [
             {
@@ -227,7 +243,10 @@ def get_providers():
 
 
 @router.get("/market-data/status")
-def get_market_status(provider_id: str = Query(default="quantedge_sample")):
+def get_market_status(
+    provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
     try:
         return get_provider(provider_id).get_market_status()
     except DataUnavailableError as exc:
@@ -239,6 +258,7 @@ def list_instruments(
     exchange: str | None = None,
     instrument_type: str | None = None,
     q: str | None = None,
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
     db: Session = Depends(get_db),
 ):
     stmt = select(InstrumentModel).where(InstrumentModel.is_active.is_(True))
@@ -285,6 +305,7 @@ def list_instruments(
 def get_quotes(
     instrument_ids: str = Query(default="NSE:RELIANCE,NSE:HDFCBANK,NSE:ICICIBANK,NSE:INFY,NSE:TCS"),
     provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
 ):
     ids = [i.strip() for i in instrument_ids.split(",") if i.strip()]
     try:
@@ -298,7 +319,10 @@ def get_quotes(
 
 
 @router.get("/market-data/indices")
-def get_indices(provider_id: str = Query(default="quantedge_sample")):
+def get_indices(
+    provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+):
     try:
         indices = get_provider(provider_id).get_indices()
         return {"provider": provider_id, "indices": [q.to_dict() for q in indices]}
@@ -316,6 +340,7 @@ def get_historical(
     provider_id: str = Query(default="quantedge_sample"),
     start_date: str | None = None,
     end_date: str | None = None,
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
     db: Session = Depends(get_db),
 ):
     try:
@@ -340,11 +365,23 @@ async def import_csv_dataset(
     instrument_id: str = Form(...),
     timeframe: str = Form(default="1d"),
     file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_permission("experiment:manage")),
     db: Session = Depends(get_db),
 ):
     content = (await file.read()).decode("utf-8", errors="replace")
     try:
         summary = validate_and_import_csv(db, instrument_id=instrument_id, timeframe=timeframe, csv_text=content)
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="market_data:import_csv",
+            resource_type="historical_dataset",
+            resource_id=instrument_id,
+            details={"timeframe": timeframe, "inserted_rows": summary.get("inserted_rows", 0)},
+        )
+        db.commit()
         return summary
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -356,6 +393,7 @@ async def import_csv_dataset(
 def _serialize_strategy(s: StrategyModel) -> dict:
     return {
         "id": s.id,
+        "workspace_id": s.workspace_id,
         "name": s.name,
         "strategy_key": s.strategy_key,
         "category": s.category,
@@ -381,15 +419,29 @@ def _serialize_strategy(s: StrategyModel) -> dict:
 
 
 @router.get("/strategies")
-def list_strategies(db: Session = Depends(get_db)):
-    rows = list(db.scalars(select(StrategyModel).order_by(StrategyModel.created_at.desc())))
+def list_strategies(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(StrategyModel)
+            .where(StrategyModel.workspace_id.in_([ctx.workspace_id, "global"]))
+            .order_by(StrategyModel.created_at.desc())
+        )
+    )
     return {"strategies": [_serialize_strategy(s) for s in rows]}
 
 
 @router.post("/strategies")
-def create_strategy(payload: StrategyCreateRequest, db: Session = Depends(get_db)):
+def create_strategy(
+    payload: StrategyCreateRequest,
+    ctx: AuthContext = Depends(require_permission("strategy:create")),
+    db: Session = Depends(get_db),
+):
     stg = StrategyModel(
         id=f"stg-{uuid.uuid4().hex[:8]}",
+        workspace_id=ctx.workspace_id,
         name=payload.name,
         strategy_key=payload.strategy_key,
         category=payload.category,
@@ -408,6 +460,16 @@ def create_strategy(payload: StrategyCreateRequest, db: Session = Depends(get_db
         lifecycle_status="draft",
     )
     db.add(stg)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="strategy:create",
+        resource_type="strategy",
+        resource_id=stg.id,
+        details={"name": stg.name, "strategy_key": stg.strategy_key},
+    )
     db.commit()
     db.refresh(stg)
     return _serialize_strategy(stg)
@@ -415,16 +477,38 @@ def create_strategy(payload: StrategyCreateRequest, db: Session = Depends(get_db
 
 @router.patch("/strategies/{strategy_id}/lifecycle")
 def update_strategy_lifecycle(
-    strategy_id: str, payload: LifecycleUpdateRequest, db: Session = Depends(get_db)
+    strategy_id: str,
+    payload: LifecycleUpdateRequest,
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
 ):
+    target = payload.target_status
+    if target == "approved":
+        assert_permission(db, ctx, "strategy:approve")
+    elif target in {"paper_trading", "paused"}:
+        assert_permission(db, ctx, "paper:deploy")
+    else:
+        assert_permission(db, ctx, "strategy:edit")
+
     stg = db.get(StrategyModel, strategy_id)
-    if stg is None:
+    if stg is None or stg.workspace_id not in {ctx.workspace_id, "global"}:
         raise HTTPException(status_code=404, detail=f"Strategy '{strategy_id}' not found.")
     try:
-        validate_lifecycle_transition(stg.lifecycle_status, payload.target_status)
+        validate_lifecycle_transition(stg.lifecycle_status, target)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    stg.lifecycle_status = payload.target_status
+    prev = stg.lifecycle_status
+    stg.lifecycle_status = target
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="strategy:lifecycle_update",
+        resource_type="strategy",
+        resource_id=stg.id,
+        details={"from": prev, "to": target},
+    )
     db.commit()
     db.refresh(stg)
     return _serialize_strategy(stg)
@@ -434,7 +518,11 @@ def update_strategy_lifecycle(
 
 
 @router.post("/backtests/run")
-def execute_backtest(payload: BacktestRequest, db: Session = Depends(get_db)):
+def execute_backtest(
+    payload: BacktestRequest,
+    ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
     strategy_name = payload.strategy_key
     strategy_key = payload.strategy_key
     params = dict(payload.parameters)
@@ -503,6 +591,7 @@ def execute_backtest(payload: BacktestRequest, db: Session = Depends(get_db)):
     run_id = f"BTR-{uuid.uuid4().hex[:10].upper()}"
     run_row = BacktestRunModel(
         id=run_id,
+        workspace_id=ctx.workspace_id,
         strategy_id=stg.id if stg else strategy_key,
         strategy_name=strategy_name,
         instrument_id=payload.instrument_id,
@@ -538,7 +627,11 @@ def execute_backtest(payload: BacktestRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/backtests/portfolio")
-def execute_portfolio_backtest(payload: PortfolioBacktestRequest, db: Session = Depends(get_db)):
+def execute_portfolio_backtest(
+    payload: PortfolioBacktestRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
     bars_by_inst = {}
     for iid in payload.instrument_ids:
         try:
@@ -585,7 +678,11 @@ def execute_portfolio_backtest(payload: PortfolioBacktestRequest, db: Session = 
 
 
 @router.post("/research/optimize")
-def optimize_parameters(payload: OptimizeRequest, db: Session = Depends(get_db)):
+def optimize_parameters(
+    payload: OptimizeRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
     try:
         bars = fetch_historical_bars(
             db, payload.provider_id, payload.instrument_id, payload.timeframe, payload.start_date, payload.end_date
@@ -608,7 +705,11 @@ def optimize_parameters(payload: OptimizeRequest, db: Session = Depends(get_db))
 
 
 @router.post("/research/ensemble")
-def run_ensemble(payload: EnsembleRequest, db: Session = Depends(get_db)):
+def run_ensemble(
+    payload: EnsembleRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
     bars_map = {}
     for iid in payload.instrument_ids:
         try:
@@ -638,8 +739,18 @@ def run_ensemble(payload: EnsembleRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/backtests")
-def list_backtest_experiments(db: Session = Depends(get_db)):
-    rows = list(db.scalars(select(BacktestRunModel).order_by(BacktestRunModel.created_at.desc()).limit(50)))
+def list_backtest_experiments(
+    ctx: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(BacktestRunModel)
+            .where(BacktestRunModel.workspace_id == ctx.workspace_id)
+            .order_by(BacktestRunModel.created_at.desc())
+            .limit(50)
+        )
+    )
     return {
         "experiments": [
             {
@@ -668,14 +779,21 @@ def list_backtest_experiments(db: Session = Depends(get_db)):
 
 
 @router.get("/paper/account")
-def get_paper_account(db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def get_paper_account(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     return compute_account_snapshot(db, account)
 
 
 @router.get("/paper/ledger")
-def get_paper_ledger(limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def get_paper_ledger(
+    limit: int = Query(default=100, ge=1, le=500),
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     rows = list(
         db.scalars(
             select(LedgerEntryModel)
@@ -706,8 +824,11 @@ def get_paper_ledger(limit: int = Query(default=100, ge=1, le=500), db: Session 
 
 
 @router.get("/paper/positions")
-def get_paper_positions(db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def get_paper_positions(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     rows = list(
         db.scalars(
             select(PaperPositionModel).where(
@@ -742,8 +863,11 @@ def get_paper_positions(db: Session = Depends(get_db)):
 
 
 @router.get("/paper/orders")
-def list_paper_orders(db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def list_paper_orders(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     rows = list(
         db.scalars(
             select(PaperOrderModel)
@@ -778,7 +902,12 @@ def list_paper_orders(db: Session = Depends(get_db)):
 
 
 @router.post("/paper/orders")
-def create_paper_order(payload: OrderCreateRequest, db: Session = Depends(get_db)):
+def create_paper_order(
+    payload: OrderCreateRequest,
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     try:
         order = place_paper_order(
             db=db,
@@ -793,14 +922,35 @@ def create_paper_order(payload: OrderCreateRequest, db: Session = Depends(get_db
             slippage_bps=Decimal(str(payload.slippage_bps)),
             partial_fill_ratio=payload.partial_fill_ratio,
             provider_id=payload.provider_id,
+            account_id=account.id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except DataUnavailableError as exc:
         raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})
 
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="paper_order:create",
+        resource_type="paper_order",
+        resource_id=order.id,
+        outcome="ALLOWED" if order.status != "REJECTED" else "DENIED",
+        details={
+            "account_id": account.id,
+            "symbol": order.symbol,
+            "side": order.side,
+            "quantity": order.quantity,
+            "status": order.status,
+        },
+    )
+    db.commit()
+
     return {
         "id": order.id,
+        "account_id": order.account_id,
         "instrument_id": order.instrument_id,
         "symbol": order.symbol,
         "side": order.side,
@@ -815,7 +965,13 @@ def create_paper_order(payload: OrderCreateRequest, db: Session = Depends(get_db
 
 
 @router.patch("/paper/orders/{order_id}")
-def patch_paper_order(order_id: str, payload: OrderModifyRequest, db: Session = Depends(get_db)):
+def patch_paper_order(
+    order_id: str,
+    payload: OrderModifyRequest,
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     try:
         order = modify_paper_order(
             db,
@@ -823,6 +979,7 @@ def patch_paper_order(order_id: str, payload: OrderModifyRequest, db: Session = 
             quantity=payload.quantity,
             limit_price=Decimal(str(payload.limit_price)) if payload.limit_price is not None else None,
             stop_price=Decimal(str(payload.stop_price)) if payload.stop_price is not None else None,
+            account_id=account.id,
         )
         return {"id": order.id, "status": order.status, "quantity": order.quantity, "limit_price": float(order.limit_price) if order.limit_price else None}
     except ValueError as exc:
@@ -830,17 +987,72 @@ def patch_paper_order(order_id: str, payload: OrderModifyRequest, db: Session = 
 
 
 @router.delete("/paper/orders/{order_id}")
-def delete_paper_order(order_id: str, db: Session = Depends(get_db)):
+def delete_paper_order(
+    order_id: str,
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     try:
-        order = cancel_paper_order(db, order_id)
+        order = cancel_paper_order(db, order_id, account_id=account.id)
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="paper_order:cancel",
+            resource_type="paper_order",
+            resource_id=order.id,
+            details={"account_id": account.id},
+        )
+        db.commit()
         return {"id": order.id, "status": order.status}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/paper/match-orders")
+def trigger_order_matching(
+    payload: MatchOrdersRequest | None = None,
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    req = payload or MatchOrdersRequest()
+    account = get_workspace_account(db, ctx.workspace_id)
+    try:
+        result = match_open_orders_and_revalue(
+            db,
+            account_id=account.id,
+            provider_id=req.provider_id,
+            price_overrides=req.price_overrides,
+            shock_bps=req.shock_bps,
+        )
+        record_audit_log(
+            db,
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user.id,
+            actor_role=ctx.role_id,
+            action="paper_order:match_and_revalue",
+            resource_type="paper_account",
+            resource_id=account.id,
+            details={
+                "positions_revalued": result["positions_revalued"],
+                "matched_count": len(result["matched_orders"]),
+                "shock_bps": req.shock_bps,
+            },
+        )
+        db.commit()
+        return result
+    except DataUnavailableError as exc:
+        raise HTTPException(status_code=503, detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason})
+
+
 @router.get("/paper/executions")
-def list_paper_executions(db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def list_paper_executions(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     rows = list(
         db.scalars(
             select(PaperExecutionModel)
@@ -875,9 +1087,16 @@ def list_paper_executions(db: Session = Depends(get_db)):
 @router.post("/paper/evaluate-strategies")
 def run_paper_strategy_cycle(
     provider_id: str = Query(default="quantedge_sample"),
+    ctx: AuthContext = Depends(require_permission("paper:deploy")),
     db: Session = Depends(get_db),
 ):
-    return evaluate_deployed_strategies(db, provider_id=provider_id)
+    account = get_workspace_account(db, ctx.workspace_id)
+    return evaluate_deployed_strategies(
+        db,
+        provider_id=provider_id,
+        account_id=account.id,
+        workspace_id=ctx.workspace_id,
+    )
 
 
 # ---------------------------------- Risk -----------------------------------
@@ -886,15 +1105,20 @@ def run_paper_strategy_cycle(
 @router.get("/risk/analytics")
 def get_risk_analytics(
     provider_id: str = Query(default="quantedge_sample"),
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
     db: Session = Depends(get_db),
 ):
-    account = get_or_create_default_account(db)
+    account = get_workspace_account(db, ctx.workspace_id)
     return compute_portfolio_risk_analytics(db, account, provider_id=provider_id)
 
 
 @router.patch("/risk/config")
-def update_risk_config(payload: RiskConfigRequest, db: Session = Depends(get_db)):
-    account = get_or_create_default_account(db)
+def update_risk_config(
+    payload: RiskConfigRequest,
+    ctx: AuthContext = Depends(require_permission("risk:config")),
+    db: Session = Depends(get_db),
+):
+    account = get_workspace_account(db, ctx.workspace_id)
     if payload.risk_per_trade_pct is not None:
         account.risk_per_trade_pct = Decimal(str(payload.risk_per_trade_pct))
     if payload.daily_loss_limit_inr is not None:
@@ -905,6 +1129,16 @@ def update_risk_config(payload: RiskConfigRequest, db: Session = Depends(get_db)
         account.max_portfolio_exposure_pct = Decimal(str(payload.max_portfolio_exposure_pct))
     if payload.kill_switch_active is not None:
         account.kill_switch_active = payload.kill_switch_active
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="risk:config_update",
+        resource_type="paper_account",
+        resource_id=account.id,
+        details=payload.model_dump(exclude_none=True),
+    )
     db.commit()
     db.refresh(account)
     return compute_account_snapshot(db, account)
@@ -914,12 +1148,22 @@ def update_risk_config(payload: RiskConfigRequest, db: Session = Depends(get_db)
 
 
 @router.get("/journal")
-def list_journal(db: Session = Depends(get_db)):
-    rows = list(db.scalars(select(JournalEntryModel).order_by(JournalEntryModel.created_at.desc())))
+def list_journal(
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    rows = list(
+        db.scalars(
+            select(JournalEntryModel)
+            .where(JournalEntryModel.workspace_id == ctx.workspace_id)
+            .order_by(JournalEntryModel.created_at.desc())
+        )
+    )
     return {
         "entries": [
             {
                 "id": j.id,
+                "workspace_id": j.workspace_id,
                 "title": j.title,
                 "symbol": j.symbol,
                 "strategy_id": j.strategy_id,
@@ -943,9 +1187,14 @@ def list_journal(db: Session = Depends(get_db)):
 
 
 @router.post("/journal")
-def create_journal_entry(payload: JournalCreateRequest, db: Session = Depends(get_db)):
+def create_journal_entry(
+    payload: JournalCreateRequest,
+    ctx: AuthContext = Depends(require_any_permission("paper:order", "experiment:manage", "strategy:edit")),
+    db: Session = Depends(get_db),
+):
     entry = JournalEntryModel(
         id=f"JRN-{uuid.uuid4().hex[:8].upper()}",
+        workspace_id=ctx.workspace_id,
         title=payload.title,
         symbol=payload.symbol,
         strategy_id=payload.strategy_id,
@@ -965,4 +1214,18 @@ def create_journal_entry(payload: JournalCreateRequest, db: Session = Depends(ge
     db.add(entry)
     db.commit()
     db.refresh(entry)
-    return {"id": entry.id, "title": entry.title, "created_at": entry.created_at.isoformat()}
+    return {"id": entry.id, "workspace_id": entry.workspace_id, "title": entry.title, "created_at": entry.created_at.isoformat()}
+
+
+@router.delete("/journal/{entry_id}")
+def delete_journal_entry(
+    entry_id: str,
+    ctx: AuthContext = Depends(require_any_permission("paper:order", "experiment:manage", "strategy:edit")),
+    db: Session = Depends(get_db),
+):
+    entry = db.get(JournalEntryModel, entry_id)
+    if entry is None or entry.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail=f"Journal entry '{entry_id}' not found.")
+    db.delete(entry)
+    db.commit()
+    return {"id": entry_id, "deleted": True}

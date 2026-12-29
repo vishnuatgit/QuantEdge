@@ -6,12 +6,16 @@ from sqlalchemy.orm import Session
 
 from app.accounting.costs import CostBreakdown, q2
 from app.core.config import get_settings
-from app.models.entities import LedgerEntryModel, PaperAccountModel, PaperPositionModel
+from app.models.entities import LedgerEntryModel, PaperAccountModel, PaperPositionModel, WorkspaceModel
 
 DEFAULT_ACCOUNT_ID = "QE-PAPER-INR-001"
 
 
-def get_or_create_default_account(db: Session, account_id: str = DEFAULT_ACCOUNT_ID) -> PaperAccountModel:
+def get_or_create_default_account(
+    db: Session,
+    account_id: str = DEFAULT_ACCOUNT_ID,
+    name: str | None = None,
+) -> PaperAccountModel:
     account = db.get(PaperAccountModel, account_id)
     if account is not None:
         return account
@@ -20,7 +24,7 @@ def get_or_create_default_account(db: Session, account_id: str = DEFAULT_ACCOUNT
     initial = q2(settings.initial_paper_capital_inr)
     account = PaperAccountModel(
         id=account_id,
-        name="QuantEdge India Paper Account",
+        name=name or "QuantEdge India Paper Account",
         account_type="SIMULATED_PAPER",
         currency="INR",
         timezone="Asia/Kolkata",
@@ -54,6 +58,21 @@ def get_or_create_default_account(db: Session, account_id: str = DEFAULT_ACCOUNT
     db.commit()
     db.refresh(account)
     return account
+
+
+def get_workspace_account(db: Session, workspace_id: str | None = None) -> PaperAccountModel:
+    """Resolve the isolated simulated paper account belonging to a workspace."""
+    if not workspace_id:
+        return get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
+    ws = db.get(WorkspaceModel, workspace_id)
+    if ws is None:
+        return get_or_create_default_account(db, account_id=DEFAULT_ACCOUNT_ID)
+    acct_id = ws.default_account_id or DEFAULT_ACCOUNT_ID
+    return get_or_create_default_account(
+        db,
+        account_id=acct_id,
+        name=f"QuantEdge Paper Account ({ws.name})",
+    )
 
 
 def record_buy_fill(

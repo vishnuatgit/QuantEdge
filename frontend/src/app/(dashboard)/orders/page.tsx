@@ -1,36 +1,94 @@
 "use client";
 
 import * as React from "react";
-import { Download, Info } from "lucide-react";
+import Link from "next/link";
+import type { ColumnDef } from "@tanstack/react-table";
+import { Download, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { OrdersTable } from "@/components/tables/orders-table";
+import { EmptyState } from "@/components/shared/states";
+import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
+import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ORDERS } from "@/data/mock/orders";
+import { quantEdgeApi, type BackendOrder } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/csv";
+import { formatDateTime, formatPrice } from "@/lib/format";
 
 type OrderTab = "all" | "open" | "completed" | "cancelled";
 
+const STATUS_META: Record<BackendOrder["status"], { label: string; tone: StatusTone }> = {
+  OPEN: { label: "Open", tone: "info" },
+  PARTIALLY_FILLED: { label: "Partial Fill", tone: "warning" },
+  FILLED: { label: "Filled", tone: "positive" },
+  CANCELLED: { label: "Cancelled", tone: "neutral" },
+  REJECTED: { label: "Rejected", tone: "negative" },
+};
+
 export default function OrdersPage() {
+  const { activeWorkspace, activeUserId, hasPermission } = useQuantEdge();
+  const [orders, setOrders] = React.useState<BackendOrder[]>([]);
+  const [offline, setOffline] = React.useState(false);
   const [tab, setTab] = React.useState<OrderTab>("all");
   const [search, setSearch] = React.useState("");
 
+  const canOrder = hasPermission("paper:order");
+
+  const loadOrders = React.useCallback(async () => {
+    try {
+      const res = await quantEdgeApi.getPaperOrders();
+      setOrders(res.orders);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .getPaperOrders()
+      .then((res) => {
+        if (!active) return;
+        setOrders(res.orders);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  const handleCancel = React.useCallback(
+    async (orderId: string) => {
+      try {
+        await quantEdgeApi.cancelPaperOrder(orderId);
+        toast.success(`Cancelled paper order ${orderId}`);
+        await loadOrders();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to cancel order");
+      }
+    },
+    [loadOrders],
+  );
+
   const openOrders = React.useMemo(
-    () => ORDERS.filter((o) => o.status === "open" || o.status === "partially_filled"),
-    [],
+    () => orders.filter((o) => o.status === "OPEN" || o.status === "PARTIALLY_FILLED"),
+    [orders],
   );
   const completedOrders = React.useMemo(
-    () => ORDERS.filter((o) => o.status === "filled"),
-    [],
+    () => orders.filter((o) => o.status === "FILLED"),
+    [orders],
   );
   const cancelledOrders = React.useMemo(
-    () => ORDERS.filter((o) => o.status === "cancelled" || o.status === "rejected"),
-    [],
+    () => orders.filter((o) => o.status === "CANCELLED" || o.status === "REJECTED"),
+    [orders],
   );
 
   const filtered = React.useMemo(() => {
@@ -41,79 +99,189 @@ export default function OrdersPage() {
           ? completedOrders
           : tab === "cancelled"
             ? cancelledOrders
-            : ORDERS;
+            : orders;
     const q = search.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
       (o) =>
         o.id.toLowerCase().includes(q) ||
         o.symbol.toLowerCase().includes(q) ||
-        o.type.toLowerCase().includes(q) ||
+        o.order_type.toLowerCase().includes(q) ||
         o.side.toLowerCase().includes(q),
     );
-  }, [tab, search, openOrders, completedOrders, cancelledOrders]);
+  }, [tab, search, orders, openOrders, completedOrders, cancelledOrders]);
+
+  const columns = React.useMemo<ColumnDef<BackendOrder>[]>(
+    () => [
+      {
+        accessorKey: "id",
+        header: "Order ID",
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] font-medium text-foreground">
+            {row.original.id}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "symbol",
+        header: "Instrument",
+        cell: ({ row }) => (
+          <div>
+            <div className="font-semibold text-foreground">{row.original.symbol}</div>
+            <div className="text-[11px] text-subtle">
+              {row.original.exchange} · {row.original.strategy_id ?? "Manual"}
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "side",
+        header: "Side",
+        cell: ({ row }) => (
+          <StatusBadge
+            label={row.original.side}
+            tone={row.original.side === "BUY" ? "positive" : "negative"}
+          />
+        ),
+      },
+      {
+        accessorKey: "order_type",
+        header: "Order Type",
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground">{row.original.order_type}</span>
+        ),
+      },
+      {
+        accessorKey: "quantity",
+        header: "Filled / Qty",
+        cell: ({ row }) => (
+          <span className="num text-foreground">
+            {row.original.filled_quantity} / {row.original.quantity}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "avg_fill_price",
+        header: "Price",
+        cell: ({ row }) => {
+          const p = row.original.avg_fill_price ?? row.original.limit_price ?? row.original.stop_price;
+          return <span className="num text-foreground">{p ? formatPrice(p, "INR") : "MKT"}</span>;
+        },
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => {
+          const meta = STATUS_META[row.original.status];
+          return (
+            <div>
+              <StatusBadge label={meta.label} tone={meta.tone} dot />
+              {row.original.rejection_reason && (
+                <div className="mt-0.5 max-w-[200px] truncate text-[10px] text-negative" title={row.original.rejection_reason}>
+                  {row.original.rejection_reason}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "created_at",
+        header: "Timestamp",
+        cell: ({ row }) => <span className="num text-subtle">{formatDateTime(row.original.created_at)}</span>,
+      },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) => {
+          const isOpen = row.original.status === "OPEN" || row.original.status === "PARTIALLY_FILLED";
+          if (!isOpen || !canOrder) return null;
+          return (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-negative hover:text-negative"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleCancel(row.original.id);
+              }}
+            >
+              <XCircle className="size-3.5" />
+              Cancel
+            </Button>
+          );
+        },
+      },
+    ],
+    [canOrder, handleCancel],
+  );
 
   const handleExport = () => {
     downloadCsv(
-      "quantedge-demo-orders.csv",
+      `quantedge-orders-${activeWorkspace.id}.csv`,
       filtered.map((o) => ({
         OrderID: o.id,
-        Instrument: o.symbol,
+        Instrument: o.instrument_id,
         Side: o.side,
-        OrderType: o.type,
+        OrderType: o.order_type,
         Quantity: o.quantity,
-        Filled: o.filledQuantity,
-        Price: o.avgFillPrice ?? o.price,
+        Filled: o.filled_quantity,
+        AvgFillPrice: o.avg_fill_price ?? "",
+        LimitPrice: o.limit_price ?? "",
         Status: o.status,
-        Timestamp: o.timestamp,
+        Timestamp: o.created_at,
       })),
     );
-    toast.info("Exported read-only demo orders CSV");
+    toast.info("Exported workspace orders CSV");
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Orders"
-        description="Read-only simulated order blotter across open, completed and cancelled paper orders."
-        badge={<StatusBadge label="Read-Only Demo Data" tone="warning" dot />}
+        description={`Workspace-scoped simulated order blotter (${activeWorkspace.name}) with live status tracking and RBAC-guarded cancellation.`}
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : "Simulated Order Blotter"}
+            tone={offline ? "warning" : "brand"}
+            dot
+          />
+        }
         actions={
-          <Button variant="outline" size="sm" onClick={handleExport}>
-            <Download className="size-3.5" />
-            Export CSV
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={() => void loadOrders()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleExport} disabled={filtered.length === 0}>
+              <Download className="size-3.5" />
+              Export CSV
+            </Button>
+          </>
         }
       />
 
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-surface/60 px-3 py-2 text-xs text-muted-foreground">
-        <Info className="size-3.5 shrink-0 text-primary" />
-        <span>
-          Order placement and cancellation are intentionally disabled in Phase 1. All entries below
-          are fictional demonstration records.
-        </span>
-      </div>
-
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="All Orders" value={String(ORDERS.length)} sublabel="Simulated blotter" />
-        <MetricCard label="Open / Working" value={String(openOrders.length)} sublabel="Includes partial fills" />
-        <MetricCard label="Completed" value={String(completedOrders.length)} deltaTone="positive" />
-        <MetricCard label="Cancelled" value={String(cancelledOrders.length)} sublabel="Expired or paused" />
+        <MetricCard label="All Orders" value={String(orders.length)} sublabel={activeWorkspace.name} />
+        <MetricCard label="Open / Working" value={String(openOrders.length)} sublabel="Matchable in Execution Center" />
+        <MetricCard label="Filled" value={String(completedOrders.length)} deltaTone="positive" />
+        <MetricCard label="Cancelled / Rejected" value={String(cancelledOrders.length)} />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Tabs value={tab} onValueChange={(v) => setTab(v as OrderTab)}>
           <TabsList className="bg-surface-2">
             <TabsTrigger value="all" className="text-xs">
-              All Orders ({ORDERS.length})
+              All Orders ({orders.length})
             </TabsTrigger>
             <TabsTrigger value="open" className="text-xs">
               Open ({openOrders.length})
             </TabsTrigger>
             <TabsTrigger value="completed" className="text-xs">
-              Completed ({completedOrders.length})
+              Filled ({completedOrders.length})
             </TabsTrigger>
             <TabsTrigger value="cancelled" className="text-xs">
-              Cancelled ({cancelledOrders.length})
+              Cancelled / Rejected ({cancelledOrders.length})
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -125,7 +293,25 @@ export default function OrdersPage() {
         />
       </div>
 
-      <OrdersTable orders={filtered} />
+      {orders.length === 0 ? (
+        <EmptyState
+          title="No paper orders yet"
+          description="Submit a simulated NSE/BSE MARKET or LIMIT order in Execution Center."
+          action={
+            <Button size="sm" asChild>
+              <Link href="/execution">Open Execution Center</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable
+          columns={columns}
+          data={filtered}
+          initialSorting={[{ id: "created_at", desc: true }]}
+          emptyTitle="No matching orders"
+          emptyDescription="Adjust your tab or search filter."
+        />
+      )}
     </div>
   );
 }

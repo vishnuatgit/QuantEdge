@@ -147,7 +147,7 @@ export default function CommandCenterPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeWorkspace.id, settings.role]);
 
   const primaryWatchlist = watchlists[0];
   const simFinal = simMetrics?.final_equity ?? 1_000_000;

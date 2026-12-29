@@ -12,6 +12,7 @@ import {
   WORKSPACES,
 } from "@/data/mock/platform";
 import { STRATEGIES } from "@/data/mock/strategies";
+import { setApiAuthContext } from "@/lib/api-client";
 import type {
   AppNotification,
   AppSettings,
@@ -89,9 +90,28 @@ interface QuantEdgeContextValue {
 const QuantEdgeContext = React.createContext<QuantEdgeContextValue | null>(null);
 
 export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
-  const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string>("ws-personal");
+  const [activeWorkspaceId, _setActiveWorkspaceId] = React.useState<string>("ws-personal");
   const [experienceMode, setExperienceMode] = React.useState<"visual" | "hybrid" | "developer">("hybrid");
-  const [activeUserId, setActiveUserId] = React.useState<string>("usr-admin");
+  const [activeUserId, _setActiveUserId] = React.useState<string>("usr-admin");
+
+  // Keep module-level API auth headers synchronously aligned with current React state
+  setApiAuthContext(activeUserId, activeWorkspaceId);
+
+  const setActiveWorkspaceId = React.useCallback(
+    (id: string) => {
+      setApiAuthContext(activeUserId, id);
+      _setActiveWorkspaceId(id);
+    },
+    [activeUserId],
+  );
+
+  const setActiveUserId = React.useCallback(
+    (id: string) => {
+      setApiAuthContext(id, activeWorkspaceId);
+      _setActiveUserId(id);
+    },
+    [activeWorkspaceId],
+  );
   const [activeRoleId, setActiveRoleId] = React.useState<string>("super_admin");
   const [permissions, setPermissions] = React.useState<string[]>([
     "dashboard:read", "market_data:read", "strategy:create", "strategy:edit",

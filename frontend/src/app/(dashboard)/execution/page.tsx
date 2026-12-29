@@ -72,8 +72,8 @@ export default function ExecutionCenterPage() {
         quantEdgeApi.getPaperOrders(),
       ]);
       setAccount(acct);
-      setPositions(posRes.positions);
-      setOrders(ordRes.orders);
+      setPositions(posRes.positions as unknown as Record<string, unknown>[]);
+      setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -90,8 +90,8 @@ export default function ExecutionCenterPage() {
       .then(([acct, posRes, ordRes]) => {
         if (!active) return;
         setAccount(acct);
-        setPositions(posRes.positions);
-        setOrders(ordRes.orders);
+        setPositions(posRes.positions as unknown as Record<string, unknown>[]);
+        setOrders(ordRes.orders as unknown as Record<string, unknown>[]);
         setOffline(false);
       })
       .catch(() => {
@@ -100,7 +100,7 @@ export default function ExecutionCenterPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeWorkspace.id, activeUserId]);
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +174,21 @@ export default function ExecutionCenterPage() {
     }
   };
 
+  const handleMatchOrders = async () => {
+    setBusy(true);
+    try {
+      const res = await quantEdgeApi.matchPaperOrders({ shock_bps: 0 });
+      toast.success(
+        `Revalued ${res.positions_revalued} position(s) · ${res.matched_orders.length} order(s) matched · ${res.remaining_open_orders} still open`,
+      );
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to match open orders");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleResetAccount = async () => {
     setBusy(true);
     try {
@@ -209,6 +224,10 @@ export default function ExecutionCenterPage() {
               <RotateCcw className="size-3.5" />
               Reset ₹10L
             </Button>
+            <Button variant="outline" size="sm" onClick={() => void handleMatchOrders()} disabled={busy || offline}>
+              <Activity className="size-3.5" />
+              Match Open Orders
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
               <RefreshCw className="size-3.5" />
               Reconcile
@@ -236,7 +255,7 @@ export default function ExecutionCenterPage() {
             <DialogTitle className="text-base">Reset Simulated Paper Account?</DialogTitle>
             <DialogDescription className="text-xs">
               This clears all simulated positions, orders, executions and ledger entries for{" "}
-              <code>QE-PAPER-INR-001</code> and restores the balance to{" "}
+              <code>{account?.account_id ?? activeWorkspace.id}</code> and restores the balance to{" "}
               <strong>₹10,00,000.00 INR</strong>. This action is recorded in the audit log.
             </DialogDescription>
           </DialogHeader>

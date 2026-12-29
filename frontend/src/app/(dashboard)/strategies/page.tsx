@@ -2,15 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { FlaskConical, Plus } from "lucide-react";
+import type { ColumnDef } from "@tanstack/react-table";
+import { FlaskConical, Play, Plus, RefreshCw, ShieldCheck, Pause } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { StrategyTable } from "@/components/tables/strategy-table";
+import { StatusBadge, type StatusTone } from "@/components/shared/status-badge";
+import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,33 +30,86 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { quantEdgeApi, type BackendStrategy } from "@/lib/api-client";
 import { formatPercent, formatRatio } from "@/lib/format";
-import type { Strategy, StrategyCategory, StrategyStatus, Timeframe } from "@/types";
+
+const STATUS_TONE: Record<string, StatusTone> = {
+  draft: "neutral",
+  validated: "info",
+  backtested: "info",
+  approved: "brand",
+  paper_trading: "positive",
+  paused: "warning",
+  archived: "neutral",
+};
 
 export default function StrategyLibraryPage() {
-  const { strategies, addStrategy, updateStrategyStatus, settings } = useQuantEdge();
+  const { activeWorkspace, activeUserId, hasPermission } = useQuantEdge();
+  const [strategies, setStrategies] = React.useState<BackendStrategy[]>([]);
+  const [offline, setOffline] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [category, setCategory] = React.useState<string>("all");
   const [status, setStatus] = React.useState<string>("all");
   const [modalOpen, setModalOpen] = React.useState(false);
 
-  // Quick-create modal fields
   const [name, setName] = React.useState("");
-  const [cat, setCat] = React.useState<StrategyCategory>("Momentum");
-  const [universe, setUniverse] = React.useState("NIFTY 50 equities");
-  const [timeframe, setTimeframe] = React.useState<Timeframe>("1D");
+  const [cat, setCat] = React.useState("Momentum");
+  const [strategyKey, setStrategyKey] = React.useState("ema_crossover");
+  const [universe, setUniverse] = React.useState("NSE:RELIANCE, NSE:INFY");
+  const [timeframe, setTimeframe] = React.useState("1d");
+
+  const canCreate = hasPermission("strategy:create");
+
+  const loadStrategies = React.useCallback(async () => {
+    try {
+      const res = await quantEdgeApi.listStrategies();
+      setStrategies(res.strategies);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listStrategies()
+      .then((res) => {
+        if (!active) return;
+        setStrategies(res.strategies);
+        setOffline(false);
+      })
+      .catch(() => {
+        if (active) setOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
+
+  const handleTransition = React.useCallback(
+    async (stg: BackendStrategy, target: string) => {
+      try {
+        await quantEdgeApi.updateStrategyLifecycle(stg.id, target);
+        toast.success(`${stg.name} → ${target.replace("_", " ")}`);
+        await loadStrategies();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Lifecycle transition failed");
+      }
+    },
+    [loadStrategies],
+  );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return strategies.filter((s) => {
       if (category !== "all" && s.category !== category) return false;
-      if (status !== "all" && s.status !== status) return false;
+      if (status !== "all" && s.lifecycle_status !== status) return false;
       if (
         q &&
         !s.name.toLowerCase().includes(q) &&
-        !s.universe.toLowerCase().includes(q) &&
-        !s.category.toLowerCase().includes(q) &&
-        !s.tags.some((t) => t.toLowerCase().includes(q))
+        !s.strategy_key.toLowerCase().includes(q) &&
+        !s.category.toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -63,52 +117,166 @@ export default function StrategyLibraryPage() {
     });
   }, [strategies, search, category, status]);
 
-  const activeCount = strategies.filter((s) => s.status === "active").length;
-  const avgReturn =
-    strategies.reduce((a, s) => a + s.simulatedReturn, 0) / Math.max(strategies.length, 1);
-  const avgSharpe = strategies.reduce((a, s) => a + s.sharpe, 0) / Math.max(strategies.length, 1);
+  const columns = React.useMemo<ColumnDef<BackendStrategy>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Strategy",
+        cell: ({ row }) => (
+          <div>
+            <div className="font-semibold text-foreground">{row.original.name}</div>
+            <div className="text-[11px] text-subtle">
+              {row.original.category} · {row.original.strategy_key} ·{" "}
+              {row.original.workspace_id === "global" ? "Shared" : row.original.workspace_id}
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "universe",
+        header: "Universe",
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground">
+            {row.original.universe.slice(0, 3).join(", ")}
+            {row.original.universe.length > 3 ? ` +${row.original.universe.length - 3}` : ""}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "timeframe",
+        header: "TF",
+        cell: ({ row }) => <span className="font-mono text-xs">{row.original.timeframe}</span>,
+      },
+      {
+        accessorKey: "lifecycle_status",
+        header: "Lifecycle",
+        cell: ({ row }) => (
+          <StatusBadge
+            label={row.original.lifecycle_status.replace("_", " ").toUpperCase()}
+            tone={STATUS_TONE[row.original.lifecycle_status] ?? "neutral"}
+            dot
+          />
+        ),
+      },
+      {
+        id: "return",
+        header: "Last BT Return",
+        cell: ({ row }) => {
+          const ret = row.original.last_backtest_metrics?.total_return;
+          return ret !== undefined ? (
+            <span className={`num font-medium ${ret >= 0 ? "text-positive" : "text-negative"}`}>
+              {formatPercent(ret)}
+            </span>
+          ) : (
+            <span className="text-xs text-subtle">—</span>
+          );
+        },
+      },
+      {
+        id: "sharpe",
+        header: "Sharpe",
+        cell: ({ row }) => {
+          const sh = row.original.last_backtest_metrics?.sharpe_ratio;
+          return sh !== undefined ? (
+            <span className="num text-foreground">{formatRatio(sh)}</span>
+          ) : (
+            <span className="text-xs text-subtle">—</span>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: "Actions",
+        cell: ({ row }) => {
+          const s = row.original;
+          return (
+            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {s.lifecycle_status === "draft" && (
+                <Button variant="outline" size="xs" onClick={() => void handleTransition(s, "validated")}>
+                  Validate
+                </Button>
+              )}
+              {s.lifecycle_status === "backtested" && (
+                <Button variant="outline" size="xs" onClick={() => void handleTransition(s, "approved")}>
+                  <ShieldCheck className="size-3" />
+                  Approve
+                </Button>
+              )}
+              {(s.lifecycle_status === "approved" || s.lifecycle_status === "paused") && (
+                <Button variant="outline" size="xs" onClick={() => void handleTransition(s, "paper_trading")}>
+                  <Play className="size-3" />
+                  Deploy
+                </Button>
+              )}
+              {s.lifecycle_status === "paper_trading" && (
+                <Button variant="outline" size="xs" onClick={() => void handleTransition(s, "paused")}>
+                  <Pause className="size-3" />
+                  Pause
+                </Button>
+              )}
+              <Button variant="ghost" size="xs" asChild>
+                <Link href="/backtesting">Backtest</Link>
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [handleTransition],
+  );
 
-  const handleToggleStatus = (stg: Strategy) => {
-    const next: StrategyStatus = stg.status === "active" ? "paused" : "active";
-    updateStrategyStatus(stg.id, next);
-    toast.success(`${stg.name} marked as ${next} (demo state)`);
-  };
+  const activeCount = strategies.filter((s) => s.lifecycle_status === "paper_trading").length;
+  const approvedCount = strategies.filter((s) => s.lifecycle_status === "approved").length;
+  const backtested = strategies.filter((s) => s.last_backtest_metrics?.sharpe_ratio !== undefined);
+  const avgSharpe =
+    backtested.length > 0
+      ? backtested.reduce((a, s) => a + (s.last_backtest_metrics?.sharpe_ratio ?? 0), 0) / backtested.length
+      : 0;
 
-  const handleQuickCreate = (e: React.FormEvent) => {
+  const handleQuickCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    addStrategy({
-      name: name.trim(),
-      category: cat,
-      description: `Prototype systematic ${cat.toLowerCase()} strategy on ${universe}.`,
-      universe,
-      symbols: ["RELIANCE", "INFY"],
-      timeframe,
-      status: "draft",
-      health: "idle",
-      simulatedReturn: 0.142,
-      sharpe: 1.15,
-      maxDrawdown: -0.095,
-      winRate: 0.52,
-      totalTrades: 64,
-      signalsToday: 0,
-      author: settings.displayName,
-      tags: [cat.toLowerCase(), timeframe],
-    });
-    toast.success(`Added "${name.trim()}" to Strategy Library`);
-    setName("");
-    setModalOpen(false);
+    try {
+      await quantEdgeApi.createStrategy({
+        name: name.trim(),
+        strategy_key: strategyKey,
+        category: cat,
+        description: `Systematic ${cat.toLowerCase()} strategy created in ${activeWorkspace.name}.`,
+        exchange: "NSE",
+        universe: universe
+          .split(",")
+          .map((u) => u.trim())
+          .filter(Boolean),
+        timeframe,
+      });
+      toast.success(`Created "${name.trim()}" in workspace ${activeWorkspace.name}`);
+      setName("");
+      setModalOpen(false);
+      await loadStrategies();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create strategy");
+    }
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Strategy Library"
-        description="Catalogue of systematic trading strategies with simulated historical metrics and status controls."
-        badge={<StatusBadge label="Simulated Performance" tone="warning" dot />}
+        description={`Workspace-isolated strategies plus shared built-in templates with server-enforced lifecycle governance (${activeWorkspace.name}).`}
+        badge={
+          <StatusBadge
+            label={offline ? "Backend Offline" : "Backend-Synced · RBAC Guarded"}
+            tone={offline ? "warning" : "brand"}
+            dot
+          />
+        }
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setModalOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => void loadStrategies()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setModalOpen(true)} disabled={!canCreate}>
               <Plus className="size-3.5" />
               Quick Add
             </Button>
@@ -123,26 +291,16 @@ export default function StrategyLibraryPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard label="Total Strategies" value={String(strategies.length)} sublabel="In workspace" />
-        <MetricCard
-          label="Active (Paper)"
-          value={String(activeCount)}
-          delta={`${strategies.length - activeCount} paused / draft`}
-          deltaTone="positive"
-        />
-        <MetricCard
-          label="Avg. Simulated Return"
-          value={formatPercent(avgReturn)}
-          delta="Historical demo"
-          deltaTone={avgReturn >= 0 ? "positive" : "negative"}
-        />
-        <MetricCard label="Avg. Sharpe Ratio" value={formatRatio(avgSharpe)} sublabel="Simulated" />
+        <MetricCard label="Total Strategies" value={String(strategies.length)} sublabel={activeWorkspace.name} />
+        <MetricCard label="Paper Trading" value={String(activeCount)} deltaTone="positive" sublabel="Deployed live-paper" />
+        <MetricCard label="Approved Ready" value={String(approvedCount)} sublabel="Ready for deployment" />
+        <MetricCard label="Avg Backtested Sharpe" value={backtested.length ? formatRatio(avgSharpe) : "—"} sublabel={`${backtested.length} backtested`} />
       </div>
 
       <FilterBar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search strategies, universes, tags..."
+        placeholder="Search strategies, keys or categories..."
       >
         <Select value={category} onValueChange={setCategory}>
           <SelectTrigger className="h-8 w-44 bg-surface-2 text-xs">
@@ -150,37 +308,42 @@ export default function StrategyLibraryPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Categories</SelectItem>
-            <SelectItem value="Momentum">Momentum</SelectItem>
-            <SelectItem value="Mean Reversion">Mean Reversion</SelectItem>
             <SelectItem value="Trend Following">Trend Following</SelectItem>
-            <SelectItem value="Volatility">Volatility</SelectItem>
-            <SelectItem value="Statistical Arbitrage">Statistical Arbitrage</SelectItem>
-            <SelectItem value="Rotation">Rotation</SelectItem>
+            <SelectItem value="Mean Reversion">Mean Reversion</SelectItem>
+            <SelectItem value="Momentum">Momentum</SelectItem>
+            <SelectItem value="Breakout">Breakout</SelectItem>
           </SelectContent>
         </Select>
 
         <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="h-8 w-36 bg-surface-2 text-xs">
-            <SelectValue placeholder="Status" />
+          <SelectTrigger className="h-8 w-40 bg-surface-2 text-xs">
+            <SelectValue placeholder="Lifecycle" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="paused">Paused</SelectItem>
-            <SelectItem value="backtesting">Backtesting</SelectItem>
+            <SelectItem value="all">All Lifecycle</SelectItem>
             <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="validated">Validated</SelectItem>
+            <SelectItem value="backtested">Backtested</SelectItem>
+            <SelectItem value="approved">Approved</SelectItem>
+            <SelectItem value="paper_trading">Paper Trading</SelectItem>
+            <SelectItem value="paused">Paused</SelectItem>
           </SelectContent>
         </Select>
       </FilterBar>
 
-      <StrategyTable strategies={filtered} onToggleStatus={handleToggleStatus} />
+      <DataTable
+        columns={columns}
+        data={filtered}
+        emptyTitle="No matching strategies"
+        emptyDescription="Create a strategy in Strategy Lab or adjust your filters."
+      />
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="border-border bg-surface sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base">Quick Add Strategy</DialogTitle>
             <DialogDescription className="text-xs">
-              Create a draft strategy stub in local state. Use Strategy Lab for full rule building.
+              Persists a draft strategy in <strong>{activeWorkspace.name}</strong> via the FastAPI backend.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleQuickCreate} className="space-y-3">
@@ -189,15 +352,30 @@ export default function StrategyLibraryPage() {
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Dual Momentum ETF"
+                placeholder="e.g. Dual EMA Swing"
                 className="h-8 bg-surface-2 text-xs"
                 required
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1.5">
+                <Label className="text-xs">Engine Key</Label>
+                <Select value={strategyKey} onValueChange={setStrategyKey}>
+                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ema_crossover">EMA Crossover</SelectItem>
+                    <SelectItem value="rsi_mean_reversion">RSI Mean Reversion</SelectItem>
+                    <SelectItem value="bollinger_reversal">Bollinger Reversal</SelectItem>
+                    <SelectItem value="macd_momentum">MACD Momentum</SelectItem>
+                    <SelectItem value="donchian_breakout">Donchian Breakout</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">Category</Label>
-                <Select value={cat} onValueChange={(v) => setCat(v as StrategyCategory)}>
+                <Select value={cat} onValueChange={setCat}>
                   <SelectTrigger className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -205,35 +383,33 @@ export default function StrategyLibraryPage() {
                     <SelectItem value="Momentum">Momentum</SelectItem>
                     <SelectItem value="Mean Reversion">Mean Reversion</SelectItem>
                     <SelectItem value="Trend Following">Trend Following</SelectItem>
-                    <SelectItem value="Volatility">Volatility</SelectItem>
-                    <SelectItem value="Statistical Arbitrage">Statistical Arbitrage</SelectItem>
-                    <SelectItem value="Rotation">Rotation</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Timeframe</Label>
-                <Select value={timeframe} onValueChange={(v) => setTimeframe(v as Timeframe)}>
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(["15m", "1H", "4H", "1D", "1W"] as Timeframe[]).map((tf) => (
-                      <SelectItem key={tf} value={tf}>
-                        {tf}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="Breakout">Breakout</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Instrument Universe</Label>
-              <Input
-                value={universe}
-                onChange={(e) => setUniverse(e.target.value)}
-                className="h-8 bg-surface-2 text-xs"
-              />
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Universe (NSE IDs)</Label>
+                <Input
+                  value={universe}
+                  onChange={(e) => setUniverse(e.target.value)}
+                  className="h-8 bg-surface-2 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Timeframe</Label>
+                <Select value={timeframe} onValueChange={setTimeframe}>
+                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1d">1d</SelectItem>
+                    <SelectItem value="1h">1h</SelectItem>
+                    <SelectItem value="15m">15m</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>

@@ -254,8 +254,12 @@ DEFAULT_STRATEGIES: list[dict] = [
 def seed_default_strategies(db: Session) -> int:
     added = 0
     for item in DEFAULT_STRATEGIES:
-        if db.get(StrategyModel, item["id"]) is None:
-            db.add(StrategyModel(**item))
+        existing = db.get(StrategyModel, item["id"])
+        if existing is None:
+            db.add(StrategyModel(**item, workspace_id="global"))
+            added += 1
+        elif existing.workspace_id != "global":
+            existing.workspace_id = "global"
             added += 1
     if added:
         db.commit()

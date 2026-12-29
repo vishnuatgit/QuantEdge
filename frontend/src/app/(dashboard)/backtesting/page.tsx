@@ -58,7 +58,8 @@ const INSTRUMENT_CHOICES = [
 ];
 
 function BacktestingContent() {
-  const { experienceMode } = useQuantEdge();
+  const { experienceMode, activeWorkspace, activeUserId } = useQuantEdge();
+  const [strategyOptions, setStrategyOptions] = React.useState(STRATEGY_CHOICES);
   const [strategyId, setStrategyId] = React.useState(STRATEGY_CHOICES[0].id);
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [providerId, setProviderId] = React.useState("quantedge_sample");
@@ -84,7 +85,7 @@ function BacktestingContent() {
   const executeBacktest = React.useCallback(async () => {
     setRunning(true);
     setErrorMsg(null);
-    const stg = STRATEGY_CHOICES.find((s) => s.id === strategyId) ?? STRATEGY_CHOICES[0];
+    const stg = strategyOptions.find((s) => s.id === strategyId) ?? strategyOptions[0];
     try {
       const res = await quantEdgeApi.runBacktest({
         strategy_id: stg.id,
@@ -108,7 +109,29 @@ function BacktestingContent() {
     } finally {
       setRunning(false);
     }
-  }, [strategyId, instrumentId, providerId, timeframe, startDate, endDate, startingCapital, slippageBps]);
+  }, [strategyOptions, strategyId, instrumentId, providerId, timeframe, startDate, endDate, startingCapital, slippageBps]);
+
+  React.useEffect(() => {
+    let active = true;
+    quantEdgeApi
+      .listStrategies()
+      .then((res) => {
+        if (!active || !res.strategies.length) return;
+        setStrategyOptions(
+          res.strategies.map((s) => ({
+            id: s.id,
+            key: s.strategy_key,
+            label: s.name,
+          })),
+        );
+      })
+      .catch(() => {
+        // Keep built-in fallback list when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace.id, activeUserId]);
 
   React.useEffect(() => {
     let active = true;
@@ -218,7 +241,7 @@ function BacktestingContent() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {STRATEGY_CHOICES.map((s) => (
+                {strategyOptions.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
                     {s.label}
                   </SelectItem>

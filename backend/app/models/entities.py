@@ -161,6 +161,7 @@ class StrategyModel(Base):
     __tablename__ = "strategies"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     strategy_key: Mapped[str] = mapped_column(String(48), nullable=False)
     # ema_crossover, rsi_mean_reversion, bollinger_reversal, macd_momentum, donchian_breakout, visual_custom
@@ -252,6 +253,7 @@ class BacktestRunModel(Base):
     __tablename__ = "backtest_runs"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
     strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
     strategy_name: Mapped[str] = mapped_column(String(120), nullable=False)
     instrument_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -276,6 +278,7 @@ class JournalEntryModel(Base):
     __tablename__ = "journal_entries"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ws-personal", index=True)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     symbol: Mapped[str] = mapped_column(String(48), nullable=False)
     strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)

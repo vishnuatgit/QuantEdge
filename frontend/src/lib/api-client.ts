@@ -17,10 +17,24 @@ export class ApiError extends Error {
   }
 }
 
+let _authUserId = "usr-admin";
+let _authWorkspaceId = "ws-personal";
+
+export function setApiAuthContext(userId: string, workspaceId: string): void {
+  _authUserId = userId || "usr-admin";
+  _authWorkspaceId = workspaceId || "ws-personal";
+}
+
+export function getApiAuthContext(): { userId: string; workspaceId: string } {
+  return { userId: _authUserId, workspaceId: _authWorkspaceId };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
+      "X-User-Id": _authUserId,
+      "X-Workspace-Id": _authWorkspaceId,
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers ?? {}),
     },
@@ -164,11 +178,110 @@ export interface BackendExperimentSummary {
   created_at: string;
 }
 
+export interface BackendStrategy {
+  id: string;
+  workspace_id: string;
+  name: string;
+  strategy_key: string;
+  category: string;
+  description: string;
+  exchange: string;
+  universe: string[];
+  timeframe: string;
+  parameters: Record<string, unknown>;
+  entry_rules: Record<string, unknown>[];
+  exit_rules: Record<string, unknown>[];
+  stop_loss_pct: number;
+  take_profit_pct: number;
+  risk_per_trade_pct: number;
+  max_positions: number;
+  lifecycle_status: string;
+  last_backtest_metrics: Record<string, number> | null;
+  updated_at: string | null;
+}
+
+export interface BackendPosition {
+  id: number;
+  instrument_id: string;
+  symbol: string;
+  exchange: string;
+  quantity: number;
+  avg_entry_price: number;
+  last_price: number;
+  market_value: number;
+  cost_basis: number;
+  unrealized_pnl: number;
+  return_pct: number;
+  realized_pnl: number;
+  strategy_id: string | null;
+}
+
+export interface BackendOrder {
+  id: string;
+  instrument_id: string;
+  symbol: string;
+  exchange: string;
+  side: "BUY" | "SELL";
+  order_type: "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
+  quantity: number;
+  filled_quantity: number;
+  limit_price: number | null;
+  stop_price: number | null;
+  avg_fill_price: number | null;
+  status: "OPEN" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "REJECTED";
+  rejection_reason: string | null;
+  strategy_id: string | null;
+  data_source_type: string;
+  created_at: string;
+}
+
+export interface BackendRiskAnalytics {
+  account_id: string;
+  currency: string;
+  exposure_pct: number;
+  concentration_hhi: number;
+  top3_weight_pct: number;
+  annualized_volatility: number;
+  max_drawdown: number;
+  sharpe_ratio: number;
+  daily_var_95_pct: number;
+  daily_var_95_inr: number;
+  daily_cvar_95_pct: number;
+  daily_cvar_95_inr: number;
+  positions_concentration: { symbol: string; weight_pct: number }[];
+  correlation: { symbols: string[]; matrix: number[][] };
+  risk_limits: PaperAccountSnapshot["risk_limits"];
+}
+
+export interface BackendJournalEntry {
+  id: string;
+  workspace_id: string;
+  title: string;
+  symbol: string;
+  strategy_id: string;
+  side: "BUY" | "SELL";
+  entry_date: string;
+  exit_date: string | null;
+  entry_price: number;
+  exit_price: number | null;
+  quantity: number;
+  outcome: "win" | "loss" | "breakeven" | "open";
+  pnl: number | null;
+  tags: string[];
+  notes: string;
+  lessons: string;
+  rating: number;
+  created_at: string;
+}
+
 export const quantEdgeApi = {
   health: () => request<{ status: string; service: string; currency: string; timezone: string }>("/health"),
   getPaperAccount: () => request<PaperAccountSnapshot>("/paper/account"),
-  getPaperPositions: () => request<{ positions: Record<string, unknown>[] }>("/paper/positions"),
-  getPaperOrders: () => request<{ orders: Record<string, unknown>[] }>("/paper/orders"),
+  getPaperLedger: (limit = 100) =>
+    request<{ account_id: string; entries: Record<string, unknown>[] }>(`/paper/ledger?limit=${limit}`),
+  getPaperPositions: () => request<{ positions: BackendPosition[] }>("/paper/positions"),
+  getPaperOrders: () => request<{ orders: BackendOrder[] }>("/paper/orders"),
+  getPaperExecutions: () => request<{ executions: Record<string, unknown>[] }>("/paper/executions"),
   placePaperOrder: (body: {
     instrument_id: string;
     side: "BUY" | "SELL";
@@ -181,13 +294,46 @@ export const quantEdgeApi = {
   }) => request<Record<string, unknown>>("/paper/orders", { method: "POST", body: JSON.stringify(body) }),
   cancelPaperOrder: (orderId: string) =>
     request<{ id: string; status: string }>(`/paper/orders/${encodeURIComponent(orderId)}`, { method: "DELETE" }),
+  matchPaperOrders: (body?: { provider_id?: string; shock_bps?: number; price_overrides?: Record<string, number> }) =>
+    request<{
+      account_id: string;
+      positions_revalued: number;
+      matched_orders: Record<string, unknown>[];
+      remaining_open_orders: number;
+      account: PaperAccountSnapshot;
+    }>("/paper/match-orders", { method: "POST", body: JSON.stringify(body ?? {}) }),
   evaluateStrategies: () =>
     request<{ evaluated_strategies: number; executed_orders: Record<string, unknown>[] }>(
       "/paper/evaluate-strategies",
       { method: "POST" },
     ),
-  updateRiskConfig: (body: { kill_switch_active?: boolean; daily_loss_limit_inr?: number }) =>
-    request<PaperAccountSnapshot>("/risk/config", { method: "PATCH", body: JSON.stringify(body) }),
+  getRiskAnalytics: (providerId = "quantedge_sample") =>
+    request<BackendRiskAnalytics>(`/risk/analytics?provider_id=${encodeURIComponent(providerId)}`),
+  updateRiskConfig: (body: {
+    kill_switch_active?: boolean;
+    daily_loss_limit_inr?: number;
+    risk_per_trade_pct?: number;
+    max_open_positions?: number;
+    max_portfolio_exposure_pct?: number;
+  }) => request<PaperAccountSnapshot>("/risk/config", { method: "PATCH", body: JSON.stringify(body) }),
+  listStrategies: () => request<{ strategies: BackendStrategy[] }>("/strategies"),
+  createStrategy: (body: Record<string, unknown>) =>
+    request<BackendStrategy>("/strategies", { method: "POST", body: JSON.stringify(body) }),
+  updateStrategyLifecycle: (strategyId: string, targetStatus: string) =>
+    request<BackendStrategy>(`/strategies/${encodeURIComponent(strategyId)}/lifecycle`, {
+      method: "PATCH",
+      body: JSON.stringify({ target_status: targetStatus }),
+    }),
+  listJournal: () => request<{ entries: BackendJournalEntry[] }>("/journal"),
+  createJournalEntry: (body: Record<string, unknown>) =>
+    request<{ id: string; title: string; created_at: string }>("/journal", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteJournalEntry: (entryId: string) =>
+    request<{ id: string; deleted: boolean }>(`/journal/${encodeURIComponent(entryId)}`, {
+      method: "DELETE",
+    }),
   getProviders: () => request<{ providers: BackendProviderMeta[] }>("/market-data/providers"),
   importCsv: (instrumentId: string, timeframe: string, file: File) => {
     const fd = new FormData();
