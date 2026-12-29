@@ -13,7 +13,6 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { quantEdgeApi } from "@/lib/api-client";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -173,7 +172,7 @@ export default function MarketsPage() {
         actions={
           <div className="flex items-center gap-2">
             <Select value={providerId} onValueChange={setProviderId}>
-              <SelectTrigger className="h-8 w-52 bg-surface-2 text-xs">
+              <SelectTrigger aria-label="Market data provider" className="h-8 w-52 bg-surface-2 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -190,14 +189,35 @@ export default function MarketsPage() {
         }
       />
 
-      <Tabs value={typeFilter} onValueChange={(v) => setTypeFilter(v as typeof typeFilter)}>
-        <TabsList className="bg-surface-2">
-          <TabsTrigger value="EQUITY" className="text-xs">NSE / BSE Equities</TabsTrigger>
-          <TabsTrigger value="INDEX" className="text-xs">Indian Indices</TabsTrigger>
-          <TabsTrigger value="DERIV" className="text-xs">F&amp;O Contracts</TabsTrigger>
-          <TabsTrigger value="ALL" className="text-xs">All ({instruments.length})</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div
+        role="group"
+        aria-label="Instrument type filter"
+        className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-2 p-1"
+      >
+        {(
+          [
+            { id: "EQUITY", label: "NSE / BSE Equities" },
+            { id: "INDEX", label: "Indian Indices" },
+            { id: "DERIV", label: "F&O Contracts" },
+            { id: "ALL", label: `All (${instruments.length})` },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={typeFilter === item.id}
+            onClick={() => setTypeFilter(item.id)}
+            className={cn(
+              "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+              typeFilter === item.id
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
       <FilterBar search={search} onSearchChange={setSearch} placeholder="Search symbol, name or exchange token..." />
 

@@ -188,7 +188,7 @@ export default function SettingsPage() {
                       toast.success(`Switched accent to ${v}`);
                     }}
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger aria-label="Primary accent color" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -206,7 +206,7 @@ export default function SettingsPage() {
                       updateSettings({ density: v as "comfortable" | "compact" })
                     }
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger aria-label="Table and panel density" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -262,7 +262,7 @@ export default function SettingsPage() {
                       updateDashboardSettings({ defaultPeriod: v as ChartPeriod })
                     }
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger aria-label="Default equity curve period" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -386,7 +386,7 @@ export default function SettingsPage() {
                   value={settings.numberLocale}
                   onValueChange={(v) => updateSettings({ numberLocale: v as NumberLocale })}
                 >
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger aria-label="Number format locale" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -402,7 +402,7 @@ export default function SettingsPage() {
                   value={settings.timezone}
                   onValueChange={(v) => updateSettings({ timezone: v as TimezoneOption })}
                 >
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger aria-label="Timezone" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

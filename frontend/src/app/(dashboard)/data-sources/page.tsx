@@ -460,7 +460,7 @@ export default function DataSourcesPage() {
             <div className="space-y-1">
               <Label className="text-xs">Instrument</Label>
               <Select value={instrumentId} onValueChange={setInstrumentId}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                <SelectTrigger aria-label="CSV import instrument" className="h-8 bg-surface-2 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -477,7 +477,7 @@ export default function DataSourcesPage() {
             <div className="space-y-1">
               <Label className="text-xs">Timeframe</Label>
               <Select value={timeframe} onValueChange={setTimeframe}>
-                <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                <SelectTrigger aria-label="CSV import timeframe" className="h-8 bg-surface-2 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

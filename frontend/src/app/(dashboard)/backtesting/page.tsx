@@ -300,7 +300,7 @@ function BacktestingContent() {
           <div className="space-y-1.5">
             <Label className="text-xs">Strategy</Label>
             <Select value={strategyId} onValueChange={setStrategyId}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs">
+              <SelectTrigger aria-label="Backtest strategy" className="h-8 bg-surface-2 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -316,7 +316,7 @@ function BacktestingContent() {
           <div className="space-y-1.5">
             <Label className="text-xs">Instrument (NSE / BSE)</Label>
             <Select value={instrumentId} onValueChange={setInstrumentId}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs">
+              <SelectTrigger aria-label="Backtest instrument" className="h-8 bg-surface-2 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -332,7 +332,7 @@ function BacktestingContent() {
           <div className="space-y-1.5">
             <Label className="text-xs">Data Provider</Label>
             <Select value={providerId} onValueChange={setProviderId}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs">
+              <SelectTrigger aria-label="Backtest data provider" className="h-8 bg-surface-2 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -390,7 +390,7 @@ function BacktestingContent() {
           <div className="space-y-1.5">
             <Label className="text-xs">Timeframe</Label>
             <Select value={timeframe} onValueChange={setTimeframe}>
-              <SelectTrigger className="h-8 bg-surface-2 text-xs">
+              <SelectTrigger aria-label="Backtest timeframe" className="h-8 bg-surface-2 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

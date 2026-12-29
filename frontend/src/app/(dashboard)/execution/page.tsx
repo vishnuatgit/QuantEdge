@@ -612,7 +612,7 @@ export default function ExecutionCenterPage() {
                   )}
                 </div>
                 <Select value={instrumentId} onValueChange={setInstrumentId}>
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger aria-label="Order instrument" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -659,7 +659,7 @@ export default function ExecutionCenterPage() {
                       }
                     }}
                   >
-                    <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                    <SelectTrigger aria-label="Order type" className="h-8 bg-surface-2 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
