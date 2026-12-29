@@ -1,4 +1,4 @@
-> **Note:** The active compressed 7-day sprint plan is now maintained in [ONE_WEEK_PRODUCTION_ROADMAP.md](./ONE_WEEK_PRODUCTION_ROADMAP.md). This 30-day document is kept as a reference.
+> **Archived Reference:** All core production milestones were compressed and **completed on 2026-12-29** (project started 2026-12-28). See [ONE_WEEK_PRODUCTION_ROADMAP.md](./ONE_WEEK_PRODUCTION_ROADMAP.md) for the exact commit-linked completion log — zero pending items remain in the active sprint.
 
 # QuantEdge — 100% Free & Open-Source 1-Month Production Roadmap ($0 Stack)
 

@@ -432,9 +432,9 @@ export default function SettingsPage() {
               {[
                 { label: "Version", val: APP_VERSION },
                 { label: "Build Phase", val: APP_PHASE },
-                { label: "Demo Snapshot Date", val: DEMO_AS_OF_LABEL },
-                { label: "Stack", val: "Next.js · TypeScript · Tailwind · shadcn/ui · Recharts" },
-                { label: "Execution Engine", val: "Disabled (Frontend Prototype Only)" },
+                { label: "Release Date", val: DEMO_AS_OF_LABEL },
+                { label: "Stack", val: "Next.js 16 · FastAPI · SQLAlchemy/Alembic · TimescaleDB · Redis OSS" },
+                { label: "Execution Engine", val: "Simulated ₹10L Paper Engine + Autonomous Worker (No Live Brokerage)" },
                 { label: "Repository", val: "github.com/vishnuatgit/QuantEdge" },
               ].map((item) => (
                 <div
