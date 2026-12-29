@@ -4,13 +4,14 @@ from decimal import Decimal
 import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.accounting.ledger import compute_account_snapshot, get_workspace_account
 from app.backtesting.engine import BacktestParameters, run_backtest, run_portfolio_backtest
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
-from app.core.database import get_db
+from app.core.config import get_settings
+from app.core.database import get_db, get_schema_revision
 from app.execution.paper_engine import (
     cancel_paper_order,
     evaluate_deployed_strategies,
@@ -208,13 +209,19 @@ class JournalCreateRequest(BaseModel):
 
 
 @router.get("/health")
-def health_check():
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    bind = db.get_bind()
+    settings = get_settings()
     return {
         "status": "ok",
         "service": "QuantEdge Backend API",
         "currency": "INR",
         "timezone": "Asia/Kolkata",
         "account_mode": "SIMULATED_PAPER_ONLY",
+        "db_dialect": bind.dialect.name if bind is not None else "unknown",
+        "schema_revision": get_schema_revision(db),
+        "app_env": settings.app_env,
     }
 
 

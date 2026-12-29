@@ -1,3 +1,5 @@
+> **Note:** The active compressed 7-day sprint plan is now maintained in [ONE_WEEK_PRODUCTION_ROADMAP.md](./ONE_WEEK_PRODUCTION_ROADMAP.md). This 30-day document is kept as a reference.
+
 # QuantEdge — 100% Free & Open-Source 1-Month Production Roadmap ($0 Stack)
 
 Every tool, library, database, monitoring component, and data source in this 30-day plan is **100% free and open-source ($0/month software cost)**.

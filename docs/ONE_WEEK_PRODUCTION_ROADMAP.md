@@ -1,0 +1,45 @@
+# QuantEdge — 100% Free & Open-Source 1-Week Production Roadmap ($0 Stack)
+
+Every tool, library, database, monitoring component, and data source in this compressed 7-day sprint is **100% free and open-source ($0/month software cost)**.
+
+---
+
+## 7-Day Production Sprint
+
+- **Day 1 ✅ DONE — Real Auth, Sessions, OWASP Middleware & `/login` UI (`c0a020d`)**
+  - Python stdlib `hashlib.scrypt` salted password hashing, RFC 7519 HS256 JWT access tokens, `HttpOnly` rotating SHA-256 hashed refresh cookies (`refresh_tokens`), `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/sessions`, `/auth/sessions/revoke-all`.
+  - `ALLOW_DEMO_HEADER_AUTH=false` strict production switch, sliding-window rate limiter (`HTTP 429` + `Retry-After`), OWASP response headers, standalone `/login` UI, and `UserMenu` auth badge.
+
+- **Day 2 ✅ DONE — Alembic Migrations, PostgreSQL/TimescaleDB & Prod Security Hardening**
+  - Add `alembic` (MIT) and `psycopg[binary]` (LGPL) with baseline migration `0001_initial_schema` covering all 21 ORM tables plus `0002_timescaledb_hypertable` converting `historical_candles` to a TimescaleDB hypertable (with composite PK `(id, timestamp)` and clean SQLite / plain-PostgreSQL fallback).
+  - Add `schema_revision`, `db_dialect`, and `app_env` readiness reporting to `GET /api/v1/health`.
+  - Add CSRF `Origin` verification middleware (plus `Referer` check on cookie auth endpoints), fail-fast `validate_production_safety()` startup guard, and zero-dep `scripts/generate_prod_env.py` secret generator.
+  - Harden `backend.Dockerfile` (auto-run `alembic upgrade head`), add backend healthcheck to `docker-compose.yml`, and add `docker-compose.prod.yml` enforcing strict production flags.
+
+- **Day 3 — Active Session Management UI & Ledger Statement Export**
+  - Add an **Active Sessions & Security** tab inside `/settings` wired to `/auth/sessions`, `/auth/sessions/revoke-all`, and password change.
+  - Add downloadable CSV paper-account ledger and trade history statements (stdlib, $0).
+
+- **Day 4 — Legal Free Indian EOD Data Pipeline & NSE/BSE Exchange Calendar**
+  - Build a validated official **NSE/BSE publicly downloadable EOD Bhavcopy CSV** importer + reusable corporate-action (split/bonus) adjuster with unit tests.
+  - Bundle a static `Asia/Kolkata` NSE/BSE trading holiday calendar and `09:15–15:30 IST` session gate.
+
+- **Day 5 — Background Paper-Trading Worker & Hardened Python Sandbox**
+  - Add a free Redis-coordinated background worker loop to automatically match open `LIMIT`/`STOP`/`STOP_LIMIT` orders, mark positions to market, and run deployed paper strategies independently of the UI.
+  - Harden the Python strategy sandbox (stricter AST/import guards + optional ephemeral Docker/Podman `--network=none --memory=256m --read-only` runner with subprocess fallback).
+
+- **Day 6 — Free CI/CD, E2E/A11y Tests & Lightweight Observability**
+  - Add GitHub Actions CI (free for public repos): `pytest`, `tsc --noEmit`, `eslint`, `next build`, plus Playwright smoke & `@axe-core/playwright` WCAG 2.2 AA audit.
+  - Add structured JSON logging and a Prometheus-compatible `/metrics` endpoint.
+
+- **Day 7 — Zero-Cost Production Packaging & Launch Verification**
+  - Finalize multi-stage non-root production Dockerfiles and verify full production boot.
+  - Document exact **$0 deployment** options: **Vercel Hobby / Cloudflare Pages** (frontend) + **Oracle Always Free ARM VM / Render / self-hosted Docker Compose behind Cloudflare Tunnel** (backend + DB).
+
+---
+
+## Deferred Post-Week 1 (Optional Enhancements)
+
+- **Grafana OSS + GlitchTip Dashboards:** Week 1 ships structured JSON logs and `/metrics`; add full visualization dashboards and error-tracking UI later as needed.
+- **Distributed Multi-Node Celery Cluster:** A single Redis-coordinated background worker handles paper trading cleanly for Week 1; scale to distributed workers only when multi-tenant load requires it.
+- **Licensed Real-Time Market Data Vendors:** Optional paid NSE/BSE/TrueData live feeds remain decoupled behind the existing `MarketDataProvider` interface.

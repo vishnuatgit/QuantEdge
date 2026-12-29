@@ -5,6 +5,9 @@ from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEV_JWT_SECRET_DEFAULT = "quantedge-dev-secret-change-in-production-min-32-chars"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -28,7 +31,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # Free, self-hosted authentication & session security (stdlib scrypt + HS256 JWT)
-    jwt_secret_key: str = "quantedge-dev-secret-change-in-production-min-32-chars"
+    jwt_secret_key: str = DEV_JWT_SECRET_DEFAULT
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
     # Set ALLOW_DEMO_HEADER_AUTH=false in production to strictly require Bearer JWT
@@ -36,6 +39,8 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 25
     # Set COOKIE_SECURE=true behind HTTPS in production
     cookie_secure: bool = False
+    # Block cross-origin state-changing requests via Origin/Referer policy
+    csrf_protect_origins: bool = True
 
     # Authorized market data credentials (must be supplied via environment)
     truedata_api_key: str = ""
@@ -47,6 +52,21 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def validate_production_safety(self) -> list[str]:
+        """Return blocking configuration errors when APP_ENV=production."""
+        if self.app_env.lower() != "production":
+            return []
+        errors: list[str] = []
+        if self.jwt_secret_key == DEV_JWT_SECRET_DEFAULT or len(self.jwt_secret_key.strip()) < 32:
+            errors.append(
+                "JWT_SECRET_KEY must be replaced with a random secret of at least 32 characters"
+            )
+        if self.allow_demo_header_auth:
+            errors.append("ALLOW_DEMO_HEADER_AUTH must be false in production")
+        if not self.cookie_secure:
+            errors.append("COOKIE_SECURE must be true in production")
+        return errors
 
 
 @lru_cache

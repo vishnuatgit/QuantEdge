@@ -1,7 +1,8 @@
 """SQLAlchemy database engine, session factory and declarative Base."""
 
 from collections.abc import Generator
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -71,6 +72,25 @@ def init_db(target_engine=None) -> None:
     eng = target_engine or engine
     Base.metadata.create_all(bind=eng)
     _migrate_sqlite_columns(eng)
+
+
+def get_schema_revision(db_or_engine) -> str | None:
+    """Return the active Alembic schema revision, or None if alembic_version is absent."""
+    try:
+        if isinstance(db_or_engine, Session):
+            conn = db_or_engine.connection()
+            if not inspect(conn).has_table("alembic_version"):
+                return None
+            row = conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).first()
+            return str(row[0]) if row and row[0] else None
+        target = db_or_engine
+        if not inspect(target).has_table("alembic_version"):
+            return None
+        with target.connect() as conn:
+            row = conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).first()
+            return str(row[0]) if row and row[0] else None
+    except SQLAlchemyError:
+        return None
 
 
 def get_db() -> Generator[Session, None, None]:

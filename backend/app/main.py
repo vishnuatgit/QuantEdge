@@ -18,6 +18,9 @@ from app.strategies.engine import seed_default_strategies
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    safety_errors = get_settings().validate_production_safety()
+    if safety_errors:
+        raise RuntimeError("Unsafe production configuration: " + "; ".join(safety_errors))
     init_db()
     with SessionLocal() as db:
         seed_instruments(db)
