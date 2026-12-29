@@ -38,6 +38,7 @@ interface QuoteRow {
   last_price: number;
   change_pct: number;
   volume: number;
+  source?: string;
 }
 
 const AVAILABLE_SYMBOLS = [
@@ -79,10 +80,43 @@ export default function WatchlistsPage() {
       setWatchlists(res.watchlists);
       const allSyms = [...new Set(res.watchlists.flatMap((w) => w.symbols))];
       if (allSyms.length > 0) {
-        const qRes = await quantEdgeApi.getQuotes(allSyms, "quantedge_sample");
+        const [qRes, pulseRes] = await Promise.all([
+          quantEdgeApi.getQuotes(allSyms, "quantedge_sample").catch(() => ({ quotes: [] })),
+          quantEdgeApi.getNseMarketPulse().catch(() => null),
+        ]);
         const map: Record<string, QuoteRow> = {};
         for (const q of qRes.quotes as unknown as QuoteRow[]) {
           map[q.instrument_id] = q;
+        }
+        if (pulseRes) {
+          for (const m of [...pulseRes.top_gainers, ...pulseRes.top_losers]) {
+            const id = `NSE:${m.symbol}`;
+            if (!map[id]) {
+              map[id] = {
+                instrument_id: id,
+                symbol: m.symbol,
+                exchange: "NSE",
+                last_price: m.ltp,
+                change_pct: m.change_pct / 100,
+                volume: m.volume,
+                source: "CSV",
+              };
+            }
+          }
+          for (const h of [...pulseRes.week52_highs, ...pulseRes.week52_lows]) {
+            const id = `NSE:${h.symbol}`;
+            if (!map[id]) {
+              map[id] = {
+                instrument_id: id,
+                symbol: h.symbol,
+                exchange: "NSE",
+                last_price: h.ltp,
+                change_pct: h.change_pct / 100,
+                volume: 0,
+                source: "CSV",
+              };
+            }
+          }
         }
         setQuotes(map);
       }
@@ -104,11 +138,44 @@ export default function WatchlistsPage() {
         );
         const allSyms = [...new Set(res.watchlists.flatMap((w) => w.symbols))];
         if (allSyms.length > 0) {
-          const qRes = await quantEdgeApi.getQuotes(allSyms, "quantedge_sample").catch(() => ({ quotes: [] }));
+          const [qRes, pulseRes] = await Promise.all([
+            quantEdgeApi.getQuotes(allSyms, "quantedge_sample").catch(() => ({ quotes: [] })),
+            quantEdgeApi.getNseMarketPulse().catch(() => null),
+          ]);
           if (!active) return;
           const map: Record<string, QuoteRow> = {};
           for (const q of qRes.quotes as unknown as QuoteRow[]) {
             map[q.instrument_id] = q;
+          }
+          if (pulseRes) {
+            for (const m of [...pulseRes.top_gainers, ...pulseRes.top_losers]) {
+              const id = `NSE:${m.symbol}`;
+              if (!map[id]) {
+                map[id] = {
+                  instrument_id: id,
+                  symbol: m.symbol,
+                  exchange: "NSE",
+                  last_price: m.ltp,
+                  change_pct: m.change_pct / 100,
+                  volume: m.volume,
+                  source: "CSV",
+                };
+              }
+            }
+            for (const h of [...pulseRes.week52_highs, ...pulseRes.week52_lows]) {
+              const id = `NSE:${h.symbol}`;
+              if (!map[id]) {
+                map[id] = {
+                  instrument_id: id,
+                  symbol: h.symbol,
+                  exchange: "NSE",
+                  last_price: h.ltp,
+                  change_pct: h.change_pct / 100,
+                  volume: 0,
+                  source: "CSV",
+                };
+              }
+            }
           }
           setQuotes(map);
         }
@@ -203,7 +270,7 @@ export default function WatchlistsPage() {
         <div
           role="group"
           aria-label="Select watchlist"
-          className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+          className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
         >
           {watchlists.map((wl) => {
             const active = wl.id === activeList?.id;
@@ -266,7 +333,16 @@ export default function WatchlistsPage() {
                 const q = quotes[sym];
                 return (
                   <tr key={sym} className="hover:bg-surface-2/50">
-                    <td className="px-3 py-2.5 font-semibold text-foreground">{sym}</td>
+                    <td className="px-3 py-2.5 font-semibold text-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        {sym}
+                        {q?.source === "CSV" && (
+                          <span className="rounded bg-info/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-info">
+                            CSV
+                          </span>
+                        )}
+                      </span>
+                    </td>
                     <td className="px-3 py-2.5 text-right num">
                       {q ? formatPrice(q.last_price, "INR") : "—"}
                     </td>

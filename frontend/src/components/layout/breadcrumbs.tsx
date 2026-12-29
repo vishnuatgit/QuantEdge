@@ -11,16 +11,16 @@ export function Breadcrumbs() {
   const current = findNavItem(pathname);
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs">
-      <Link href="/command-center" className="text-subtle transition-colors hover:text-foreground">
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap">
+      <Link href="/command-center" className="shrink-0 text-subtle transition-colors hover:text-foreground">
         QuantEdge
       </Link>
       {current && (
         <>
-          <ChevronRight className="size-3.5 text-subtle/60" />
-          <span className="hidden text-subtle sm:inline">{current.group}</span>
-          <ChevronRight className="hidden size-3.5 text-subtle/60 sm:inline" />
-          <span className="font-medium text-foreground">{current.title}</span>
+          <ChevronRight className="hidden size-3.5 shrink-0 text-subtle/60 xl:inline" />
+          <span className="hidden shrink-0 text-subtle xl:inline">{current.group}</span>
+          <ChevronRight className="size-3.5 shrink-0 text-subtle/60" />
+          <span className="truncate font-medium text-foreground">{current.title}</span>
         </>
       )}
     </nav>

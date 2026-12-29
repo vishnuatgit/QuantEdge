@@ -121,7 +121,7 @@ export default function NotificationsPage() {
       <div
         role="group"
         aria-label="Filter notifications by category"
-        className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+        className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
       >
         {[
           { value: "all", label: `All (${items.length})` },

@@ -103,11 +103,29 @@ interface QuantEdgeContextValue {
 
 const QuantEdgeContext = React.createContext<QuantEdgeContextValue | null>(null);
 
+// Deduplicate React 19 StrictMode double-mount refresh calls so single-use
+// rotating HttpOnly refresh cookies are never consumed & revoked by a duplicate request.
+let inflightRefresh: Promise<AuthSessionPayload | null> | null = null;
+function fetchRefreshOnce(): Promise<AuthSessionPayload | null> {
+  if (!inflightRefresh) {
+    inflightRefresh = quantEdgeApi
+      .authRefresh()
+      .catch(() => null)
+      .finally(() => {
+        setTimeout(() => {
+          inflightRefresh = null;
+        }, 1000);
+      });
+  }
+  return inflightRefresh;
+}
+
 export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspaceId, _setActiveWorkspaceId] = React.useState<string>("ws-personal");
   const [experienceMode, setExperienceMode] = React.useState<"visual" | "hybrid" | "developer">("hybrid");
   const [activeUserId, _setActiveUserId] = React.useState<string>("usr-admin");
   const [authMode, setAuthMode] = React.useState<"jwt" | "demo_header">("demo_header");
+  const [authBootstrapped, setAuthBootstrapped] = React.useState(false);
 
   // Keep module-level API auth headers synchronously aligned with current React state
   setApiAuthContext(activeUserId, activeWorkspaceId);
@@ -170,6 +188,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
 
   // Sync RBAC permissions from backend when active demo user or workspace changes
   React.useEffect(() => {
+    if (!authBootstrapped) return;
     let active = true;
     const base = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
     const token = getApiAccessToken();
@@ -184,6 +203,8 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
+        // Prevent a stale unauthenticated response from clobbering an active JWT session
+        if (!token && getApiAccessToken()) return;
         setAuthMode(data.auth_mode === "jwt" ? "jwt" : "demo_header");
         setActiveRoleId(data.role_id ?? "viewer");
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
@@ -202,7 +223,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [activeUserId, activeWorkspaceId]);
+  }, [activeUserId, activeWorkspaceId, authBootstrapped]);
 
   const loginWithSession = React.useCallback((payload: AuthSessionPayload) => {
     setApiAccessToken(payload.access_token);
@@ -233,14 +254,13 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   // On initial mount, silently restore an existing HttpOnly refresh session if present
   React.useEffect(() => {
     let active = true;
-    quantEdgeApi
-      .authRefresh()
+    fetchRefreshOnce()
       .then((payload) => {
         if (!active || !payload?.access_token) return;
         loginWithSession(payload);
       })
-      .catch(() => {
-        // No active cookie — continue in demo_header mode
+      .finally(() => {
+        if (active) setAuthBootstrapped(true);
       });
     return () => {
       active = false;

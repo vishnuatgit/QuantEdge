@@ -30,19 +30,21 @@ export function UserMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 rounded-md border border-transparent px-1.5 py-1 text-left transition-colors hover:border-border hover:bg-surface-2"
+          className="flex shrink-0 items-center gap-2 rounded-md border border-transparent px-1.5 py-1 text-left transition-colors hover:border-border hover:bg-surface-2"
           aria-label="User profile menu"
         >
-          <Avatar className="size-7 border border-border">
+          <Avatar className="size-7 shrink-0 border border-border">
             <AvatarFallback className="bg-surface-2 text-[11px] font-semibold text-primary">
               {initials}
             </AvatarFallback>
           </Avatar>
-          <div className="hidden text-left lg:block">
-            <div className="text-xs font-medium leading-tight text-foreground">
+          <div className="hidden max-w-[132px] text-left xl:block">
+            <div className="truncate whitespace-nowrap text-xs font-medium leading-tight text-foreground">
               {settings.displayName}
             </div>
-            <div className="text-[10px] leading-tight text-subtle">{settings.role}</div>
+            <div className="truncate whitespace-nowrap text-[10px] leading-tight text-subtle">
+              {settings.role}
+            </div>
           </div>
         </button>
       </DropdownMenuTrigger>

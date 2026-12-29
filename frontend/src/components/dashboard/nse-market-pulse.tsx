@@ -188,7 +188,7 @@ export function NseMarketPulsePanel() {
                 {summary.top_gainer?.symbol ?? "—"}
               </span>
               <span className="text-xs font-semibold text-positive num">
-                {summary.top_gainer ? formatPercent(summary.top_gainer.change_pct) : "—"}
+                {summary.top_gainer ? formatPercent(summary.top_gainer.change_pct / 100) : "—"}
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground num">
@@ -204,7 +204,7 @@ export function NseMarketPulsePanel() {
                 {summary.top_loser?.symbol ?? "—"}
               </span>
               <span className="text-xs font-semibold text-negative num">
-                {summary.top_loser ? formatPercent(summary.top_loser.change_pct) : "—"}
+                {summary.top_loser ? formatPercent(summary.top_loser.change_pct / 100) : "—"}
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground num">
@@ -239,7 +239,7 @@ export function NseMarketPulsePanel() {
           <div
             role="group"
             aria-label="Select NSE Market Pulse view"
-            className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+            className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
           >
             {(
               [
@@ -319,7 +319,7 @@ export function NseMarketPulsePanel() {
                         row.change_pct >= 0 ? "text-positive" : "text-negative"
                       }`}
                     >
-                      {formatPercent(row.change_pct)}
+                      {formatPercent(row.change_pct / 100)}
                     </td>
                     <td className="px-3 py-2 text-right num text-muted-foreground">
                       {formatCompact(row.volume)}
@@ -379,7 +379,7 @@ export function NseMarketPulsePanel() {
                         row.change_pct >= 0 ? "text-positive" : "text-negative"
                       }`}
                     >
-                      {formatPercent(row.change_pct)}
+                      {formatPercent(row.change_pct / 100)}
                     </td>
                     <td className="px-3 py-2 text-right num text-foreground">
                       {formatPrice(row.new_52w_price, "INR")}
@@ -486,7 +486,7 @@ export function NseMarketPulseSummaryCard() {
             <div key={g.symbol} className="flex items-center justify-between">
               <span className="font-medium text-foreground">{g.symbol}</span>
               <span className="num text-positive">
-                {formatPrice(g.ltp, "INR")} ({formatPercent(g.change_pct)})
+                {formatPrice(g.ltp, "INR")} ({formatPercent(g.change_pct / 100)})
               </span>
             </div>
           ))}
@@ -501,7 +501,7 @@ export function NseMarketPulseSummaryCard() {
             <div key={l.symbol} className="flex items-center justify-between">
               <span className="font-medium text-foreground">{l.symbol}</span>
               <span className="num text-negative">
-                {formatPrice(l.ltp, "INR")} ({formatPercent(l.change_pct)})
+                {formatPrice(l.ltp, "INR")} ({formatPercent(l.change_pct / 100)})
               </span>
             </div>
           ))}

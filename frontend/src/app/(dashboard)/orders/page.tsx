@@ -285,7 +285,7 @@ export default function OrdersPage() {
         <div
           role="group"
           aria-label="Filter orders by status"
-          className="inline-flex h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
+          className="inline-flex min-h-9 flex-wrap items-center gap-1 rounded-lg bg-surface-2 p-1"
         >
           {(
             [

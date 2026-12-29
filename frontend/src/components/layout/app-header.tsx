@@ -38,18 +38,18 @@ export function AppHeader() {
     <>
       <header className="sticky top-0 z-30 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar/95 px-3 backdrop-blur sm:px-4">
         {/* Left: Sidebar trigger + Breadcrumbs */}
-        <div className="flex min-w-0 items-center gap-2">
-          <SidebarTrigger className="size-8 text-muted-foreground hover:text-foreground" />
-          <Separator orientation="vertical" className="h-4 bg-border" />
-          <div className="min-w-0 truncate">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+          <SidebarTrigger className="size-8 shrink-0 text-muted-foreground hover:text-foreground" />
+          <Separator orientation="vertical" className="h-4 shrink-0 bg-border" />
+          <div className="min-w-0 flex-1 overflow-hidden">
             <Breadcrumbs />
           </div>
         </div>
 
         {/* Right: Experience Mode + Demo RBAC Persona + Search + Market Status + Notifications */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div
-            className="hidden items-center rounded-md border border-border bg-surface p-0.5 lg:inline-flex"
+            className="hidden items-center rounded-md border border-border bg-surface p-0.5 xl:inline-flex"
             title="Experience Mode (independent of RBAC authorization role)"
           >
             {(

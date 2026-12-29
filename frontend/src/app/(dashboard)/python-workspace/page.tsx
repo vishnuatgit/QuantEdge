@@ -172,11 +172,13 @@ export default function PythonWorkspacePage() {
                   Allowed imports: <code>pandas</code>, <code>numpy</code>, <code>math</code>. Executes in isolated child process.
                 </CardDescription>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-36">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-40">
                   <Label htmlFor="py-instrument" className="sr-only">Instrument</Label>
                   <Select value={instrumentId} onValueChange={setInstrumentId}>
-                    <SelectTrigger id="py-instrument" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="py-instrument" className="h-8 w-full bg-surface-2 py-0 text-xs text-foreground">
+                      <SelectValue placeholder="Instrument">{instrumentId}</SelectValue>
+                    </SelectTrigger>
                     <SelectContent>
                       {["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:INFY", "NSE:TCS", "NSE:BHARTIARTL"].map((s) => (
                         <SelectItem key={s} value={s}>{s}</SelectItem>
@@ -184,10 +186,14 @@ export default function PythonWorkspacePage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="w-40">
+                <div className="w-48">
                   <Label htmlFor="py-provider" className="sr-only">Provider</Label>
                   <Select value={providerId} onValueChange={setProviderId}>
-                    <SelectTrigger id="py-provider" className="h-8 bg-surface-2 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="py-provider" className="h-8 w-full bg-surface-2 py-0 text-xs text-foreground">
+                      <SelectValue placeholder="Provider">
+                        {providerId === "csv_imported" ? "Kaggle NSE (IMPORTED)" : "Sample (SIMULATED)"}
+                      </SelectValue>
+                    </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="quantedge_sample">Sample (SIMULATED)</SelectItem>
                       <SelectItem value="csv_imported">Kaggle NSE (IMPORTED)</SelectItem>
