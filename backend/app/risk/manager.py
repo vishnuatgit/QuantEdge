@@ -102,6 +102,18 @@ def validate_pre_trade_risk(
                 f"Portfolio exposure limit exceeded: projected {projected_exposure*100:.1f}% > "
                 f"limit {account.max_portfolio_exposure_pct*100:.1f}%."
             )
+    elif side_u == "SELL":
+        existing_pos = db.scalar(
+            select(PaperPositionModel).where(
+                PaperPositionModel.account_id == account.id,
+                PaperPositionModel.instrument_id == instrument_id,
+            )
+        )
+        held = int(existing_pos.quantity) if existing_pos else 0
+        if held < quantity:
+            raise RiskCheckFailedError(
+                f"Insufficient position in {instrument_id}: held {held}, sell requested {quantity}."
+            )
 
     stop_distance = reference_price * stop_loss_pct
     trade_risk_inr = stop_distance * Decimal(quantity)

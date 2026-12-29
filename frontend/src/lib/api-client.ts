@@ -536,6 +536,13 @@ export const quantEdgeApi = {
       "/paper/evaluate-strategies",
       { method: "POST" },
     ),
+  seedDemoPaper: () =>
+    request<{ seeded_orders: string[]; already_seeded?: boolean; account: PaperAccountSnapshot }>(
+      "/paper/seed-demo",
+      { method: "POST" },
+    ),
+  resetPaperAccount: () =>
+    request<PaperAccountSnapshot>("/paper/reset", { method: "POST" }),
   getRiskAnalytics: (providerId = "quantedge_sample") =>
     request<BackendRiskAnalytics>(`/risk/analytics?provider_id=${encodeURIComponent(providerId)}`),
   updateRiskConfig: (body: {

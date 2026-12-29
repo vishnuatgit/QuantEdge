@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/select";
 import { useQuantEdgeWs, type QuantEdgeWsEvent } from "@/hooks/use-quantedge-ws";
 import {
-  API_BASE_URL,
   quantEdgeApi,
   type BackendOrderPreviewResponse,
   type BackendPaperWorkerStatus,
@@ -402,8 +401,8 @@ export default function ExecutionCenterPage() {
       toast[next ? "error" : "success"](
         next ? "EMERGENCY KILL SWITCH ACTIVATED" : "Kill Switch released — paper trading resumed",
       );
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to toggle Kill Switch");
     }
   };
 
@@ -425,16 +424,15 @@ export default function ExecutionCenterPage() {
   const handleSeedDemo = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/paper/seed-demo`, {
-        method: "POST",
-        headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
-      });
-      const d = await res.json();
-      if (!res.ok) return toast.error(d.detail ?? "Permission denied");
-      toast.success("Loaded 3 sample NSE paper trades on ₹10L account");
+      const d = await quantEdgeApi.seedDemoPaper();
+      if (d.already_seeded) {
+        toast.info("Demo trades are already loaded on this ₹10L account (use Reset ₹10L to re-run).");
+      } else {
+        toast.success("Loaded 3 sample NSE paper trades on ₹10L account");
+      }
       await refresh();
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to seed demo trades");
     } finally {
       setBusy(false);
     }
@@ -458,17 +456,12 @@ export default function ExecutionCenterPage() {
   const handleResetAccount = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/paper/reset`, {
-        method: "POST",
-        headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
-      });
-      const d = await res.json();
-      if (!res.ok) return toast.error(d.detail ?? "Permission denied (requires account:admin)");
+      await quantEdgeApi.resetPaperAccount();
       toast.success("Paper account reset to ₹10,00,000.00 with clean reconciled ledger");
       setResetOpen(false);
       await refresh();
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset paper account");
     } finally {
       setBusy(false);
     }

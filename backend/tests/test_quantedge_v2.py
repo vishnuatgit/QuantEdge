@@ -168,18 +168,38 @@ def test_journey_f_workspace_admin_rbac_isolation_and_audit_logs(v2_client: Test
     assert "user:suspend" in actions
     assert any(l["outcome"] == "DENIED" for l in logs)
 
-    # Seed deterministic demo scenario + reset back to ₹10,00,000.00 (admin allowed, viewer denied)
+    # Seed deterministic demo scenario + idempotent repeat + reset back to ₹10,00,000.00 (admin allowed, viewer denied)
     assert v2_client.post("/api/v1/paper/reset", headers=viewer_headers).status_code == 403
     seeded = v2_client.post("/api/v1/paper/seed-demo", headers=admin_headers)
     assert seeded.status_code == 200
     assert seeded.json()["account"]["open_positions_count"] == 2
     assert seeded.json()["account"]["reconciliation"]["reconciled"] is True
 
+    seeded_again = v2_client.post("/api/v1/paper/seed-demo", headers=admin_headers)
+    assert seeded_again.status_code == 200
+    assert seeded_again.json()["already_seeded"] is True
+
     reset_res = v2_client.post("/api/v1/paper/reset", headers=admin_headers)
     assert reset_res.status_code == 200
     assert reset_res.json()["available_cash"] == 1_000_000.0
     assert reset_res.json()["open_positions_count"] == 0
     assert reset_res.json()["reconciliation"]["reconciled"] is True
+
+    # Insufficient-position SELL must return clean REJECTED order (never HTTP 500)
+    bad_sell = v2_client.post(
+        "/api/v1/paper/orders",
+        headers=admin_headers,
+        json={
+            "instrument_id": "NSE:RELIANCE",
+            "side": "SELL",
+            "order_type": "MARKET",
+            "quantity": 15,
+            "provider_id": "quantedge_sample",
+        },
+    )
+    assert bad_sell.status_code == 200
+    assert bad_sell.json()["status"] == "REJECTED"
+    assert "Insufficient position" in (bad_sell.json().get("rejection_reason") or "")
 
 
 def test_v1_rbac_enforcement_and_workspace_isolation(v2_client: TestClient):

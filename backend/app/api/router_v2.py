@@ -611,23 +611,59 @@ def seed_demo_paper_scenario(
 ):
     """Populate a deterministic 3-trade NSE cash-equity demonstration scenario on the workspace's ₹10L account."""
     account = get_workspace_account(db, ctx.workspace_id)
-    orders = [
-        place_paper_order(
-            db, "NSE:RELIANCE", "BUY", "MARKET", 40, strategy_id="stg-macd-momentum",
-            idempotency_key=f"demo-seed-{account.id}-rel-buy", provider_id="quantedge_sample",
-            account_id=account.id,
-        ),
-        place_paper_order(
-            db, "NSE:HDFCBANK", "BUY", "MARKET", 60, strategy_id="stg-rsi-mean-reversion",
-            idempotency_key=f"demo-seed-{account.id}-hdfc-buy", provider_id="quantedge_sample",
-            account_id=account.id,
-        ),
-        place_paper_order(
-            db, "NSE:RELIANCE", "SELL", "MARKET", 15, strategy_id="stg-macd-momentum",
-            idempotency_key=f"demo-seed-{account.id}-rel-sell", provider_id="quantedge_sample",
-            account_id=account.id,
-        ),
+    if account.kill_switch_active:
+        raise HTTPException(
+            status_code=400,
+            detail="Emergency Kill Switch is active. Release it before seeding demo trades.",
+        )
+
+    base_keys = [
+        f"demo-seed-{account.id}-rel-buy",
+        f"demo-seed-{account.id}-hdfc-buy",
+        f"demo-seed-{account.id}-rel-sell",
     ]
+    existing = list(
+        db.scalars(
+            select(PaperOrderModel).where(PaperOrderModel.idempotency_key.in_(base_keys))
+        )
+    )
+    if len(existing) == 3 and all(o.status == "FILLED" for o in existing):
+        return {
+            "seeded_orders": [o.id for o in existing],
+            "already_seeded": True,
+            "account": compute_account_snapshot(db, account),
+        }
+
+    prefix = (
+        f"demo-seed-{account.id}-{uuid.uuid4().hex[:8]}"
+        if existing
+        else f"demo-seed-{account.id}"
+    )
+
+    rel_buy = place_paper_order(
+        db, "NSE:RELIANCE", "BUY", "MARKET", 40, strategy_id="stg-macd-momentum",
+        idempotency_key=f"{prefix}-rel-buy", provider_id="quantedge_sample",
+        account_id=account.id,
+    )
+    if rel_buy.status == "REJECTED":
+        raise HTTPException(
+            status_code=400,
+            detail=rel_buy.rejection_reason
+            or "Unable to seed demo trades (risk/cash limit). Reset the ₹10L account first.",
+        )
+
+    hdfc_buy = place_paper_order(
+        db, "NSE:HDFCBANK", "BUY", "MARKET", 60, strategy_id="stg-rsi-mean-reversion",
+        idempotency_key=f"{prefix}-hdfc-buy", provider_id="quantedge_sample",
+        account_id=account.id,
+    )
+    rel_sell = place_paper_order(
+        db, "NSE:RELIANCE", "SELL", "MARKET", 15, strategy_id="stg-macd-momentum",
+        idempotency_key=f"{prefix}-rel-sell", provider_id="quantedge_sample",
+        account_id=account.id,
+    )
+    orders = [rel_buy, hdfc_buy, rel_sell]
+
     record_audit_log(
         db,
         workspace_id=ctx.workspace_id,
@@ -641,6 +677,7 @@ def seed_demo_paper_scenario(
     db.commit()
     return {
         "seeded_orders": [o.id for o in orders],
+        "already_seeded": False,
         "account": compute_account_snapshot(db, account),
     }
 
