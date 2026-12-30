@@ -44,13 +44,15 @@ _SANDBOX_HARNESS = r"""
 import contextlib
 import io
 import json
+import os
 import sys
 
 # Apply POSIX resource caps when running on Linux/macOS
-# (1.5 GB virtual address limit allows OpenBLAS/NumPy virtual mappings while blocking memory bombs)
+# (minimum 512 MB virtual address floor allows OpenBLAS/NumPy virtual mappings while blocking memory bombs)
 try:
     import resource
-    mem_bytes = 1536 * 1024 * 1024
+    cfg_mb = int(os.environ.get("QE_SANDBOX_MEM_MB", "512"))
+    mem_bytes = max(512, cfg_mb) * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
     resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
 except Exception:
@@ -249,6 +251,7 @@ def execute_python_strategy_sandboxed(
         "OPENBLAS_NUM_THREADS": "1",
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
+        "QE_SANDBOX_MEM_MB": str(max(512, int(settings.sandbox_memory_limit_mb))),
     }
 
     mode = settings.sandbox_runner_mode.strip().lower()

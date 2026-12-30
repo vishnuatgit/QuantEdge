@@ -133,6 +133,7 @@ export function QuickTradeDrawer({ open, onOpenChange }: QuickTradeDrawerProps) 
               <button
                 key={s}
                 type="button"
+                aria-pressed={side === s}
                 onClick={() => {
                   setSide(s);
                   setPreview(null);
@@ -142,7 +143,7 @@ export function QuickTradeDrawer({ open, onOpenChange }: QuickTradeDrawerProps) 
                   side === s
                     ? s === "BUY"
                       ? "bg-positive text-background"
-                      : "bg-negative text-white"
+                      : "bg-negative text-background"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -214,6 +215,7 @@ export function QuickTradeDrawer({ open, onOpenChange }: QuickTradeDrawerProps) 
               <button
                 key={q}
                 type="button"
+                aria-pressed={parsedQty === q}
                 onClick={() => {
                   setQuantity(String(q));
                   setPreview(null);
@@ -262,7 +264,7 @@ export function QuickTradeDrawer({ open, onOpenChange }: QuickTradeDrawerProps) 
               type="button"
               className={cn(
                 "flex-1",
-                side === "SELL" && "bg-negative text-white hover:bg-negative/90",
+                side === "SELL" && "bg-negative text-background hover:bg-negative/90",
               )}
               disabled={submitting || (preview !== null && !preview.approved)}
               onClick={() => void handlePlaceOrder()}

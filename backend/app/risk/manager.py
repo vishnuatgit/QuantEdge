@@ -1,6 +1,6 @@
 """Pre-trade risk enforcement and portfolio-level risk analytics (INR)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import math
 import numpy as np
@@ -12,14 +12,21 @@ from app.market_data.registry import fetch_historical_bars
 from app.models.entities import LedgerEntryModel, PaperAccountModel, PaperPositionModel
 
 RISK_FREE_RATE_INDIA = 0.065
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 class RiskCheckFailedError(ValueError):
     """Raised when a simulated order violates pre-trade risk controls."""
 
 
+def _to_ist_date_str(ts: datetime) -> str:
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(IST).date().isoformat()
+
+
 def compute_today_realized_loss(db: Session, account_id: str) -> Decimal:
-    today_str = datetime.now(timezone.utc).date().isoformat()
+    today_str = datetime.now(IST).date().isoformat()
     entries = list(
         db.scalars(
             select(LedgerEntryModel).where(LedgerEntryModel.account_id == account_id)
@@ -29,7 +36,7 @@ def compute_today_realized_loss(db: Session, account_id: str) -> Decimal:
         (
             e.realized_pnl_delta - e.cost_delta
             for e in entries
-            if e.timestamp.date().isoformat() == today_str
+            if _to_ist_date_str(e.timestamp) == today_str
         ),
         Decimal("0.00"),
     )

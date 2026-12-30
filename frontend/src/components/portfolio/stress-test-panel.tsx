@@ -32,11 +32,13 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
   const [customShock, setCustomShock] = React.useState(-10);
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<PortfolioStressResponse | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
 
   const runStress = React.useCallback(
     async (scn: string, shockOverride?: number) => {
       if (offline) return;
       setBusy(true);
+      setError(null);
       try {
         const res = await quantEdgeApi.runPortfolioStressTest({
           scenario: scn,
@@ -44,7 +46,9 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
         });
         setResult(res);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Stress test failed");
+        const msg = err instanceof Error ? err.message : "Stress test failed";
+        setError(msg);
+        toast.error(msg);
       } finally {
         setBusy(false);
       }
@@ -58,9 +62,13 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
     quantEdgeApi
       .runPortfolioStressTest({ scenario: "black_swan_10" })
       .then((res) => {
-        if (active) setResult(res);
+        if (!active) return;
+        setResult(res);
+        setError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load stress test.");
+      });
     return () => {
       active = false;
     };
@@ -102,6 +110,14 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
       </CardHeader>
 
       <CardContent className="space-y-4 text-xs">
+        {(offline || error) && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-warning">
+            {offline
+              ? "Backend offline — reconnect to run portfolio stress tests against your live ₹10L ledger."
+              : `Stress test error: ${error}`}
+          </div>
+        )}
+
         {/* Preset Shock Buttons */}
         <div className="flex flex-wrap items-center gap-1.5">
           {PRESETS.map((p) => (
@@ -109,6 +125,7 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
               key={p.id}
               type="button"
               size="sm"
+              aria-pressed={scenario === p.id}
               variant={scenario === p.id ? "default" : "outline"}
               className="h-7 px-2.5 text-[11px]"
               disabled={busy || offline}
@@ -136,6 +153,7 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
           </div>
           <div className="min-w-[160px] flex-1">
             <Slider
+              aria-label="Custom market shock percentage"
               value={[customShock]}
               min={-25}
               max={15}
@@ -273,7 +291,7 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
                             {h.effective_shock_pct.toFixed(2)}%
                           </td>
                           <td className="px-3 py-2 text-right text-foreground">
-                            ₹{h.shocked_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            ₹{h.shocked_price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td
                             className={cn(
@@ -303,9 +321,17 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
                     {result.preset_matrix.map((m) => (
                       <tr
                         key={m.scenario}
+                        tabIndex={0}
+                        role="button"
                         onClick={() => handlePresetClick(m.scenario)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handlePresetClick(m.scenario);
+                          }
+                        }}
                         className={cn(
-                          "cursor-pointer transition-colors hover:bg-surface-2/60",
+                          "cursor-pointer transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                           scenario === m.scenario && "bg-surface-2/50",
                         )}
                       >

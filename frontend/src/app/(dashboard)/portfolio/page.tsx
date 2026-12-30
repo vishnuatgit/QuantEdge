@@ -336,12 +336,15 @@ export default function PortfolioOverviewPage() {
                 </div>
                 <div className="text-[10px] text-subtle">{positions.length} positions</div>
               </div>
-              <div className="rounded-md border border-border/60 bg-surface-2/50 p-2.5">
+              <div
+                className="rounded-md border border-border/60 bg-surface-2/50 p-2.5"
+                title="Herfindahl-Hirschman Index measures concentration: 0 = widely diversified across many stocks, 1 = all capital in a single stock."
+              >
                 <div className="text-[10px] text-subtle uppercase">HHI Index</div>
                 <div className="mt-1 text-base font-semibold text-foreground num">
                   {(risk?.concentration_hhi ?? 0).toFixed(3)}
                 </div>
-                <div className="text-[10px] text-subtle">0 = flat / dispersed</div>
+                <div className="text-[10px] text-subtle">0 = diversified · 1 = single stock</div>
               </div>
             </div>
 
@@ -576,7 +579,7 @@ export default function PortfolioOverviewPage() {
                           {formatMoney(a.target_inr, { decimals: 0 })}
                         </td>
                         <td className="px-3 py-2 text-right text-muted-foreground">
-                          ₹{a.reference_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                          ₹{a.reference_price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="px-3 py-2 text-right font-medium text-foreground">
                           {a.estimated_shares}

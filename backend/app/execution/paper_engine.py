@@ -326,6 +326,22 @@ def modify_paper_order(
         if quantity <= order.filled_quantity:
             raise ValueError("New quantity must be greater than already filled quantity.")
         order.quantity = quantity
+    if limit_price is not None or stop_price is not None:
+        if limit_price is not None and limit_price <= 0:
+            raise ValueError("limit_price must be strictly positive.")
+        if stop_price is not None and stop_price <= 0:
+            raise ValueError("stop_price must be strictly positive.")
+        ref_price, _ = _get_reference_price(db, order.instrument_id)
+        if limit_price is not None:
+            if limit_price < ref_price * Decimal("0.80") or limit_price > ref_price * Decimal("1.20"):
+                raise ValueError(
+                    f"Limit price ₹{limit_price} falls outside ±20% simulated price circuit band around ₹{ref_price}."
+                )
+        if stop_price is not None:
+            if stop_price < ref_price * Decimal("0.80") or stop_price > ref_price * Decimal("1.20"):
+                raise ValueError(
+                    f"Stop price ₹{stop_price} falls outside ±20% simulated price circuit band around ₹{ref_price}."
+                )
     if limit_price is not None:
         order.limit_price = limit_price
     if stop_price is not None:
@@ -567,15 +583,20 @@ def match_open_orders_and_revalue(
                 }
             )
         except Exception as exc:
-            order.status = "REJECTED"
-            order.rejection_reason = str(exc)
+            if order.status == "PARTIALLY_FILLED":
+                order.rejection_reason = str(exc)
+                status_out = "PARTIALLY_FILLED"
+            else:
+                order.status = "REJECTED"
+                order.rejection_reason = str(exc)
+                status_out = "REJECTED"
             matched.append(
                 {
                     "order_id": order.id,
                     "symbol": order.symbol,
                     "side": side_u,
                     "quantity": rem_qty,
-                    "status": "REJECTED",
+                    "status": status_out,
                     "rejection_reason": str(exc),
                 }
             )

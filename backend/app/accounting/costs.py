@@ -29,6 +29,7 @@ class IndianCostSchedule:
     sebi_turnover_pct: Decimal = Decimal("0.000001")  # ₹10 per crore
     gst_pct: Decimal = Decimal("0.18")  # 18% on brokerage + exchange + SEBI
     stamp_duty_buy_pct: Decimal = Decimal("0.00015")  # 0.015% on buy side (delivery)
+    stamp_duty_intraday_buy_pct: Decimal = Decimal("0.00003")  # 0.003% on buy side (intraday)
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,8 @@ def calculate_equity_costs(
     exchange_txn = q2(notional * ex_rate)
     sebi_fee = q2(notional * schedule.sebi_turnover_pct)
     gst = q2((brokerage + exchange_txn + sebi_fee) * schedule.gst_pct)
-    stamp_duty = q2(notional * schedule.stamp_duty_buy_pct) if side_u == "BUY" else Decimal("0.00")
+    stamp_rate = schedule.stamp_duty_intraday_buy_pct if intraday else schedule.stamp_duty_buy_pct
+    stamp_duty = q2(notional * stamp_rate) if side_u == "BUY" else Decimal("0.00")
 
     total = q2(brokerage + stt + exchange_txn + sebi_fee + gst + stamp_duty)
     return CostBreakdown(

@@ -298,7 +298,7 @@ export default function AlgorithmLibraryPage() {
                 <tbody className="divide-y divide-border/40">
                   {chain.chain.map((row) => (
                     <tr key={row.strike} className={row.strike === chain.atm_strike ? "bg-primary/8 font-semibold" : ""}>
-                      <td className="px-2 py-1.5 text-muted-foreground num">{row.ce.oi.toLocaleString()}</td>
+                      <td className="px-2 py-1.5 text-muted-foreground num">{row.ce.oi.toLocaleString("en-IN")}</td>
                       <td className="px-2 py-1.5 num">{row.ce.delta}</td>
                       <td className="px-2 py-1.5 text-positive num">₹{row.ce.price}</td>
                       <td className="px-2 py-1.5 text-center font-mono">
@@ -306,7 +306,7 @@ export default function AlgorithmLibraryPage() {
                       </td>
                       <td className="px-2 py-1.5 text-negative num">₹{row.pe.price}</td>
                       <td className="px-2 py-1.5 num">{row.pe.delta}</td>
-                      <td className="px-2 py-1.5 text-muted-foreground num">{row.pe.oi.toLocaleString()}</td>
+                      <td className="px-2 py-1.5 text-muted-foreground num">{row.pe.oi.toLocaleString("en-IN")}</td>
                     </tr>
                   ))}
                 </tbody>

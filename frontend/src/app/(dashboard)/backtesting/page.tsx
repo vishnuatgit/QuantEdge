@@ -595,6 +595,7 @@ function BacktestingContent() {
               onChange={(e) => setSlippageBps(Math.max(0, Number(e.target.value) || 0))}
               className="h-8 bg-surface-2 text-xs num"
             />
+            <p className="text-[10px] text-subtle">1 bp = 0.01% price impact per fill</p>
           </div>
         </CardContent>
       </Card>

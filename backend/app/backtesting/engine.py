@@ -418,8 +418,8 @@ def run_backtest(
     validation: dict = {}
     warnings: list[str] = []
 
-    if cfg.include_validation and len(df) >= 90 and precomputed_signals is None:
-        split = int(len(df) * 0.70)
+    split = int(len(df) * 0.70)
+    if cfg.include_validation and len(df) >= 90 and split >= 35 and (len(df) - split) >= 35 and precomputed_signals is None:
         is_df = df.iloc[:split].reset_index(drop=True)
         oos_df = df.iloc[split:].reset_index(drop=True)
         _, _, is_metrics = _run_core_simulation(is_df, cfg)
@@ -740,9 +740,11 @@ def run_pairs_backtest(
             pnl_a = pos_dir * (fill_a - entry_a) * qty_a
             pnl_b = -pos_dir * (fill_b - entry_b) * qty_b
             gross = pnl_a + pnl_b
+            exit_side_a = "SELL" if pos_dir == 1 else "BUY"
+            exit_side_b = "BUY" if pos_dir == 1 else "SELL"
             cost_exit = float(
-                calculate_equity_costs(Decimal(str(round(qty_a * fill_a, 2))), side="SELL", exchange="NSE").total
-                + calculate_equity_costs(Decimal(str(round(qty_b * fill_b, 2))), side="BUY", exchange="NSE").total
+                calculate_equity_costs(Decimal(str(round(qty_a * fill_a, 2))), side=exit_side_a, exchange="NSE").total
+                + calculate_equity_costs(Decimal(str(round(qty_b * fill_b, 2))), side=exit_side_b, exchange="NSE").total
             )
             net = gross - entry_cost - cost_exit
             cash += gross - cost_exit
@@ -765,15 +767,21 @@ def run_pairs_backtest(
 
         elif pending_dir in {1, -1} and pos_dir == 0:
             hr = max(0.1, min(10.0, abs(pending_hr)))
-            leg_budget = max(cash * 0.30, 50_000.0)
+            leg_budget = (
+                min(max(cash * 0.30, 0.0), cash * 0.45)
+                if cash < 112_000.0
+                else max(cash * 0.30, 50_000.0)
+            )
             qa = int(leg_budget // max(oa, 1.0))
             qb = int((leg_budget * min(hr, 1.5)) // max(ob, 1.0))
             if qa >= 1 and qb >= 1:
                 fill_a = oa * (1.0 + slip if pending_dir == 1 else 1.0 - slip)
                 fill_b = ob * (1.0 - slip if pending_dir == 1 else 1.0 + slip)
+                entry_side_a = "BUY" if pending_dir == 1 else "SELL"
+                entry_side_b = "SELL" if pending_dir == 1 else "BUY"
                 entry_cost = float(
-                    calculate_equity_costs(Decimal(str(round(qa * fill_a, 2))), side="BUY", exchange="NSE").total
-                    + calculate_equity_costs(Decimal(str(round(qb * fill_b, 2))), side="SELL", exchange="NSE").total
+                    calculate_equity_costs(Decimal(str(round(qa * fill_a, 2))), side=entry_side_a, exchange="NSE").total
+                    + calculate_equity_costs(Decimal(str(round(qb * fill_b, 2))), side=entry_side_b, exchange="NSE").total
                 )
                 cash -= entry_cost
                 pos_dir = pending_dir

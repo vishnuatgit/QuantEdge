@@ -36,6 +36,9 @@ export function StrategyAdvisorCard({
 }: StrategyAdvisorCardProps) {
   const [data, setData] = React.useState<StrategyRecommendationResponse | null>(null);
   const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [retryCount, setRetryCount] = React.useState(0);
 
   React.useEffect(() => {
     let active = true;
@@ -45,14 +48,55 @@ export function StrategyAdvisorCard({
         if (!active) return;
         setData(res);
         setSelectedKey(res.top_pick.strategy_key);
+        setError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load strategy recommendations.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [instrumentId, providerId]);
+  }, [instrumentId, providerId, retryCount]);
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <Card className="border-primary/30 bg-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <Lightbulb className="size-4 text-primary" />
+            Strategy Advisor · Why This Strategy?
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="text-xs">
+          {loading ? (
+            <div className="rounded-md border border-dashed border-border bg-surface-2/30 px-4 py-5 text-muted-foreground">
+              Analyzing {instrumentId} regime and ranking strategies...
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-negative/30 bg-negative/5 px-4 py-4 text-negative">
+              <span>{error ?? "Strategy recommendations unavailable (backend offline)."}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-[11px]"
+                onClick={() => {
+                  setLoading(true);
+                  setError(null);
+                  setRetryCount((c) => c + 1);
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
 
   const activeRec =
     data.recommendations.find((r) => r.strategy_key === selectedKey) ?? data.top_pick;
@@ -119,6 +163,7 @@ export function StrategyAdvisorCard({
               <button
                 key={rec.strategy_key}
                 type="button"
+                aria-pressed={isSel}
                 onClick={() => setSelectedKey(rec.strategy_key)}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",

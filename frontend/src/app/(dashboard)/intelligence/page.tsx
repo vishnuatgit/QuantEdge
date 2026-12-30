@@ -290,6 +290,7 @@ export default function QuantIntelligencePage() {
               <button
                 key={sym}
                 type="button"
+                aria-pressed={advisorSymbol === sym}
                 onClick={() => setAdvisorSymbol(sym)}
                 className={
                   advisorSymbol === sym
@@ -570,7 +571,16 @@ export default function QuantIntelligencePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {(screener?.stocks ?? []).map((row) => (
+                {(screener?.stocks ?? []).length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                      {search.trim()
+                        ? `No NIFTY 50 stocks match "${search.trim()}" in the selected filter.`
+                        : "No stocks match the selected screener filter."}
+                    </td>
+                  </tr>
+                ) : (
+                  (screener?.stocks ?? []).map((row) => (
                   <tr key={row.symbol} className="transition-colors duration-150 hover:bg-surface-2/70">
                     <td className="px-3 py-2 font-semibold text-foreground">
                       <Link
@@ -641,7 +651,8 @@ export default function QuantIntelligencePage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

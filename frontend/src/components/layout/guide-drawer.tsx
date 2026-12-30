@@ -204,6 +204,7 @@ export function GuideDrawer() {
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
                   <button
                     type="button"
+                    aria-pressed={glossaryCat === "ALL"}
                     onClick={() => setGlossaryCat("ALL")}
                     className={cn(
                       "rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors",
@@ -218,6 +219,7 @@ export function GuideDrawer() {
                     <button
                       key={cat}
                       type="button"
+                      aria-pressed={glossaryCat === cat}
                       onClick={() => setGlossaryCat(cat)}
                       className={cn(
                         "rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors",

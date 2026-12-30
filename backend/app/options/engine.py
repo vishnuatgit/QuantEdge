@@ -349,6 +349,8 @@ def analyze_options_strategy(
         prev_pnl = pnl_lot
 
     pnls = [pt["pnl_inr"] for pt in payoff_curve]
+    is_unbounded_risk = key in {"strangle"}
+    is_unbounded_reward = key in {"straddle"}
     return {
         "strategy_key": key,
         "strategy_name": name,
@@ -362,6 +364,8 @@ def analyze_options_strategy(
         "net_premium_per_lot_inr": round(net_prem_unit * lot_size, 2),
         "max_profit_inr": round(max(pnls), 2),
         "max_loss_inr": round(min(pnls), 2),
+        "is_unbounded_risk": is_unbounded_risk,
+        "is_unbounded_reward": is_unbounded_reward,
         "breakevens": breakevens,
         "estimated_margin_inr": round(est_margin, 2),
         "net_greeks": net_greeks,

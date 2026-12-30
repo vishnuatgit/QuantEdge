@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.ws_hub import realtime_hub
 from app.iam.auth import decode_access_token
-from app.iam.rbac import _resolve_api_key_auth
+from app.iam.rbac import _resolve_api_key_auth, resolve_auth_context
 from app.market_data.registry import get_provider
 
 ws_router = APIRouter(prefix="/api/v1", tags=["Realtime"])
@@ -97,7 +97,21 @@ async def websocket_stream(
         try:
             claims = decode_access_token(token)
             workspace_id = claims.get("wid") or claims.get("ws") or workspace_id
-        except ValueError:
+        except (HTTPException, ValueError):
+            await websocket.close(code=4401)
+            return
+        try:
+            with SessionLocal() as db:
+                ctx = resolve_auth_context(
+                    db,
+                    x_user_id=str(claims["sub"]),
+                    x_workspace_id=workspace_id,
+                )
+                workspace_id = ctx.workspace_id
+        except HTTPException as exc:
+            await websocket.close(code=4403 if exc.status_code == 403 else 4401)
+            return
+        except Exception:
             await websocket.close(code=4401)
             return
     elif api_key:

@@ -78,11 +78,25 @@ class _TokenBlocklist:
         self._lock = threading.Lock()
         self._revoked_jtis: dict[str, int] = {}
         self._active_user_jtis: dict[str, set[tuple[str, int]]] = defaultdict(set)
-        self._rotated_hashes: set[str] = set()
+        self._rotated_hashes: dict[str, int] = {}
+
+    def _prune_rotated_locked(self, now: int) -> None:
+        if len(self._rotated_hashes) <= 5000:
+            return
+        max_age_sec = 7 * 86400
+        expired = [h for h, ts in self._rotated_hashes.items() if (now - ts) > max_age_sec]
+        for h in expired:
+            del self._rotated_hashes[h]
+        if len(self._rotated_hashes) > 5000:
+            oldest = sorted(self._rotated_hashes.items(), key=lambda kv: kv[1])
+            for h, _ in oldest[: len(self._rotated_hashes) - 5000]:
+                del self._rotated_hashes[h]
 
     def mark_rotated(self, token_hash: str) -> None:
+        now = int(time.time())
         with self._lock:
-            self._rotated_hashes.add(token_hash)
+            self._rotated_hashes[token_hash] = now
+            self._prune_rotated_locked(now)
 
     def was_rotated(self, token_hash: str) -> bool:
         with self._lock:
@@ -345,9 +359,9 @@ def decode_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="Invalid access token signature.")
     if payload.get("type") != "access" or not payload.get("sub"):
         raise HTTPException(status_code=401, detail="Invalid access token claims.")
-    if "iss" in payload and payload["iss"] != JWT_ISSUER:
+    if payload.get("iss") != JWT_ISSUER:
         raise HTTPException(status_code=401, detail="Invalid access token issuer.")
-    if "aud" in payload and payload["aud"] != JWT_AUDIENCE:
+    if payload.get("aud") != JWT_AUDIENCE:
         raise HTTPException(status_code=401, detail="Invalid access token audience.")
 
     now = int(datetime.now(timezone.utc).timestamp())

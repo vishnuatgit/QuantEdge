@@ -594,7 +594,7 @@ export default function ExecutionCenterPage() {
               <span className="text-muted-foreground">Risk Guardrails</span>
               <span className="text-[11px] text-subtle">
                 Max {((account?.risk_limits.max_portfolio_exposure_pct ?? 0.7) * 100).toFixed(0)}% exp ·{" "}
-                ₹{(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString()} daily cap
+                ₹{(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")} daily cap
               </span>
             </div>
           </div>

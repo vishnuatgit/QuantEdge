@@ -24,16 +24,20 @@ export function TradeSignalsPanel({
   const [data, setData] = React.useState<TradeSignalsResponse | null>(null);
   const [filter, setFilter] = React.useState<FilterKey>(defaultFilter);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
 
   const loadSignals = React.useCallback(async () => {
     setRefreshing(true);
+    setError(null);
     try {
       const res = await quantEdgeApi.getTradeSignals("quantedge_sample");
       setData(res);
-    } catch {
-      // keep prior state if offline
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load trade signals.");
     } finally {
       setRefreshing(false);
+      setLoading(false);
     }
   }, []);
 
@@ -42,9 +46,16 @@ export function TradeSignalsPanel({
     quantEdgeApi
       .getTradeSignals("quantedge_sample")
       .then((res) => {
-        if (active) setData(res);
+        if (!active) return;
+        setData(res);
+        setError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load trade signals.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -60,7 +71,34 @@ export function TradeSignalsPanel({
     return compact ? list.slice(0, 6) : list;
   }, [data, filter, compact]);
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <Card className="border-border bg-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <TrendingUp className="size-4 text-primary" />
+            Quantitative Trade Signals · BUY / HOLD / SELL
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="text-xs">
+          {loading ? (
+            <div className="flex items-center gap-2 rounded-md border border-dashed border-border bg-surface-2/30 px-4 py-6 text-muted-foreground">
+              <RefreshCw className="size-3.5 animate-spin text-primary" />
+              Loading quantitative trade signals...
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-negative/30 bg-negative/5 px-4 py-4 text-negative">
+              <span>{error ?? "Trade signals are currently unavailable (backend offline)."}</span>
+              <Button type="button" variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void loadSignals()}>
+                <RefreshCw className="size-3" />
+                Retry
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="border-border bg-card">
@@ -131,6 +169,7 @@ export function TradeSignalsPanel({
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={filter === tab.id}
                 onClick={() => setFilter(tab.id)}
                 className={cn(
                   "rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
@@ -202,7 +241,7 @@ export function TradeSignalsPanel({
                           )}
                         </div>
                         <div className="mt-0.5 font-mono text-[11px] text-muted-foreground num">
-                          LTP ₹{sig.last_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })} · RSI {sig.rsi_14.toFixed(0)} · EMA {sig.ema_spread_pct >= 0 ? "+" : ""}{sig.ema_spread_pct.toFixed(2)}%
+                          LTP ₹{sig.last_price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · RSI {sig.rsi_14.toFixed(0)} · EMA {sig.ema_spread_pct >= 0 ? "+" : ""}{sig.ema_spread_pct.toFixed(2)}%
                         </div>
                       </div>
 
@@ -213,7 +252,7 @@ export function TradeSignalsPanel({
                             isBuy
                               ? "bg-positive text-background"
                               : isSell
-                                ? "bg-negative text-white"
+                                ? "bg-negative text-background"
                                 : "bg-warning/20 text-warning",
                           )}
                         >
@@ -273,7 +312,7 @@ export function TradeSignalsPanel({
                       </Button>
                     )}
                     {isSell && (
-                      <Button size="sm" className="h-7 flex-1 bg-negative text-[11px] text-white hover:bg-negative/90" asChild>
+                      <Button size="sm" className="h-7 flex-1 bg-negative text-[11px] text-background hover:bg-negative/90" asChild>
                         <Link href={`/execution?symbol=${encodeURIComponent(sig.instrument_id)}&side=SELL`}>
                           Paper Sell
                         </Link>

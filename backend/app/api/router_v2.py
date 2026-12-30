@@ -19,8 +19,10 @@ from app.execution.paper_engine import place_paper_order
 from app.iam.rbac import (
     ALL_PERMISSIONS,
     AuthContext,
+    assert_permission,
     record_audit_log,
     require_permission,
+    resolve_auth_context,
     resolve_request_auth,
 )
 from app.indicators.catalogue import ALGORITHM_CATALOGUE
@@ -106,12 +108,17 @@ class StrategyVersionRequest(BaseModel):
 @router_v2.get("/iam/me")
 def get_iam_me(
     authorization: str | None = Header(default=None, alias="Authorization"),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
     db: Session = Depends(get_db),
 ):
     ctx, auth_mode = resolve_request_auth(
-        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+        db,
+        authorization=authorization,
+        x_api_key=x_api_key,
+        x_user_id=x_user_id,
+        x_workspace_id=x_workspace_id,
     )
     return {
         "auth_mode": auth_mode,
@@ -261,6 +268,16 @@ def invite_workspace_member(
 ):
     if db.get(WorkspaceModel, workspace_id) is None:
         raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found.")
+    if not ctx.user.is_super_admin:
+        target_ctx = resolve_auth_context(
+            db, x_user_id=ctx.user.id, x_workspace_id=workspace_id
+        )
+        assert_permission(db, target_ctx, "user:manage")
+    if payload.role_id == "super_admin" and not ctx.user.is_super_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Platform Super Admin can assign the super_admin role.",
+        )
     if db.get(RoleModel, payload.role_id) is None:
         raise HTTPException(status_code=400, detail=f"Unknown role '{payload.role_id}'.")
 
@@ -312,6 +329,11 @@ def toggle_user_suspension(
     ctx: AuthContext = Depends(require_permission("user:manage")),
     db: Session = Depends(get_db),
 ):
+    if not ctx.user.is_super_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Platform Super Admin can suspend or unsuspend users globally.",
+        )
     user = db.get(UserModel, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found.")
@@ -510,7 +532,11 @@ def create_strategy_version(
 
 
 @router_v2.get("/strategies/{strategy_id}/versions")
-def list_strategy_versions(strategy_id: str, db: Session = Depends(get_db)):
+def list_strategy_versions(
+    strategy_id: str,
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+    db: Session = Depends(get_db),
+):
     rows = list(
         db.scalars(
             select(StrategyVersionModel)
@@ -538,6 +564,7 @@ def pairs_statistical_analysis(
     symbol_a: str = Query(default="NSE:HDFCBANK"),
     symbol_b: str = Query(default="NSE:ICICIBANK"),
     provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
     db: Session = Depends(get_db),
 ):
     bars_a = fetch_historical_bars(db, provider_id, symbol_a, "1d")

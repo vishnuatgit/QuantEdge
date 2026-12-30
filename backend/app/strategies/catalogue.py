@@ -144,6 +144,12 @@ FORBIDDEN_CALLS = {
 FORBIDDEN_ATTRS = {
     "f_globals", "f_locals", "f_builtins", "gi_frame", "cr_frame", "tb_frame", "func_globals",
 }
+FORBIDDEN_ATTR_CALLS = {
+    "read_csv", "read_pickle", "read_excel", "read_parquet", "read_json",
+    "read_html", "read_sql", "to_csv", "to_pickle", "to_sql", "to_parquet",
+    "to_json", "eval", "query", "load", "save", "loadtxt", "savetxt",
+    "system", "popen",
+}
 
 
 def validate_python_strategy_code(source_code: str) -> dict:
@@ -210,6 +216,10 @@ def validate_python_strategy_code(source_code: str) -> dict:
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
                 errors.append(f"Forbidden builtin call '{node.func.id}()' blocked by sandbox security policy.")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in FORBIDDEN_ATTR_CALLS:
+                errors.append(
+                    f"Forbidden attribute call '.{node.func.attr}()' blocked by sandbox security policy."
+                )
         elif isinstance(node, ast.FunctionDef) and node.name == "generate_signals":
             has_generate_signals = True
             arg_names = [a.arg for a in node.args.args]

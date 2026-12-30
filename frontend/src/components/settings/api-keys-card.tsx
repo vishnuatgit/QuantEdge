@@ -39,13 +39,16 @@ export function ApiKeysCard() {
   ]);
   const [busy, setBusy] = React.useState(false);
   const [mintedSecret, setMintedSecret] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const loadKeys = React.useCallback(async () => {
+    setLoadError(null);
     try {
       const res = await quantEdgeApi.listApiKeys();
       setKeys(res.api_keys);
-    } catch {
+    } catch (err) {
       setKeys([]);
+      setLoadError(err instanceof Error ? err.message : "Failed to load API keys from backend.");
     }
   }, []);
 
@@ -54,10 +57,14 @@ export function ApiKeysCard() {
     quantEdgeApi
       .listApiKeys()
       .then((res) => {
-        if (active) setKeys(res.api_keys);
+        if (!active) return;
+        setKeys(res.api_keys);
+        setLoadError(null);
       })
-      .catch(() => {
-        if (active) setKeys([]);
+      .catch((err) => {
+        if (!active) return;
+        setKeys([]);
+        setLoadError(err instanceof Error ? err.message : "Failed to load API keys from backend.");
       });
     return () => {
       active = false;
@@ -219,7 +226,13 @@ export function ApiKeysCard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
-              {keys.length === 0 ? (
+              {loadError ? (
+                <tr>
+                  <td colSpan={5} className="px-3 py-4 text-center text-negative">
+                    Could not load API keys: {loadError}
+                  </td>
+                </tr>
+              ) : keys.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
                     No scoped API keys created in this workspace yet.

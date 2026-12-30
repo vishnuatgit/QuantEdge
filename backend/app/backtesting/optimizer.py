@@ -117,6 +117,11 @@ def optimize_strategy_walk_forward(
     split = int(len(df) * is_fraction)
     is_df = df.iloc[:split].reset_index(drop=True)
     oos_df = df.iloc[split:].reset_index(drop=True)
+    if len(is_df) < 35 or len(oos_df) < 35:
+        raise ValueError(
+            f"Need at least 35 bars in both in-sample ({len(is_df)}) and out-of-sample ({len(oos_df)}) windows "
+            "for walk-forward optimization."
+        )
 
     candidates: list[dict] = []
     for params in CURATED_PARAM_GRIDS[strategy_key]:

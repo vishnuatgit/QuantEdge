@@ -165,7 +165,7 @@ def compute_strategy_health(
             select(BacktestRunModel)
             .where(BacktestRunModel.workspace_id == workspace_id)
             .order_by(BacktestRunModel.created_at.desc())
-            .limit(100)
+            .limit(500)
         )
     )
     latest_run_by_strategy: dict[str, BacktestRunModel] = {}
@@ -726,18 +726,28 @@ def recommend_strategies_for_instrument(
 
     regime_info = compute_market_regime(db, provider_id=provider_id)
     used_provider = provider_id
+    fallback_note: str | None = None
     bars = []
     try:
         bars = fetch_historical_bars(db, provider_id, iid, timeframe="1d")
     except Exception:
         bars = []
 
-    if len(bars) < 40:
+    if len(bars) < 40 and provider_id != "quantedge_sample":
         used_provider = "quantedge_sample"
+        fallback_note = (
+            f"Requested provider '{provider_id}' had fewer than 40 daily bars for {iid}; "
+            "fell back to 'quantedge_sample'."
+        )
         try:
             bars = fetch_historical_bars(db, "quantedge_sample", iid, timeframe="1d")
         except Exception:
-            bars = fetch_historical_bars(db, "quantedge_sample", "NSE:RELIANCE", timeframe="1d")
+            bars = []
+
+    if len(bars) < 40:
+        raise ValueError(
+            f"Insufficient historical bars ({len(bars)}) for '{iid}' — need at least 40 daily bars."
+        )
 
     data_source_type = bars[0].data_source_type.value if bars else "SIMULATED"
     closes = np.array([float(b.close) for b in bars[-120:]], dtype=float)
@@ -920,6 +930,7 @@ def recommend_strategies_for_instrument(
         "instrument_id": iid,
         "provider_id": used_provider,
         "data_source_type": data_source_type,
+        "fallback_note": fallback_note,
         "regime": {
             "code": regime_info["regime"],
             "label": regime_info["label"],
@@ -1078,19 +1089,7 @@ def compute_trade_signals(
         score = max(-100.0, min(100.0, score))
 
         reasons: list[str] = []
-        if score >= 20 and weight_pct < 22.0:
-            action = "BUY"
-            strategy_id = "stg-rsi-mean-reversion" if rsi_14 <= 38 else "stg-ema-crossover"
-            strategy_name = "RSI Mean Reversion" if rsi_14 <= 38 else "EMA Crossover (12/26)"
-            if ema_spread_pct >= 0.4:
-                reasons.append(f"Bullish EMA(12/26) trend alignment ({ema_spread_pct:+.2f}%).")
-            if rsi_14 <= 38:
-                reasons.append(f"Oversold RSI(14) at {rsi_14:.0f} signals mean-reversion upside.")
-            else:
-                reasons.append(f"Healthy RSI(14) at {rsi_14:.0f} with room to extend.")
-            if macd_hist > 0:
-                reasons.append("MACD histogram is positive, confirming upward momentum.")
-        elif score <= -18 or (pos is not None and (rsi_14 >= 68 or unreal_pct <= -6.0)):
+        if (pos is not None and (rsi_14 >= 68 or unreal_pct <= -6.0)) or score <= -18:
             action = "SELL"
             strategy_id = "stg-macd-momentum"
             strategy_name = "MACD Momentum (12/26/9)"
@@ -1102,6 +1101,18 @@ def compute_trade_signals(
                 reasons.append(f"Held position drawdown ({unreal_pct:+.1f}%) hits risk-review threshold.")
             if macd_hist < 0:
                 reasons.append("MACD histogram is negative, indicating weakening momentum.")
+        elif score >= 20 and weight_pct < 22.0:
+            action = "BUY"
+            strategy_id = "stg-rsi-mean-reversion" if rsi_14 <= 38 else "stg-ema-crossover"
+            strategy_name = "RSI Mean Reversion" if rsi_14 <= 38 else "EMA Crossover (12/26)"
+            if ema_spread_pct >= 0.4:
+                reasons.append(f"Bullish EMA(12/26) trend alignment ({ema_spread_pct:+.2f}%).")
+            if rsi_14 <= 38:
+                reasons.append(f"Oversold RSI(14) at {rsi_14:.0f} signals mean-reversion upside.")
+            else:
+                reasons.append(f"Healthy RSI(14) at {rsi_14:.0f} with room to extend.")
+            if macd_hist > 0:
+                reasons.append("MACD histogram is positive, confirming upward momentum.")
         else:
             action = "HOLD"
             strategy_id = "stg-bollinger-reversal"

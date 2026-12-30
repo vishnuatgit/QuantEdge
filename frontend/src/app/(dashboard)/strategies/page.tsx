@@ -381,8 +381,9 @@ export default function StrategyLibraryPage() {
           </DialogHeader>
           <form onSubmit={handleQuickCreate} className="space-y-3">
             <div className="space-y-1.5">
-              <Label className="text-xs">Strategy Name</Label>
+              <Label htmlFor="qa-strategy-name" className="text-xs">Strategy Name</Label>
               <Input
+                id="qa-strategy-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Dual EMA Swing"
@@ -392,9 +393,9 @@ export default function StrategyLibraryPage() {
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1.5">
-                <Label className="text-xs">Engine Key</Label>
+                <Label htmlFor="qa-engine-key" className="text-xs">Engine Key</Label>
                 <Select value={strategyKey} onValueChange={setStrategyKey}>
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger id="qa-engine-key" aria-label="Engine Key" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -407,9 +408,9 @@ export default function StrategyLibraryPage() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Category</Label>
+                <Label htmlFor="qa-category" className="text-xs">Category</Label>
                 <Select value={cat} onValueChange={setCat}>
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger id="qa-category" aria-label="Category" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -423,17 +424,18 @@ export default function StrategyLibraryPage() {
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1.5">
-                <Label className="text-xs">Universe (NSE IDs)</Label>
+                <Label htmlFor="qa-universe" className="text-xs">Universe (NSE IDs)</Label>
                 <Input
+                  id="qa-universe"
                   value={universe}
                   onChange={(e) => setUniverse(e.target.value)}
                   className="h-8 bg-surface-2 text-xs"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Timeframe</Label>
+                <Label htmlFor="qa-timeframe" className="text-xs">Timeframe</Label>
                 <Select value={timeframe} onValueChange={setTimeframe}>
-                  <SelectTrigger className="h-8 bg-surface-2 text-xs">
+                  <SelectTrigger id="qa-timeframe" aria-label="Timeframe" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

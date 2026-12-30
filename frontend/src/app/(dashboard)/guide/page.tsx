@@ -253,7 +253,11 @@ export default function GuidePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filteredTerms.map((item) => (
+          {filteredTerms.length === 0 ? (
+            <div className="col-span-full rounded-lg border border-dashed border-border bg-surface-2/30 px-4 py-8 text-center text-xs text-muted-foreground">
+              No glossary terms match {termSearch.trim() ? <>&ldquo;{termSearch.trim()}&rdquo;</> : "the selected category"}.
+            </div>
+          ) : filteredTerms.map((item) => (
             <Card key={item.term} className="border-border bg-card">
               <CardHeader className="pb-1.5">
                 <div className="flex items-start justify-between gap-2">
@@ -321,7 +325,11 @@ export default function GuidePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {filtered.map((g) => (
+          {filtered.length === 0 ? (
+            <div className="col-span-full rounded-lg border border-dashed border-border bg-surface-2/30 px-4 py-8 text-center text-xs text-muted-foreground">
+              No screen guides match {search.trim() ? <>&ldquo;{search.trim()}&rdquo;</> : "the selected category"}.
+            </div>
+          ) : filtered.map((g) => (
             <Card key={g.href} className="flex flex-col justify-between border-border bg-card">
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
@@ -361,9 +369,13 @@ export default function GuidePage() {
                 </div>
 
                 {g.proTips.length > 0 && (
-                  <div className="flex items-start gap-2 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2 text-[11px] text-muted-foreground">
-                    <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                    <span>{g.proTips[0]}</span>
+                  <div className="space-y-1.5 rounded-md border border-border/60 bg-surface-2/40 px-3 py-2 text-[11px] text-muted-foreground">
+                    {g.proTips.map((tip, tipIdx) => (
+                      <div key={tipIdx} className="flex items-start gap-2">
+                        <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                        <span>{tip}</span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </CardContent>

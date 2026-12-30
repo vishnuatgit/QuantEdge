@@ -263,6 +263,8 @@ class YahooFinanceAdapter(MarketDataProvider):
                 out.append(self._fetch_single_quote(iid))
             except DataUnavailableError as exc:
                 errors.append(exc.reason)
+                if "429" in exc.reason:
+                    break
         if not out:
             reason = errors[0] if errors else f"No quotes available for {instrument_ids}."
             raise DataUnavailableError(self.metadata.id, reason, docs_url=self.metadata.docs_url)

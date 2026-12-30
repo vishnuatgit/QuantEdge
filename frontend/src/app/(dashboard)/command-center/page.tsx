@@ -1139,12 +1139,22 @@ export default function CommandCenterPage() {
                       {experiments.map((exp) => (
                         <tr
                           key={exp.run_id}
+                          tabIndex={0}
+                          role="button"
                           onClick={() =>
                             router.push(
                               `/backtesting?strategy=${encodeURIComponent(exp.strategy_id || exp.strategy_name)}&symbol=${encodeURIComponent(exp.instrument_id)}`,
                             )
                           }
-                          className="qe-row-link"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              router.push(
+                                `/backtesting?strategy=${encodeURIComponent(exp.strategy_id || exp.strategy_name)}&symbol=${encodeURIComponent(exp.instrument_id)}`,
+                              );
+                            }
+                          }}
+                          className="qe-row-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         >
                           <td className="py-2 pl-1 font-mono text-[11px] text-foreground">{exp.run_id}</td>
                           <td className="py-2 text-muted-foreground">{exp.strategy_name}</td>
