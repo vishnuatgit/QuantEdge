@@ -251,6 +251,9 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     setApiAuthContext("usr-admin", "ws-personal");
     _setActiveUserId("usr-admin");
     _setActiveWorkspaceId("ws-personal");
+    if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+      window.location.replace("/login");
+    }
   }, []);
 
   // On initial mount, silently restore an existing HttpOnly refresh session if present
