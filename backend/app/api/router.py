@@ -17,6 +17,12 @@ from app.backtesting.engine import BacktestParameters, run_backtest, run_portfol
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.config import get_settings
 from app.core.database import get_db, get_schema_revision
+from app.core.dsa import (
+    RangeExtremaSegmentTree,
+    SymbolTrie,
+    build_simulated_nse_book,
+    slice_bars_by_date_bisect,
+)
 from app.core.security import get_security_telemetry
 from app.core.ws_hub import realtime_hub
 from app.execution.algos import execute_algo_slices, plan_execution_algo
@@ -300,14 +306,25 @@ def list_instruments(
     rows = list(db.scalars(stmt.order_by(InstrumentModel.exchange, InstrumentModel.symbol)))
     if q:
         ql = q.strip().lower()
-        rows = [
-            r
-            for r in rows
-            if ql in r.symbol.lower()
-            or ql in r.name.lower()
-            or ql in r.exchange_token.lower()
-            or ql in r.id.lower()
-        ]
+        trie = SymbolTrie()
+        by_id: dict[str, InstrumentModel] = {}
+        for r in rows:
+            by_id[r.id] = r
+            trie.insert(r.id, r.symbol, exchange_token=r.exchange_token, name=r.name)
+        prefix_ids = trie.search_prefix(ql)
+        matched_set = set(prefix_ids)
+        rows = [by_id[iid] for iid in prefix_ids]
+        # Substring fallback for infix matches (e.g. exchange prefix or partial token)
+        for r in by_id.values():
+            if r.id in matched_set:
+                continue
+            if (
+                ql in r.symbol.lower()
+                or ql in r.name.lower()
+                or ql in r.exchange_token.lower()
+                or ql in r.id.lower()
+            ):
+                rows.append(r)
     return {
         "count": len(rows),
         "instruments": [
@@ -347,6 +364,109 @@ def get_quotes(
             status_code=503,
             detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
         )
+
+
+@router.get("/market-data/orderbook/{instrument_id}")
+def get_simulated_orderbook(
+    instrument_id: str,
+    order_qty: int = Query(default=100, ge=1, le=100_000),
+    side: str = Query(default="BUY"),
+    levels: int = Query(default=5, ge=1, le=10),
+    provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+    db: Session = Depends(get_db),
+):
+    side_u = side.strip().upper()
+    if side_u not in ("BUY", "SELL"):
+        raise HTTPException(status_code=400, detail="side must be BUY or SELL.")
+    try:
+        quotes = get_provider(provider_id).get_quotes([instrument_id])
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+    if not quotes:
+        raise HTTPException(status_code=404, detail=f"No quote available for '{instrument_id}'.")
+
+    quote = quotes[0]
+    ltp = float(quote.last_price)
+    inst = db.get(InstrumentModel, instrument_id)
+    tick_size = float(inst.tick_size) if inst and inst.tick_size else 0.05
+    lot_size = int(inst.lot_size) if inst and inst.lot_size else 1
+    seed = sum(ord(ch) for ch in instrument_id) + int(round(ltp))
+
+    book = build_simulated_nse_book(
+        ltp=ltp,
+        tick_size=tick_size,
+        lot_size=lot_size,
+        levels=levels,
+        seed=seed,
+        symbol=instrument_id,
+    )
+    depth = book.depth(levels=levels)
+    impact = book.match_market_order(side=side_u, quantity=order_qty)
+    return {
+        "instrument_id": instrument_id,
+        "provider": provider_id,
+        "depth_source_type": "SIMULATED",
+        "ltp": round(ltp, 2),
+        "lot_size": lot_size,
+        "tick_size": tick_size,
+        "orderbook": depth,
+        "impact_preview": impact,
+        "note": "Level-2 book depth is deterministically simulated around LTP for slippage & market-impact education.",
+    }
+
+
+@router.get("/market-data/range-analytics/{instrument_id}")
+def get_range_analytics(
+    instrument_id: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    timeframe: str = Query(default="1d"),
+    provider: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+    db: Session = Depends(get_db),
+):
+    try:
+        bars = fetch_historical_bars(db, provider, instrument_id, timeframe)
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+    if not bars:
+        raise HTTPException(status_code=404, detail=f"No historical bars found for '{instrument_id}'.")
+
+    bars_sorted = sorted(bars, key=lambda b: b.timestamp)
+    dates = [b.timestamp.strftime("%Y-%m-%d") for b in bars_sorted]
+    lo, hi = slice_bars_by_date_bisect(dates, start_date, end_date)
+    if lo >= hi:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No bars for '{instrument_id}' in date window [{start_date}, {end_date}].",
+        )
+
+    highs = [float(b.high) for b in bars_sorted]
+    lows = [float(b.low) for b in bars_sorted]
+    closes = [float(b.close) for b in bars_sorted]
+    tree = RangeExtremaSegmentTree(highs, lows, closes)
+    stats = tree.query_range(lo, hi - 1)
+    return {
+        "instrument_id": instrument_id,
+        "provider": provider,
+        "timeframe": timeframe,
+        "total_bars_indexed": len(bars_sorted),
+        "start_date": dates[lo],
+        "end_date": dates[hi - 1],
+        "window_open_close": {
+            "start_close": round(closes[lo], 2),
+            "end_close": round(closes[hi - 1], 2),
+            "return_pct": round(((closes[hi - 1] - closes[lo]) / closes[lo]) * 100.0, 2) if closes[lo] > 0 else 0.0,
+        },
+        **stats,
+    }
 
 
 @router.get("/market-data/indices")

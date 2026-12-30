@@ -7,6 +7,13 @@ Every indicator at index `t` depends ONLY on prices at indices `<= t`.
 import numpy as np
 import pandas as pd
 
+from app.core.dsa import (
+    prefix_linear_regression_slope,
+    prefix_weighted_moving_average,
+    sliding_window_max,
+    sliding_window_min,
+)
+
 
 def sma(series: pd.Series, period: int) -> pd.Series:
     if period < 1:
@@ -67,10 +74,13 @@ def donchian_channels(
     """
     Causal Donchian channels shifted by 1 bar so breakout comparisons at bar `t`
     compare against the prior `period` bars (strictly zero look-ahead).
+    Uses O(n) monotonic-deque sliding extrema.
     Returns (upper, middle, lower).
     """
-    upper = high.shift(1).rolling(window=period, min_periods=period).max()
-    lower = low.shift(1).rolling(window=period, min_periods=period).min()
+    upper_vals = sliding_window_max(high.shift(1).to_numpy(dtype=float), period)
+    lower_vals = sliding_window_min(low.shift(1).to_numpy(dtype=float), period)
+    upper = pd.Series(upper_vals, index=high.index, dtype=float)
+    lower = pd.Series(lower_vals, index=low.index, dtype=float)
     middle = (upper + lower) / 2.0
     return upper, middle, lower
 
@@ -93,11 +103,9 @@ def atr(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> 
 
 
 def wma(series: pd.Series, period: int) -> pd.Series:
-    """Weighted Moving Average (linearly weighted)."""
-    weights = np.arange(1, period + 1, dtype=float)
-    return series.rolling(period, min_periods=period).apply(
-        lambda x: float(np.dot(x, weights) / weights.sum()), raw=True
-    )
+    """Weighted Moving Average (linearly weighted) via O(n) dual prefix sums."""
+    vals = prefix_weighted_moving_average(series.to_numpy(dtype=float), period)
+    return pd.Series(vals, index=series.index, dtype=float)
 
 
 def hma(series: pd.Series, period: int = 16) -> pd.Series:
@@ -221,12 +229,9 @@ def mfi(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series, pe
 
 
 def linear_regression_slope(series: pd.Series, period: int = 20) -> pd.Series:
-    x = np.arange(period, dtype=float)
-    x_mean = x.mean()
-    denom = float(np.sum((x - x_mean) ** 2))
-    return series.rolling(period, min_periods=period).apply(
-        lambda y: float(np.sum((x - x_mean) * (y - y.mean())) / denom), raw=True
-    )
+    """Rolling OLS linear regression slope via O(n) dual prefix sums."""
+    vals = prefix_linear_regression_slope(series.to_numpy(dtype=float), period)
+    return pd.Series(vals, index=series.index, dtype=float)
 
 
 def ichimoku(
