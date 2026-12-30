@@ -349,11 +349,19 @@ function BacktestingContent() {
         dataLabel={
           providerId === "csv_imported"
             ? "Real NSE 2016–2021 (IMPORTED · 19,770 bars)"
-            : providerId === "eod_bhavcopy"
-              ? "Official EOD Bhavcopy (END_OF_DAY)"
-              : "Sample Dataset (SIMULATED)"
+            : providerId === "yahoo_finance"
+              ? "Yahoo Finance NSE/BSE (~15m DELAYED)"
+              : providerId === "eod_bhavcopy"
+                ? "Official EOD Bhavcopy (END_OF_DAY)"
+                : "Sample Dataset (SIMULATED)"
         }
-        dataTone={providerId === "csv_imported" ? "positive" : providerId === "eod_bhavcopy" ? "info" : "warning"}
+        dataTone={
+          providerId === "csv_imported"
+            ? "positive"
+            : providerId === "yahoo_finance" || providerId === "eod_bhavcopy"
+              ? "info"
+              : "warning"
+        }
         items={[
           { action: "Auto-Fill Preset", outcome: "Pre-fills strategy, NSE stock & dates" },
           { action: "Run Backtest", outcome: "Next-bar-open fills + NSE taxes, IS/OOS & Monte Carlo, saved to Experiments" },
@@ -382,6 +390,14 @@ function BacktestingContent() {
           <div className="flex flex-wrap items-center gap-1.5 pt-2">
             <span className="eyebrow mr-1">Auto-Fill Presets</span>
             {[
+              {
+                label: "Yahoo Live-Delayed · RELIANCE (2Y)",
+                providerId: "yahoo_finance",
+                instrumentId: "NSE:RELIANCE",
+                strategyId: "stg-ema-crossover",
+                startDate: "2024-06-01",
+                endDate: new Date().toISOString().slice(0, 10),
+              },
               {
                 label: "Real NSE · RELIANCE EMA",
                 providerId: "csv_imported",
@@ -503,6 +519,7 @@ function BacktestingContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
+                <SelectItem value="yahoo_finance">Yahoo Finance NSE/BSE (~15m DELAYED)</SelectItem>
                 <SelectItem value="csv_imported">CSV Imported (IMPORTED)</SelectItem>
                 <SelectItem value="eod_bhavcopy">Official NSE/BSE EOD Bhavcopy (END_OF_DAY)</SelectItem>
                 <SelectItem value="nse_official">NSE Licensed (Requires Key)</SelectItem>

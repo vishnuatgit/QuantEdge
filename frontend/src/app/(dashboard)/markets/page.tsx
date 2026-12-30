@@ -276,6 +276,7 @@ export default function MarketsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
+                <SelectItem value="yahoo_finance">Yahoo Finance Live-Delayed (NSE/BSE)</SelectItem>
                 <SelectItem value="csv_imported">Kaggle NSE Split-Adj (IMPORTED)</SelectItem>
                 <SelectItem value="eod_bhavcopy">Official EOD Bhavcopy (END_OF_DAY)</SelectItem>
               </SelectContent>
@@ -401,7 +402,15 @@ export default function MarketsPage() {
               <CandlestickChart bars={chartBars} symbol={selected?.symbol ?? selectedId} height={310} />
             ) : (
               <div className="flex h-72 items-center justify-center rounded border border-border/60 bg-surface-2/40 px-4 text-center text-xs text-muted-foreground">
-                No {providerId === "csv_imported" ? "imported Kaggle NSE" : providerId === "eod_bhavcopy" ? "EOD Bhavcopy" : "sample"} bars available for{" "}
+                No{" "}
+                {providerId === "csv_imported"
+                  ? "imported Kaggle NSE"
+                  : providerId === "eod_bhavcopy"
+                    ? "EOD Bhavcopy"
+                    : providerId === "yahoo_finance"
+                      ? "Yahoo Finance delayed"
+                      : "sample"}{" "}
+                bars available for{" "}
                 {selectedId}. Switch provider or upload CSV in Data Sources.
               </div>
             )}

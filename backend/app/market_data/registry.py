@@ -11,6 +11,7 @@ from app.market_data.csv_adapter import CSV_PROVIDER_METADATA, read_imported_can
 from app.market_data.licensed_adapters import BSEOfficialAdapter, NSEOfficialAdapter, TrueDataAdapter
 from app.market_data.nse_pulse import NseMarketWatchSnapshotAdapter
 from app.market_data.sample_adapter import INDIAN_INSTRUMENT_CATALOG, SampleHistoricalAdapter
+from app.market_data.yahoo_adapter import YahooFinanceAdapter
 from app.models.entities import InstrumentModel
 
 _sample_adapter = SampleHistoricalAdapter()
@@ -18,10 +19,12 @@ _nse_adapter = NSEOfficialAdapter()
 _bse_adapter = BSEOfficialAdapter()
 _truedata_adapter = TrueDataAdapter()
 _nse_snapshot_adapter = NseMarketWatchSnapshotAdapter()
+_yahoo_adapter = YahooFinanceAdapter()
 
 PROVIDERS: dict[str, MarketDataProvider] = {
     "quantedge_sample": _sample_adapter,
     "nse_market_watch": _nse_snapshot_adapter,
+    "yahoo_finance": _yahoo_adapter,
     "nse_official": _nse_adapter,
     "bse_official": _bse_adapter,
     "truedata": _truedata_adapter,
@@ -31,6 +34,7 @@ PROVIDERS: dict[str, MarketDataProvider] = {
 def list_provider_metadata() -> list[ProviderMetadata]:
     return [
         _nse_snapshot_adapter.metadata,
+        _yahoo_adapter.metadata,
         _nse_adapter.metadata,
         _bse_adapter.metadata,
         _truedata_adapter.metadata,

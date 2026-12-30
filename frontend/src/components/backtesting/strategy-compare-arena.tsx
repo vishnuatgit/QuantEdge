@@ -116,8 +116,20 @@ export function StrategyCompareArena({
                   <div className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
                     <span>#1 Winner: {result.winner.strategy_name}</span>
                     <StatusBadge
-                      label={result.data_source_type === "IMPORTED" ? "REAL NSE CSV" : "SIMULATED"}
-                      tone={result.data_source_type === "IMPORTED" ? "positive" : "info"}
+                      label={
+                        result.data_source_type === "IMPORTED"
+                          ? "REAL NSE CSV"
+                          : result.data_source_type === "DELAYED"
+                            ? "YAHOO DELAYED"
+                            : "SIMULATED"
+                      }
+                      tone={
+                        result.data_source_type === "IMPORTED"
+                          ? "positive"
+                          : result.data_source_type === "DELAYED"
+                            ? "info"
+                            : "warning"
+                      }
                     />
                   </div>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">{result.winner.summary}</p>

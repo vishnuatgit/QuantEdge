@@ -72,7 +72,9 @@ export default function ExecutionCenterPage() {
   const [confirmKillOpen, setConfirmKillOpen] = React.useState(false);
 
   // Order ticket state
-  const [quoteProvider, setQuoteProvider] = React.useState<"nse_market_watch" | "quantedge_sample">("nse_market_watch");
+  const [quoteProvider, setQuoteProvider] = React.useState<
+    "nse_market_watch" | "yahoo_finance" | "quantedge_sample"
+  >("nse_market_watch");
   const [instrumentId, setInstrumentId] = React.useState("NSE:RELIANCE");
   const [side, setSide] = React.useState<"BUY" | "SELL">("BUY");
   const [orderType, setOrderType] = React.useState<"MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT">("MARKET");
@@ -841,13 +843,16 @@ export default function ExecutionCenterPage() {
                 <Label htmlFor="exec-price-feed" className="text-xs">Price Feed</Label>
                 <Select
                   value={quoteProvider}
-                  onValueChange={(v) => setQuoteProvider(v as "nse_market_watch" | "quantedge_sample")}
+                  onValueChange={(v) =>
+                    setQuoteProvider(v as "nse_market_watch" | "yahoo_finance" | "quantedge_sample")
+                  }
                 >
                   <SelectTrigger id="exec-price-feed" aria-label="Order price feed" className="h-8 bg-surface-2 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="nse_market_watch">Official NSE Snapshot (CSV_IMPORTED)</SelectItem>
+                    <SelectItem value="yahoo_finance">Yahoo Finance Live-Delayed (~15m)</SelectItem>
                     <SelectItem value="quantedge_sample">Sample Dataset (SIMULATED)</SelectItem>
                   </SelectContent>
                 </Select>
