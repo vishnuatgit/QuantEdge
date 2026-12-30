@@ -30,6 +30,9 @@ export function DrawdownChart({ data, height = 220, className }: DrawdownChartPr
     return worst;
   }, [data]);
 
+  const maxAbsDd = Math.abs(trough?.drawdown ?? 0);
+  const yDecimals = maxAbsDd < 0.02 ? 2 : maxAbsDd < 0.1 ? 1 : 0;
+
   if (data.length === 0) {
     return (
       <div
@@ -76,11 +79,14 @@ export function DrawdownChart({ data, height = 220, className }: DrawdownChartPr
               minTickGap={40}
             />
             <YAxis
-              tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`}
+              tickFormatter={(v: number) => {
+                const pct = Math.abs(v * 100) < 1e-6 ? 0 : v * 100;
+                return `${pct.toFixed(yDecimals)}%`;
+              }}
               tick={{ fill: "#93A7C0", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
-              width={44}
+              width={52}
               domain={["auto", 0]}
             />
             {trough && trough.drawdown < 0 && (

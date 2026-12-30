@@ -3,7 +3,9 @@
 import csv
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import gzip
 import io
+from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -121,6 +123,59 @@ def validate_and_import_csv(
         "skipped_duplicates": skipped,
         "validation_warnings": errors[:10],
     }
+
+
+def seed_bundled_kaggle_candles(db: Session) -> int:
+    """Idempotently load bundled 2016–2021 Kaggle NSE daily OHLCV bars when none exist."""
+    existing = db.scalar(
+        select(HistoricalCandleModel.id)
+        .where(HistoricalCandleModel.data_source_type == DataSourceType.IMPORTED.value)
+        .limit(1)
+    )
+    if existing is not None:
+        return 0
+
+    bundle_path = Path(__file__).resolve().parents[2] / "data" / "kaggle_nse_ohlcv_2016_2021.csv.gz"
+    if not bundle_path.exists():
+        return 0
+
+    now = datetime.now(timezone.utc)
+    batch: list[dict] = []
+    inserted = 0
+    with gzip.open(bundle_path, "rt", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for row in reader:
+            ts = datetime.fromisoformat(row["timestamp"])
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            batch.append(
+                {
+                    "instrument_id": row["instrument_id"],
+                    "exchange": row["exchange"],
+                    "symbol": row["symbol"],
+                    "timeframe": row["timeframe"],
+                    "timestamp": ts,
+                    "open": Decimal(row["open"]),
+                    "high": Decimal(row["high"]),
+                    "low": Decimal(row["low"]),
+                    "close": Decimal(row["close"]),
+                    "volume": int(float(row["volume"])),
+                    "data_provider": "kaggle:rohanrao/nifty50-stock-market-data",
+                    "data_source_type": DataSourceType.IMPORTED.value,
+                    "delay_seconds": 0,
+                    "retrieved_at": now,
+                    "quality_status": DataQualityStatus.VERIFIED.value,
+                }
+            )
+            if len(batch) >= 2000:
+                db.bulk_insert_mappings(HistoricalCandleModel, batch)
+                inserted += len(batch)
+                batch.clear()
+        if batch:
+            db.bulk_insert_mappings(HistoricalCandleModel, batch)
+            inserted += len(batch)
+    db.commit()
+    return inserted
 
 
 def read_imported_candles(

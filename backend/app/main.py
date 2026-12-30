@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import asyncio
+import os
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -18,6 +19,7 @@ from app.core.security import SecurityHeadersAndRateLimitMiddleware
 from app.core.ws_hub import realtime_hub
 from app.execution.worker import paper_worker
 from app.iam.rbac import seed_iam
+from app.market_data.csv_adapter import seed_bundled_kaggle_candles
 from app.market_data.registry import seed_instruments
 from app.strategies.engine import seed_default_strategies
 
@@ -30,6 +32,8 @@ async def lifespan(_app: FastAPI):
     init_db()
     with SessionLocal() as db:
         seed_instruments(db)
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            seed_bundled_kaggle_candles(db)
         get_or_create_default_account(db)
         seed_default_strategies(db)
         seed_iam(db)

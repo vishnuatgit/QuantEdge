@@ -322,12 +322,11 @@ def _monte_carlo_trades(trades: list[dict], initial_capital: float, simulations:
     finals: list[float] = []
     drawdowns: list[float] = []
     for _ in range(simulations):
-        shuffled = pnls[:]
-        rng.shuffle(shuffled)
+        sampled = rng.choices(pnls, k=len(pnls))
         eq = initial_capital
         peak = eq
         worst_dd = 0.0
-        for p in shuffled:
+        for p in sampled:
             eq += p
             peak = max(peak, eq)
             if peak > 0:

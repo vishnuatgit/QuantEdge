@@ -334,12 +334,12 @@ function BacktestingContent() {
                 endDate: "2026-12-28",
               },
               {
-                label: "EOD Bhavcopy (NSE)",
-                providerId: "eod_bhavcopy",
-                instrumentId: "NSE:RELIANCE",
-                strategyId: "stg-ema-crossover",
-                startDate: "2024-01-01",
-                endDate: "2026-12-29",
+                label: "Real NSE · HDFCBANK MACD",
+                providerId: "csv_imported",
+                instrumentId: "NSE:HDFCBANK",
+                strategyId: "stg-macd-momentum",
+                startDate: "2019-01-01",
+                endDate: "2021-04-30",
               },
             ].map((preset) => (
               <button

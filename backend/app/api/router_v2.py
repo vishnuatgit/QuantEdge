@@ -642,7 +642,7 @@ def seed_demo_paper_scenario(
 
     rel_buy = place_paper_order(
         db, "NSE:RELIANCE", "BUY", "MARKET", 40, strategy_id="stg-macd-momentum",
-        idempotency_key=f"{prefix}-rel-buy", provider_id="quantedge_sample",
+        idempotency_key=f"{prefix}-rel-buy", provider_id="nse_market_watch",
         account_id=account.id,
     )
     if rel_buy.status == "REJECTED":
@@ -654,12 +654,12 @@ def seed_demo_paper_scenario(
 
     hdfc_buy = place_paper_order(
         db, "NSE:HDFCBANK", "BUY", "MARKET", 60, strategy_id="stg-rsi-mean-reversion",
-        idempotency_key=f"{prefix}-hdfc-buy", provider_id="quantedge_sample",
+        idempotency_key=f"{prefix}-hdfc-buy", provider_id="nse_market_watch",
         account_id=account.id,
     )
     rel_sell = place_paper_order(
         db, "NSE:RELIANCE", "SELL", "MARKET", 15, strategy_id="stg-macd-momentum",
-        idempotency_key=f"{prefix}-rel-sell", provider_id="quantedge_sample",
+        idempotency_key=f"{prefix}-rel-sell", provider_id="nse_market_watch",
         account_id=account.id,
     )
     orders = [rel_buy, hdfc_buy, rel_sell]

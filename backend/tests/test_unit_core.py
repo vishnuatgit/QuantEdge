@@ -165,3 +165,44 @@ def test_render_postgres_url_normalization_and_origin_regex():
     assert cfg.is_allowed_origin("https://quantedge-frontend-abc1.onrender.com") is True
     assert cfg.is_allowed_origin("https://quantedge.vercel.app") is True
     assert cfg.is_allowed_origin("https://evil.example.com") is False
+
+
+def test_monte_carlo_bootstrap_produces_spread():
+    from app.backtesting.engine import _monte_carlo_trades
+
+    trades = [
+        {"net_pnl": 12000.0},
+        {"net_pnl": -5000.0},
+        {"net_pnl": 8500.0},
+        {"net_pnl": -4000.0},
+        {"net_pnl": 15000.0},
+        {"net_pnl": -6500.0},
+        {"net_pnl": 9000.0},
+        {"net_pnl": -3000.0},
+    ]
+    mc = _monte_carlo_trades(trades, 1_000_000.0, simulations=300)
+    assert mc["simulations"] == 300
+    assert mc["p5_final_equity"] < mc["p50_final_equity"] < mc["p95_final_equity"]
+    assert mc["p95_max_drawdown"] <= 0.0
+
+
+def test_seed_bundled_kaggle_candles_is_idempotent(tmp_path):
+    from sqlalchemy import create_engine, func, select
+    from sqlalchemy.orm import Session
+    from app.core.database import Base
+    from app.market_data.csv_adapter import seed_bundled_kaggle_candles
+    from app.market_data.registry import seed_instruments
+    from app.models.entities import HistoricalCandleModel
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'kaggle_seed_test.db'}")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        seed_instruments(db)
+        inserted_first = seed_bundled_kaggle_candles(db)
+        assert inserted_first > 15000
+        count_first = db.scalar(select(func.count(HistoricalCandleModel.id)))
+        assert count_first == inserted_first
+
+        inserted_second = seed_bundled_kaggle_candles(db)
+        assert inserted_second == 0
+        assert db.scalar(select(func.count(HistoricalCandleModel.id))) == count_first

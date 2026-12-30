@@ -15,6 +15,7 @@ import { STRATEGIES } from "@/data/mock/strategies";
 import {
   API_BASE_URL,
   bootstrapAuthSession,
+  cacheAuthSession,
   getApiAccessToken,
   quantEdgeApi,
   resetAuthBootstrap,
@@ -225,6 +226,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   }, [activeUserId, activeWorkspaceId, authBootstrapped]);
 
   const loginWithSession = React.useCallback((payload: AuthSessionPayload) => {
+    cacheAuthSession(payload);
     setApiAccessToken(payload.access_token);
     setApiAuthContext(payload.user.id, payload.workspace_id);
     setAuthMode("jwt");

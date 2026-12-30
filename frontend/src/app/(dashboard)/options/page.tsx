@@ -259,7 +259,7 @@ export default function OptionsTerminalPage() {
           sublabel="Illustrative OI"
         />
         <MetricCard
-          label="ATM Straddle / Move"
+          label="ATM Straddle"
           value={chain?.atm_straddle_price ? `₹${chain.atm_straddle_price.toFixed(1)}` : "—"}
           sublabel={
             chain?.expected_move_pts

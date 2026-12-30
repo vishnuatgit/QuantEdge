@@ -43,9 +43,62 @@ export function setApiAuthContext(userId: string, workspaceId: string): void {
   _authWorkspaceId = workspaceId || "ws-personal";
 }
 
+const AUTH_CACHE_KEY = "qe_auth_session_v1";
+
+export function cacheAuthSession(payload: AuthSessionPayload | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!payload?.access_token) {
+      window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota/privacy mode failures
+  }
+}
+
+function readCachedAuthSession(): AuthSessionPayload | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSessionPayload | null;
+    const token = parsed?.access_token;
+    if (typeof token !== "string") {
+      window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+      return null;
+    }
+    const parts = token.split(".");
+    if (parts.length !== 3) {
+      window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+      return null;
+    }
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const claims = JSON.parse(window.atob(padded)) as { exp?: number };
+    if (typeof claims.exp !== "number" || claims.exp * 1000 <= Date.now() + 60_000) {
+      window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    try {
+      window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+}
+
 export function setApiAccessToken(token: string | null): void {
   _accessToken = token;
-  if (token) _bootstrapCompleted = true;
+  if (token) {
+    _bootstrapCompleted = true;
+  } else {
+    cacheAuthSession(null);
+  }
 }
 
 export function resetAuthBootstrap(): void {
@@ -59,6 +112,15 @@ export function bootstrapAuthSession(): Promise<AuthSessionPayload | null> {
     _bootstrapCompleted = true;
     return Promise.resolve(null);
   }
+  const cached = readCachedAuthSession();
+  if (cached?.access_token) {
+    _accessToken = cached.access_token;
+    if (cached.user?.id && cached.workspace_id) {
+      setApiAuthContext(cached.user.id, cached.workspace_id);
+    }
+    _bootstrapCompleted = true;
+    return Promise.resolve(cached);
+  }
   if (_bootstrapPromise) return _bootstrapPromise;
   _bootstrapPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
     method: "POST",
@@ -66,13 +128,17 @@ export function bootstrapAuthSession(): Promise<AuthSessionPayload | null> {
     cache: "no-store",
   })
     .then(async (r) => {
-      if (!r.ok) return null;
+      if (!r.ok) {
+        cacheAuthSession(null);
+        return null;
+      }
       const d = (await r.json().catch(() => null)) as AuthSessionPayload | null;
       if (d?.access_token) {
         _accessToken = d.access_token;
         if (d.user?.id && d.workspace_id) {
           setApiAuthContext(d.user.id, d.workspace_id);
         }
+        cacheAuthSession(d);
         return d;
       }
       return null;
@@ -105,11 +171,17 @@ async function _trySilentRefresh(): Promise<string | null> {
     .then(async (r) => {
       if (!r.ok) {
         _accessToken = null;
+        cacheAuthSession(null);
         return null;
       }
-      const d = await r.json().catch(() => null);
+      const d = (await r.json().catch(() => null)) as AuthSessionPayload | null;
       const tok = typeof d?.access_token === "string" ? d.access_token : null;
       _accessToken = tok;
+      if (tok && d) {
+        cacheAuthSession(d);
+      } else {
+        cacheAuthSession(null);
+      }
       return tok;
     })
     .catch(() => null)
