@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Calculator, Layers, RefreshCw, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Calculator, Layers, RefreshCw, TrendingUp } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -72,6 +73,18 @@ export default function OptionsTerminalPage() {
   const [gType, setGType] = React.useState<"CE" | "PE">("CE");
   const [gMktPrice, setGMktPrice] = React.useState("");
   const [greeksRes, setGreeksRes] = React.useState<GreeksResult | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("symbol");
+    if (!raw) return;
+    const clean = raw.trim().toUpperCase();
+    const normalized = clean.includes(":") ? clean : `NSE:${clean}`;
+    const matched = UNDERLYINGS.find((u) => u.id === normalized);
+    if (!matched) return;
+    const timer = window.setTimeout(() => setSymbol(matched.id), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const loadChain = React.useCallback(async () => {
     setLoading(true);
@@ -151,10 +164,24 @@ export default function OptionsTerminalPage() {
         description="Strike-wise analytical option chain, ATM straddle expected move, Black-Scholes Greeks & IV solver, and multi-leg expiry payoff lab."
         badge={<StatusBadge label="ANALYTICAL_BLACK_SCHOLES" tone="warning" dot />}
         actions={
-          <Button variant="outline" size="sm" onClick={() => void loadChain()} disabled={loading}>
-            <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
-            Refresh Chain
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/markets?symbol=${encodeURIComponent(symbol)}`}>
+                Spot Chart
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/execution?symbol=${encodeURIComponent(symbol)}`}>
+                Paper Trade
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void loadChain()} disabled={loading}>
+              <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
+              Refresh Chain
+            </Button>
+          </div>
         }
       />
 
@@ -213,6 +240,7 @@ export default function OptionsTerminalPage() {
           label="Underlying Spot"
           value={chain ? chain.spot.toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "—"}
           sublabel={symbol}
+          href={`/markets?symbol=${encodeURIComponent(symbol)}`}
         />
         <MetricCard
           label="ATM Strike"

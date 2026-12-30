@@ -45,7 +45,32 @@ import {
 import { formatMoney, formatPercent, formatPrice, formatRatio } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const INDIAN_BENCHMARKS = ["NIFTY50", "BANKNIFTY", "SENSEX", "INDIAVIX", "RELIANCE", "HDFCBANK"];
+const INDIAN_BENCHMARKS = [
+  { id: "NSE:NIFTY50", fallbackKey: "NIFTY50" },
+  { id: "NSE:BANKNIFTY", fallbackKey: "BANKNIFTY" },
+  { id: "BSE:SENSEX", fallbackKey: "SENSEX" },
+  { id: "NSE:INDIAVIX", fallbackKey: "INDIAVIX" },
+  { id: "NSE:RELIANCE", fallbackKey: "RELIANCE" },
+  { id: "NSE:HDFCBANK", fallbackKey: "HDFCBANK" },
+];
+
+type LiveQuote = {
+  last_price: number;
+  change_pct: number;
+  source: "NSE CSV" | "SIM";
+};
+
+function toInstrumentId(raw: string): string {
+  const clean = raw.trim().toUpperCase();
+  if (clean.includes(":")) return clean;
+  if (clean === "SENSEX") return "BSE:SENSEX";
+  return `NSE:${clean}`;
+}
+
+function toBareSymbol(id: string): string {
+  const parts = id.split(":");
+  return parts.length > 1 ? parts.slice(1).join(":") : id;
+}
 
 type SimMode = "macd_portfolio" | "ensemble";
 
@@ -90,6 +115,8 @@ export default function CommandCenterPage() {
   const [simLoading, setSimLoading] = React.useState(true);
   const [seedingDemo, setSeedingDemo] = React.useState(false);
   const [backendOnline, setBackendOnline] = React.useState<boolean | null>(null);
+  const [liveWatchlist, setLiveWatchlist] = React.useState<{ name: string; symbols: string[] } | null>(null);
+  const [liveQuotes, setLiveQuotes] = React.useState<Record<string, LiveQuote>>({});
 
   const handleSeedDemoTrades = React.useCallback(async () => {
     setSeedingDemo(true);
@@ -142,13 +169,57 @@ export default function CommandCenterPage() {
 
   React.useEffect(() => {
     let active = true;
-    // Load fast KPI & experiment counts immediately so the header never stalls on the 6M backtest
-    Promise.all([quantEdgeApi.getPaperAccount(), quantEdgeApi.listExperiments()])
-      .then(([acct, exps]) => {
+    // Load fast KPI, experiment counts, active watchlist, and live quotes immediately
+    Promise.all([
+      quantEdgeApi.getPaperAccount(),
+      quantEdgeApi.listExperiments(),
+      quantEdgeApi.listWatchlists().catch(() => ({ watchlists: [] })),
+    ])
+      .then(async ([acct, exps, wlRes]) => {
         if (!active) return;
         setAccount(acct);
         setExperiments(exps.experiments.slice(0, 6));
+        const firstWl = wlRes.watchlists[0];
+        if (firstWl) {
+          setLiveWatchlist({ name: firstWl.name, symbols: firstWl.symbols });
+        } else {
+          setLiveWatchlist(null);
+        }
         setBackendOnline(true);
+
+        const benchIds = INDIAN_BENCHMARKS.map((b) => b.id);
+        const wlIds = (firstWl?.symbols ?? []).slice(0, 6).map(toInstrumentId);
+        const allIds = Array.from(new Set([...benchIds, ...wlIds]));
+        const nseIds = allIds.filter((id) => id.startsWith("NSE:"));
+        if (allIds.length === 0) return;
+
+        const [sampleRes, nseRes] = await Promise.all([
+          quantEdgeApi.getQuotes(allIds, "quantedge_sample").catch(() => ({ quotes: [] })),
+          nseIds.length > 0
+            ? quantEdgeApi.getQuotes(nseIds, "nse_market_watch").catch(() => ({ quotes: [] }))
+            : Promise.resolve({ quotes: [] }),
+        ]);
+        if (!active) return;
+        const map: Record<string, LiveQuote> = {};
+        for (const q of sampleRes.quotes as { instrument_id?: string; last_price?: number; change_pct?: number }[]) {
+          if (q.instrument_id && typeof q.last_price === "number") {
+            map[q.instrument_id] = {
+              last_price: q.last_price,
+              change_pct: Number(q.change_pct ?? 0),
+              source: "SIM",
+            };
+          }
+        }
+        for (const q of nseRes.quotes as { instrument_id?: string; last_price?: number; change_pct?: number }[]) {
+          if (q.instrument_id && typeof q.last_price === "number") {
+            map[q.instrument_id] = {
+              last_price: q.last_price,
+              change_pct: Number(q.change_pct ?? 0),
+              source: "NSE CSV",
+            };
+          }
+        }
+        setLiveQuotes(map);
       })
       .catch(() => {
         if (active) setBackendOnline(false);
@@ -179,7 +250,8 @@ export default function CommandCenterPage() {
     };
   }, [activeWorkspace.id, settings.role]);
 
-  const primaryWatchlist = watchlists[0];
+  const primaryWatchlist = liveWatchlist ?? watchlists[0];
+  const hasLiveQuotes = Object.keys(liveQuotes).length > 0;
   const simFinal = simMetrics?.final_equity ?? 1_000_000;
   const simPnl = simFinal - 1_000_000;
   const simRet = simMetrics?.total_return ?? 0;
@@ -783,30 +855,51 @@ export default function CommandCenterPage() {
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <div>
                   <CardTitle className="text-sm font-semibold">Indian Market Benchmarks</CardTitle>
-                  <CardDescription className="text-xs">NSE &amp; BSE sample snapshot</CardDescription>
+                  <CardDescription className="text-xs">
+                    {hasLiveQuotes ? "Live backend NSE CSV & sample quotes" : "NSE & BSE sample snapshot"}
+                  </CardDescription>
                 </div>
                 <Link href="/markets" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
                   All Markets <ArrowUpRight className="size-3" />
                 </Link>
               </CardHeader>
               <CardContent className="divide-y divide-border/50">
-                {INDIAN_BENCHMARKS.map((sym) => {
-                  const inst = getInstrument(sym);
-                  if (!inst) return null;
+                {INDIAN_BENCHMARKS.map(({ id, fallbackKey }) => {
+                  const inst = getInstrument(fallbackKey);
+                  const live = liveQuotes[id];
+                  if (!inst && !live) return null;
+                  const price = live?.last_price ?? inst?.price ?? 0;
+                  const changePct = live?.change_pct ?? inst?.changePct ?? 0;
+                  const display = inst?.displaySymbol ?? toBareSymbol(id);
+                  const exchange = id.split(":")[0] ?? inst?.exchange ?? "NSE";
                   return (
                     <Link
-                      key={sym}
-                      href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                      key={id}
+                      href={`/markets?symbol=${encodeURIComponent(id)}`}
                       className="qe-row-link group -mx-2 flex items-center justify-between rounded-md px-2 py-2 text-xs"
                     >
                       <div>
-                        <div className="font-semibold text-foreground transition-colors group-hover:text-primary">{inst.displaySymbol}</div>
-                        <div className="text-[11px] text-subtle">{inst.exchange}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-foreground transition-colors group-hover:text-primary">{display}</span>
+                          {live && (
+                            <span
+                              className={cn(
+                                "rounded px-1 py-0.5 text-[9px] font-semibold",
+                                live.source === "NSE CSV"
+                                  ? "border border-primary/30 bg-primary/10 text-primary"
+                                  : "bg-surface-2 text-subtle",
+                              )}
+                            >
+                              {live.source}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-subtle">{exchange}</div>
                       </div>
                       <div className="flex items-center gap-2 text-right num">
                         <div>
-                          <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
-                          <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                          <div className="font-medium text-foreground">{formatPrice(price, "INR", inst?.decimals ?? 2)}</div>
+                          <div className={changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(changePct)}</div>
                         </div>
                         <ArrowUpRight className="size-3.5 text-primary opacity-0 transition-all duration-150 group-hover:opacity-100" />
                       </div>
@@ -821,30 +914,51 @@ export default function CommandCenterPage() {
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                   <div>
                     <CardTitle className="text-sm font-semibold">{primaryWatchlist.name}</CardTitle>
-                    <CardDescription className="text-xs">Quick watchlist monitor</CardDescription>
+                    <CardDescription className="text-xs">
+                      {liveWatchlist ? "Workspace-persisted live watchlist" : "Quick watchlist monitor"}
+                    </CardDescription>
                   </div>
                   <Link href="/watchlists" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
                     Manage <ArrowUpRight className="size-3" />
                   </Link>
                 </CardHeader>
                 <CardContent className="divide-y divide-border/50">
-                  {primaryWatchlist.symbols.slice(0, 6).map((sym) => {
-                    const inst = getInstrument(sym);
-                    if (!inst) return null;
+                  {primaryWatchlist.symbols.slice(0, 6).map((rawSym) => {
+                    const instId = toInstrumentId(rawSym);
+                    const bare = toBareSymbol(instId);
+                    const inst = getInstrument(bare);
+                    const live = liveQuotes[instId];
+                    if (!inst && !live) return null;
+                    const price = live?.last_price ?? inst?.price ?? 0;
+                    const changePct = live?.change_pct ?? inst?.changePct ?? 0;
                     return (
                       <Link
-                        key={sym}
-                        href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                        key={instId}
+                        href={`/markets?symbol=${encodeURIComponent(instId)}`}
                         className="qe-row-link group -mx-2 flex items-center justify-between rounded-md px-2 py-2 text-xs"
                       >
                         <div>
-                          <div className="font-semibold text-foreground transition-colors group-hover:text-primary">{inst.displaySymbol}</div>
-                          <div className="max-w-[160px] truncate text-[11px] text-subtle">{inst.name}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-foreground transition-colors group-hover:text-primary">{inst?.displaySymbol ?? bare}</span>
+                            {live && (
+                              <span
+                                className={cn(
+                                  "rounded px-1 py-0.5 text-[9px] font-semibold",
+                                  live.source === "NSE CSV"
+                                    ? "border border-primary/30 bg-primary/10 text-primary"
+                                    : "bg-surface-2 text-subtle",
+                                )}
+                              >
+                                {live.source}
+                              </span>
+                            )}
+                          </div>
+                          <div className="max-w-[160px] truncate text-[11px] text-subtle">{inst?.name ?? instId}</div>
                         </div>
                         <div className="flex items-center gap-2 text-right num">
                           <div>
-                            <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
-                            <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                            <div className="font-medium text-foreground">{formatPrice(price, "INR", inst?.decimals ?? 2)}</div>
+                            <div className={changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(changePct)}</div>
                           </div>
                           <ArrowUpRight className="size-3.5 text-primary opacity-0 transition-all duration-150 group-hover:opacity-100" />
                         </div>

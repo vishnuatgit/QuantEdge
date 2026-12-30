@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Play, ShieldAlert, Sliders } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Play, ShieldAlert, Sliders } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -56,10 +57,26 @@ export default function ParameterOptimizerPage() {
         description="Chronological 70% In-Sample / 30% Out-of-Sample walk-forward screening across all 11 equity/statistical strategies."
         badge={<StatusBadge label="Anti-Overfitting Ranked" tone="brand" dot />}
         actions={
-          <Button size="sm" onClick={() => void runOpt()} disabled={running}>
-            <Play className="size-3.5" />
-            {running ? "Optimizing..." : "Run Walk-Forward Optimizer"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                href={`/backtesting?strategy=${encodeURIComponent(strategyKey)}&symbol=${encodeURIComponent(instrumentId)}`}
+              >
+                Backtest
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
+                Paper Trade
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button size="sm" onClick={() => void runOpt()} disabled={running}>
+              <Play className="size-3.5" />
+              {running ? "Optimizing..." : "Run Walk-Forward Optimizer"}
+            </Button>
+          </div>
         }
       />
 
@@ -137,7 +154,10 @@ export default function ParameterOptimizerPage() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {result.candidates.map((c, idx) => (
-                  <tr key={idx} className={idx === 0 ? "bg-primary/5" : ""}>
+                  <tr
+                    key={idx}
+                    className={`transition-colors duration-150 hover:bg-surface-2/70 ${idx === 0 ? "bg-primary/5" : ""}`}
+                  >
                     <td className="py-2 font-mono text-[11px] text-foreground">
                       {JSON.stringify(c.parameters)}
                     </td>
