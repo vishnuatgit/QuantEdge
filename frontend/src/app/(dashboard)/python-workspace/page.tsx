@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatDateTime, formatMoney, formatPercent, formatRatio } from "@/lib/format";
 
 const STARTER_PYTHON = `import pandas as pd
@@ -70,26 +70,13 @@ export default function PythonWorkspacePage() {
 
   const validateCode = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/developer/validate-python`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": activeUserId,
-          "X-Workspace-Id": activeWorkspace.id,
-        },
-        body: JSON.stringify({ source_code: code }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.detail ?? "Permission denied or validation error");
-        return;
-      }
+      const data = await quantEdgeApi.validatePythonStrategy(code);
       setValidation(data);
       toast[data.valid ? "success" : "error"](
         data.valid ? "AST Security & SDK Validation Passed" : "Security or Syntax Issues Detected",
       );
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Permission denied or validation error");
     }
   };
 
@@ -116,25 +103,15 @@ export default function PythonWorkspacePage() {
 
   const saveVersion = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/strategies/stg-ema-crossover/versions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-User-Id": activeUserId,
-          "X-Workspace-Id": activeWorkspace.id,
-        },
-        body: JSON.stringify({ commit_message: commitMsg, python_code: code }),
+      const data = await quantEdgeApi.saveStrategyVersion("stg-ema-crossover", {
+        commit_message: commitMsg,
+        python_code: code,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.detail ?? "Failed to save version");
-        return;
-      }
       toast.success(`Saved Strategy Version v${data.version_number}`);
       const list = await quantEdgeApi.listStrategyVersions("stg-ema-crossover");
       setVersions(list.versions);
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save version");
     }
   };
 

@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
+import { quantEdgeApi } from "@/lib/api-client";
 
 interface AlgoItem {
   id: string;
@@ -42,10 +42,10 @@ export default function AlgorithmLibraryPage() {
 
   React.useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/algorithms/catalogue`)
-      .then((r) => (r.ok ? r.json() : null))
+    quantEdgeApi
+      .getAlgorithmsCatalogue()
       .then((d) => {
-        if (active && d?.algorithms) setItems(d.algorithms);
+        if (active && d?.algorithms) setItems(d.algorithms as unknown as AlgoItem[]);
       })
       .catch(() => {});
     quantEdgeApi

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { API_BASE_URL } from "@/lib/api-client";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 
 export default function AdminRolesPage() {
@@ -27,27 +27,25 @@ export default function AdminRolesPage() {
   const [inviteRole, setInviteRole] = React.useState("analyst");
 
   const loadAll = React.useCallback(async () => {
-    const headers = { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id };
     const [uRes, rRes, wRes, lRes] = await Promise.all([
-      fetch(`${API_BASE_URL}/iam/users`, { headers }).then((r) => (r.ok ? r.json() : { users: [] })),
-      fetch(`${API_BASE_URL}/iam/roles`, { headers }).then((r) => (r.ok ? r.json() : { roles: [] })),
-      fetch(`${API_BASE_URL}/iam/workspaces`, { headers }).then((r) => (r.ok ? r.json() : { workspaces: [] })),
-      fetch(`${API_BASE_URL}/iam/audit-logs`, { headers }).then((r) => (r.ok ? r.json() : { logs: [] })),
+      quantEdgeApi.listIamUsers().catch(() => ({ users: [] })),
+      quantEdgeApi.listIamRoles().catch(() => ({ roles: [] })),
+      quantEdgeApi.listIamWorkspaces().catch(() => ({ workspaces: [] })),
+      quantEdgeApi.listIamAuditLogs().catch(() => ({ logs: [] })),
     ]);
     setUsers(uRes.users ?? []);
     setRoles(rRes.roles ?? []);
     setWorkspaces(wRes.workspaces ?? []);
     setLogs(lRes.logs ?? []);
-  }, [activeUserId, activeWorkspace.id]);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
-    const headers = { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id };
     Promise.all([
-      fetch(`${API_BASE_URL}/iam/users`, { headers }).then((r) => (r.ok ? r.json() : { users: [] })),
-      fetch(`${API_BASE_URL}/iam/roles`, { headers }).then((r) => (r.ok ? r.json() : { roles: [] })),
-      fetch(`${API_BASE_URL}/iam/workspaces`, { headers }).then((r) => (r.ok ? r.json() : { workspaces: [] })),
-      fetch(`${API_BASE_URL}/iam/audit-logs`, { headers }).then((r) => (r.ok ? r.json() : { logs: [] })),
+      quantEdgeApi.listIamUsers().catch(() => ({ users: [] })),
+      quantEdgeApi.listIamRoles().catch(() => ({ roles: [] })),
+      quantEdgeApi.listIamWorkspaces().catch(() => ({ workspaces: [] })),
+      quantEdgeApi.listIamAuditLogs().catch(() => ({ logs: [] })),
     ])
       .then(([uRes, rRes, wRes, lRes]) => {
         if (!active) return;
@@ -65,31 +63,31 @@ export default function AdminRolesPage() {
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wsName.trim()) return;
-    const res = await fetch(`${API_BASE_URL}/iam/workspaces`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
-      body: JSON.stringify({ name: wsName.trim(), kind: "Team" }),
-    });
-    const d = await res.json();
-    if (!res.ok) return toast.error(d.detail ?? "Permission denied");
-    toast.success(`Created workspace "${d.name}" with ₹10,00,000 account ${d.default_account_id}`);
-    setWsName("");
-    await loadAll();
+    try {
+      const d = await quantEdgeApi.createIamWorkspace({ name: wsName.trim(), kind: "Team" });
+      toast.success(`Created workspace "${d.name}" with ₹10,00,000 account ${d.default_account_id}`);
+      setWsName("");
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Permission denied");
+    }
   };
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
-    const res = await fetch(`${API_BASE_URL}/iam/workspaces/${encodeURIComponent(activeWorkspace.id)}/invite`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
-      body: JSON.stringify({ email: inviteEmail.trim(), display_name: inviteEmail.split("@")[0], role_id: inviteRole }),
-    });
-    const d = await res.json();
-    if (!res.ok) return toast.error(d.detail ?? "Permission denied");
-    toast.success(`Assigned ${d.email} as ${d.role_id}`);
-    setInviteEmail("");
-    await loadAll();
+    try {
+      const d = await quantEdgeApi.inviteWorkspaceMember(activeWorkspace.id, {
+        email: inviteEmail.trim(),
+        display_name: inviteEmail.split("@")[0],
+        role_id: inviteRole,
+      });
+      toast.success(`Assigned ${d.email} as ${d.role_id}`);
+      setInviteEmail("");
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Permission denied");
+    }
   };
 
   return (

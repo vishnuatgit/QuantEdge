@@ -17,7 +17,6 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
-import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { API_BASE_URL, quantEdgeApi } from "@/lib/api-client";
+import { quantEdgeApi } from "@/lib/api-client";
 import { formatMoney } from "@/lib/format";
 
 interface TemplateItem {
@@ -56,7 +55,6 @@ const CATS = ["All", "Trend Following", "Momentum", "Mean Reversion", "Breakout"
 
 export default function StrategyMarketplacePage() {
   const router = useRouter();
-  const { activeUserId, activeWorkspace } = useQuantEdge();
   const [templates, setTemplates] = React.useState<TemplateItem[]>([]);
   const [category, setCategory] = React.useState("All");
   const [search, setSearch] = React.useState("");
@@ -72,10 +70,10 @@ export default function StrategyMarketplacePage() {
 
   React.useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/marketplace/templates`)
-      .then((r) => (r.ok ? r.json() : null))
+    quantEdgeApi
+      .getMarketplaceTemplates()
       .then((d) => {
-        if (active && d?.templates) setTemplates(d.templates);
+        if (active && d?.templates) setTemplates(d.templates as unknown as TemplateItem[]);
       })
       .catch(() => {});
     return () => {
@@ -121,19 +119,11 @@ export default function StrategyMarketplacePage() {
 
   const handleClone = async (tpl: TemplateItem) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/marketplace/clone/${encodeURIComponent(tpl.id)}`, {
-        method: "POST",
-        headers: { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspace.id },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.detail ?? "Clone failed");
-        return;
-      }
+      const data = await quantEdgeApi.cloneMarketplaceTemplate(tpl.id);
       toast.success(`Cloned "${data.name}" into your workspace Strategy Library`);
       router.push("/strategies");
-    } catch {
-      toast.error("Backend unreachable");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Clone failed");
     }
   };
 

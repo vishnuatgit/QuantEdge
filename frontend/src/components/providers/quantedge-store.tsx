@@ -13,6 +13,7 @@ import {
 } from "@/data/mock/platform";
 import { STRATEGIES } from "@/data/mock/strategies";
 import {
+  API_BASE_URL,
   getApiAccessToken,
   quantEdgeApi,
   setApiAccessToken,
@@ -190,12 +191,11 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!authBootstrapped) return;
     let active = true;
-    const base = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
     const token = getApiAccessToken();
     const headers: Record<string, string> = token
       ? { Authorization: `Bearer ${token}`, "X-Workspace-Id": activeWorkspaceId }
       : { "X-User-Id": activeUserId, "X-Workspace-Id": activeWorkspaceId };
-    fetch(`${base}/iam/me`, {
+    fetch(`${API_BASE_URL}/iam/me`, {
       headers,
       credentials: "include",
       cache: "no-store",

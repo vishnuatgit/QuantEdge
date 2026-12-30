@@ -543,6 +543,53 @@ export const quantEdgeApi = {
     ),
   resetPaperAccount: () =>
     request<PaperAccountSnapshot>("/paper/reset", { method: "POST" }),
+  listIamUsers: () => request<{ users: Record<string, unknown>[] }>("/iam/users"),
+  listIamRoles: () =>
+    request<{ roles: { id: string; name: string; description: string; permissions: string[] }[] }>(
+      "/iam/roles",
+    ),
+  listIamWorkspaces: () => request<{ workspaces: Record<string, unknown>[] }>("/iam/workspaces"),
+  listIamAuditLogs: () => request<{ logs: Record<string, unknown>[] }>("/iam/audit-logs"),
+  createIamWorkspace: (body: { name: string; kind: string }) =>
+    request<{ id: string; name: string; default_account_id: string }>("/iam/workspaces", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  inviteWorkspaceMember: (
+    workspaceId: string,
+    body: { email: string; display_name: string; role_id: string },
+  ) =>
+    request<{ email: string; role_id: string }>(
+      `/iam/workspaces/${encodeURIComponent(workspaceId)}/invite`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  getAlgorithmsCatalogue: () =>
+    request<{ algorithms: Record<string, unknown>[] }>("/algorithms/catalogue"),
+  getMarketplaceTemplates: () =>
+    request<{ templates: Record<string, unknown>[] }>("/marketplace/templates"),
+  cloneMarketplaceTemplate: (templateId: string) =>
+    request<{ id: string; name: string }>(
+      `/marketplace/clone/${encodeURIComponent(templateId)}`,
+      { method: "POST" },
+    ),
+  validatePythonStrategy: (source_code: string) =>
+    request<{
+      valid: boolean;
+      errors: string[];
+      warnings: string[];
+      execution_policy: string;
+    }>("/developer/validate-python", {
+      method: "POST",
+      body: JSON.stringify({ source_code }),
+    }),
+  saveStrategyVersion: (
+    strategyId: string,
+    body: { commit_message: string; python_code: string },
+  ) =>
+    request<{ version_number: number }>(
+      `/strategies/${encodeURIComponent(strategyId)}/versions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   getRiskAnalytics: (providerId = "quantedge_sample") =>
     request<BackendRiskAnalytics>(`/risk/analytics?provider_id=${encodeURIComponent(providerId)}`),
   updateRiskConfig: (body: {
