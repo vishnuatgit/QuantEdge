@@ -55,10 +55,11 @@ export default function MarketsPage() {
           : bare;
     return (
       list.find((i) => i.id.toUpperCase() === clean) ??
-      list.find((i) => i.symbol.toUpperCase() === bare) ??
       list.find((i) => i.id.toUpperCase() === `NSE:${bare}`) ??
+      list.find((i) => i.id.toUpperCase() === `NSE:${alias}`) ??
+      list.find((i) => i.symbol.toUpperCase() === bare) ??
       list.find((i) => i.id.toUpperCase() === `BSE:${bare}`) ??
-      list.find((i) => i.symbol.toUpperCase() === alias || i.id.toUpperCase() === `NSE:${alias}`)
+      list.find((i) => i.symbol.toUpperCase() === alias)
     );
   }, []);
 

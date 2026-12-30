@@ -97,7 +97,11 @@ export default function ExecutionCenterPage() {
     const timer = window.setTimeout(() => {
       if (qSym) {
         const clean = qSym.trim().toUpperCase();
-        setInstrumentId(clean.includes(":") ? clean : `NSE:${clean}`);
+        const normalized = clean.includes(":") ? clean : `NSE:${clean}`;
+        setInstrumentId(normalized);
+        if (normalized.startsWith("BSE:")) {
+          setQuoteProvider("quantedge_sample");
+        }
       }
       if (qSide === "BUY" || qSide === "SELL") {
         setSide(qSide);
