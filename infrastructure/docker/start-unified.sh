@@ -25,7 +25,7 @@ trap cleanup INT TERM EXIT
 
 python - <<'PY'
 import sys, time, urllib.request
-for _ in range(60):
+for _ in range(90):
     try:
         with urllib.request.urlopen("http://127.0.0.1:8000/api/v1/health", timeout=2) as resp:
             if resp.status == 200:

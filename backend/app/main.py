@@ -2,7 +2,9 @@
 
 from contextlib import asynccontextmanager
 import asyncio
+import logging
 import os
+import threading
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -24,6 +26,16 @@ from app.market_data.registry import seed_instruments
 from app.strategies.engine import seed_default_strategies
 
 
+def _seed_kaggle_candles_bg() -> None:
+    try:
+        with SessionLocal() as bg_db:
+            count = seed_bundled_kaggle_candles(bg_db)
+            if count:
+                logging.getLogger(__name__).info("Seeded %d bundled Kaggle NSE candles", count)
+    except Exception:
+        logging.getLogger(__name__).exception("Background Kaggle NSE candle seeding failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     safety_errors = get_settings().validate_production_safety()
@@ -32,11 +44,11 @@ async def lifespan(_app: FastAPI):
     init_db()
     with SessionLocal() as db:
         seed_instruments(db)
-        if not os.getenv("PYTEST_CURRENT_TEST"):
-            seed_bundled_kaggle_candles(db)
         get_or_create_default_account(db)
         seed_default_strategies(db)
         seed_iam(db)
+    if not os.getenv("PYTEST_CURRENT_TEST"):
+        threading.Thread(target=_seed_kaggle_candles_bg, name="seed-kaggle-nse", daemon=True).start()
     realtime_hub.set_loop(asyncio.get_running_loop())
     paper_worker.start()
     try:

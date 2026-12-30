@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 import gzip
 import io
 from pathlib import Path
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.market_data.base import (
@@ -167,12 +167,12 @@ def seed_bundled_kaggle_candles(db: Session) -> int:
                     "quality_status": DataQualityStatus.VERIFIED.value,
                 }
             )
-            if len(batch) >= 2000:
-                db.bulk_insert_mappings(HistoricalCandleModel, batch)
+            if len(batch) >= 5000:
+                db.execute(insert(HistoricalCandleModel), batch)
                 inserted += len(batch)
                 batch.clear()
         if batch:
-            db.bulk_insert_mappings(HistoricalCandleModel, batch)
+            db.execute(insert(HistoricalCandleModel), batch)
             inserted += len(batch)
     db.commit()
     return inserted
