@@ -487,6 +487,7 @@ export interface BackendSecurityPosture {
   app_version: string;
   app_env: string;
   workspace_id: string;
+  active_api_keys?: number;
   layers: { id: string; name: string; status: string }[];
   audit_chain: BackendAuditChainStatus;
   limits: {
@@ -1223,7 +1224,136 @@ export const quantEdgeApi = {
       body: JSON.stringify(body),
     }),
   getComplianceReadiness: () => request<ComplianceReadinessResponse>("/compliance/readiness"),
+  /* Flagship Suite Seeder, Multi-Strategy Comparison, Stress Testing & Scoped API Keys */
+  seedFullDemoSuite: () =>
+    request<DemoSuiteSeedResponse>("/workspace/seed-demo-suite", { method: "POST" }),
+  compareBacktests: (body: {
+    instrument_id: string;
+    provider_id?: string;
+    timeframe?: string;
+    start_date?: string;
+    end_date?: string;
+    initial_capital?: number;
+    slippage_bps?: number;
+    strategy_keys?: string[];
+  }) =>
+    request<BacktestCompareResponse>("/backtests/compare", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  runPortfolioStressTest: (body: {
+    scenario: string;
+    market_shock_pct?: number;
+    sector_shocks?: Record<string, number>;
+  }) =>
+    request<PortfolioStressResponse>("/portfolio/stress-test", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listApiKeys: () => request<{ api_keys: ScopedApiKey[] }>("/auth/api-keys"),
+  createApiKey: (body: { name: string; scopes: string[]; expires_in_days?: number }) =>
+    request<{ api_key: ScopedApiKey; secret: string; warning: string }>("/auth/api-keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  revokeApiKey: (keyId: string) =>
+    request<{ id: string; revoked: boolean }>(`/auth/api-keys/${encodeURIComponent(keyId)}`, {
+      method: "DELETE",
+    }),
 };
+
+export interface DemoSuiteSeedResponse {
+  workspace_id: string;
+  paper_orders_seeded: number;
+  journal_entries_seeded: number;
+  backtests_seeded: number;
+  account: PaperAccountSnapshot;
+}
+
+export interface BacktestCompareRow {
+  rank: number;
+  strategy_key: string;
+  strategy_name: string;
+  total_return_pct: number;
+  cagr_pct: number;
+  sharpe_ratio: number;
+  sortino_ratio: number;
+  max_drawdown_pct: number;
+  win_rate_pct: number;
+  profit_factor: number;
+  total_trades: number;
+  total_costs: number;
+  final_equity: number;
+}
+
+export interface BacktestCompareResponse {
+  instrument_id: string;
+  provider_id: string;
+  data_source_type: string;
+  start_date: string;
+  end_date: string;
+  bar_count: number;
+  initial_capital: number;
+  leaderboard: BacktestCompareRow[];
+  equity_series: Record<string, string | number>[];
+  winner: BacktestCompareRow & { summary: string };
+}
+
+export interface PortfolioStressHolding {
+  symbol: string;
+  instrument_id: string;
+  sector: string;
+  beta: number;
+  quantity: number;
+  current_price: number;
+  shocked_price: number;
+  effective_shock_pct: number;
+  current_value: number;
+  shocked_value: number;
+  pnl_impact: number;
+}
+
+export interface PortfolioStressMatrixRow {
+  scenario: string;
+  label: string;
+  market_shock_pct: number;
+  projected_equity: number;
+  total_pnl_impact: number;
+  portfolio_impact_pct: number;
+  status: "PASS" | "BREACH";
+}
+
+export interface PortfolioStressResponse {
+  scenario: string;
+  label: string;
+  market_shock_pct: number;
+  current_equity: number;
+  projected_equity: number;
+  total_pnl_impact: number;
+  portfolio_impact_pct: number;
+  implied_drawdown_pct: number;
+  status: "PASS" | "BREACH";
+  risk_breaches: string[];
+  holdings: PortfolioStressHolding[];
+  risk_limits: { max_daily_loss_pct: number; max_drawdown_pct: number };
+  cash_buffer: number;
+  cash_buffer_pct: number;
+  preset_matrix: PortfolioStressMatrixRow[];
+  note: string;
+}
+
+export interface ScopedApiKey {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  name: string;
+  key_prefix: string;
+  scopes: string[];
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked: boolean;
+  created_at: string | null;
+}
 
 export interface MarketRegimeResponse {
   regime: string;

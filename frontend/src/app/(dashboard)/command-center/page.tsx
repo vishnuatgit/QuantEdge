@@ -122,15 +122,19 @@ export default function CommandCenterPage() {
   const handleSeedDemoTrades = React.useCallback(async () => {
     setSeedingDemo(true);
     try {
-      const res = await quantEdgeApi.seedDemoPaper();
+      const res = await quantEdgeApi.seedFullDemoSuite();
       setAccount(res.account);
-      if (res.already_seeded) {
-        toast.info("Sample NSE trades are already loaded on this ₹10L account.");
-      } else {
-        toast.success("Loaded 3 sample NSE paper trades on ₹10L account");
+      try {
+        const expRes = await quantEdgeApi.listExperiments();
+        setExperiments(expRes.experiments);
+      } catch {
+        // ignore if experiments refresh fails
       }
+      toast.success(
+        `Demo suite ready (${res.paper_orders_seeded} orders, ${res.journal_entries_seeded} journal, ${res.backtests_seeded} backtests)`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load sample trades");
+      toast.error(err instanceof Error ? err.message : "Failed to load full demo suite");
     } finally {
       setSeedingDemo(false);
     }
@@ -681,7 +685,7 @@ export default function CommandCenterPage() {
                     onClick={() => void handleSeedDemoTrades()}
                   >
                     {seedingDemo ? <RefreshCw className="size-3 animate-spin" /> : <Play className="size-3" />}
-                    Load 3 Sample Trades
+                    Load Full Demo Suite
                   </Button>
                 )}
                 <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">

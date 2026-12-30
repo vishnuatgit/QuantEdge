@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { HelpCircle, Search, UserCheck } from "lucide-react";
+import { HelpCircle, Keyboard, Search, UserCheck, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -24,7 +24,13 @@ import { DEMO_AS_OF_LABEL } from "@/constants/app";
 import { DEMO_PERSONAS } from "@/constants/navigation";
 import { quantEdgeApi, type BackendMarketCalendarResponse } from "@/lib/api-client";
 
-export function AppHeader() {
+export function AppHeader({
+  onOpenQuickTrade,
+  onOpenShortcuts,
+}: {
+  onOpenQuickTrade?: () => void;
+  onOpenShortcuts?: () => void;
+} = {}) {
   const {
     setSearchOpen,
     setGuideOpen,
@@ -229,6 +235,32 @@ export function AppHeader() {
           </Popover>
 
           <NotificationPanel />
+
+          {onOpenQuickTrade && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenQuickTrade}
+              className="hidden h-8 gap-1.5 border-primary/40 bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20 sm:inline-flex"
+              title="Quick Paper Trade (Shift+T)"
+            >
+              <Zap className="size-3.5" />
+              <span className="hidden lg:inline">Quick Trade</span>
+            </Button>
+          )}
+
+          {onOpenShortcuts && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onOpenShortcuts}
+              className="hidden size-8 text-muted-foreground hover:text-foreground sm:inline-flex"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard className="size-4" />
+            </Button>
+          )}
 
           <Button
             variant="ghost"

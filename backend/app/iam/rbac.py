@@ -10,6 +10,7 @@ Security principles:
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 import hashlib
 import json
@@ -22,6 +23,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.iam.auth import decode_access_token, hash_password
 from app.models.entities import (
+    ApiKeyModel,
     AuditLogModel,
     NotificationModel,
     ResearchNoteModel,
@@ -547,17 +549,53 @@ def assert_permission(db: Session, ctx: AuthContext, permission: str) -> None:
         )
 
 
+def _hash_api_key(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.strip().encode("utf-8")).hexdigest()
+
+
+def _resolve_api_key_auth(db: Session, raw_key: str) -> AuthContext:
+    digest = _hash_api_key(raw_key)
+    key_row = db.scalar(select(ApiKeyModel).where(ApiKeyModel.key_hash == digest))
+    if key_row is None or key_row.revoked:
+        raise HTTPException(status_code=401, detail="Invalid or revoked API key.")
+    now_utc = datetime.now(timezone.utc)
+    if key_row.expires_at is not None:
+        exp = key_row.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= now_utc:
+            raise HTTPException(status_code=401, detail="API key has expired.")
+
+    owner_ctx = resolve_auth_context(
+        db,
+        x_user_id=key_row.user_id,
+        x_workspace_id=key_row.workspace_id,
+    )
+    requested_scopes = {str(s) for s in (key_row.scopes or [])}
+    effective_perms = owner_ctx.permissions & requested_scopes
+    key_row.last_used_at = now_utc
+    db.flush()
+    return AuthContext(
+        user=owner_ctx.user,
+        workspace_id=owner_ctx.workspace_id,
+        role_id=owner_ctx.role_id,
+        permissions=effective_perms,
+    )
+
+
 def resolve_request_auth(
     db: Session,
     authorization: str | None = None,
+    x_api_key: str | None = None,
     x_user_id: str | None = None,
     x_workspace_id: str | None = None,
 ) -> tuple[AuthContext, str]:
     """
-    Resolve caller identity from either:
+    Resolve caller identity from:
       1. `Authorization: Bearer <jwt>` (always preferred & verified strictly), OR
-      2. `X-User-Id` header ONLY when `ALLOW_DEMO_HEADER_AUTH=true`.
-    Returns `(AuthContext, auth_mode)` where `auth_mode` is `"jwt"` or `"demo_header"`.
+      2. `X-API-Key: qe_live_...` (SHA-256 hashed, least-privilege scoped key), OR
+      3. `X-User-Id` header ONLY when `ALLOW_DEMO_HEADER_AUTH=true`.
+    Returns `(AuthContext, auth_mode)` where `auth_mode` is `"jwt"`, `"api_key"`, or `"demo_header"`.
     """
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
@@ -566,11 +604,14 @@ def resolve_request_auth(
         wid = x_workspace_id or str(payload.get("wid") or "ws-personal")
         return resolve_auth_context(db, x_user_id=uid, x_workspace_id=wid), "jwt"
 
+    if x_api_key and x_api_key.strip():
+        return _resolve_api_key_auth(db, x_api_key), "api_key"
+
     settings = get_settings()
     if not settings.allow_demo_header_auth:
         raise HTTPException(
             status_code=401,
-            detail="Authentication required: provide a valid Authorization Bearer JWT.",
+            detail="Authentication required: provide a valid Authorization Bearer JWT or X-API-Key.",
         )
     return (
         resolve_auth_context(
@@ -587,6 +628,7 @@ def require_permission(permission: str):
 
     def _checker(
         authorization: str | None = Header(default=None, alias="Authorization"),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         x_user_id: str | None = Header(default=None, alias="X-User-Id"),
         x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
         db: Session = Depends(get_db),
@@ -594,6 +636,7 @@ def require_permission(permission: str):
         ctx, _mode = resolve_request_auth(
             db,
             authorization=authorization,
+            x_api_key=x_api_key,
             x_user_id=x_user_id,
             x_workspace_id=x_workspace_id,
         )
@@ -608,6 +651,7 @@ def require_any_permission(*permissions: str):
 
     def _checker(
         authorization: str | None = Header(default=None, alias="Authorization"),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         x_user_id: str | None = Header(default=None, alias="X-User-Id"),
         x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
         db: Session = Depends(get_db),
@@ -615,6 +659,7 @@ def require_any_permission(*permissions: str):
         ctx, _mode = resolve_request_auth(
             db,
             authorization=authorization,
+            x_api_key=x_api_key,
             x_user_id=x_user_id,
             x_workspace_id=x_workspace_id,
         )

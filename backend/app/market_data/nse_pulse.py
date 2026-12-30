@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import io
 from pathlib import Path
+import threading
+import time
 from typing import Any, Literal
 
 from app.market_data.base import (
@@ -253,8 +255,29 @@ def _read_feed(feed_type: PulseFeedType) -> list[dict[str, Any]]:
     return parse_movers_csv(text)
 
 
-def load_nse_market_pulse() -> dict[str, Any]:
-    """Load all 6 NSE Market Pulse CSV snapshots and compute market breadth metrics."""
+_PULSE_CACHE_LOCK = threading.Lock()
+_PULSE_CACHE_TTL_SEC = 15.0
+_PULSE_CACHE_DATA: dict[str, Any] | None = None
+_PULSE_CACHE_TS: float = 0.0
+
+
+def invalidate_nse_pulse_cache() -> None:
+    """Clear the cached NSE Market Pulse snapshot immediately (called on CSV upload)."""
+    global _PULSE_CACHE_DATA, _PULSE_CACHE_TS
+    with _PULSE_CACHE_LOCK:
+        _PULSE_CACHE_DATA = None
+        _PULSE_CACHE_TS = 0.0
+
+
+def load_nse_market_pulse(use_cache: bool = True) -> dict[str, Any]:
+    """Load all 6 NSE Market Pulse CSV snapshots and compute market breadth metrics (15s TTL cache)."""
+    global _PULSE_CACHE_DATA, _PULSE_CACHE_TS
+    now = time.monotonic()
+    if use_cache:
+        with _PULSE_CACHE_LOCK:
+            if _PULSE_CACHE_DATA is not None and (now - _PULSE_CACHE_TS) < _PULSE_CACHE_TTL_SEC:
+                return _PULSE_CACHE_DATA
+
     highs = _read_feed("52w_high")
     lows = _read_feed("52w_low")
     gainers = _read_feed("gainers")
@@ -284,7 +307,7 @@ def load_nse_market_pulse() -> dict[str, Any]:
     gainers_turnover_cr = round(sum(r["value_cr"] for r in gainers), 2)
     losers_turnover_cr = round(sum(r["value_cr"] for r in losers), 2)
 
-    return {
+    result_payload = {
         "as_of": PULSE_AS_OF,
         "exchange": "NSE",
         "data_classification": "CSV_IMPORTED",
@@ -317,6 +340,10 @@ def load_nse_market_pulse() -> dict[str, Any]:
         "nifty50_constituents": nifty50_constituents,
         "preopen_market": preopen,
     }
+    with _PULSE_CACHE_LOCK:
+        _PULSE_CACHE_DATA = result_payload
+        _PULSE_CACHE_TS = time.monotonic()
+    return result_payload
 
 
 def update_nse_pulse_feed(feed_type: PulseFeedType, csv_text: str) -> dict[str, Any]:
@@ -338,7 +365,8 @@ def update_nse_pulse_feed(feed_type: PulseFeedType, csv_text: str) -> dict[str, 
     target = PULSE_DATA_DIR / FEED_FILES[feed_type]
     target.write_text(csv_text.lstrip("\ufeff").strip() + "\n", encoding="utf-8")
 
-    result = load_nse_market_pulse()
+    invalidate_nse_pulse_cache()
+    result = dict(load_nse_market_pulse(use_cache=False))
     result["uploaded_feed"] = feed_type
     result["uploaded_rows"] = len(parsed)
     return result

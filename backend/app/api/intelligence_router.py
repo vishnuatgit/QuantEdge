@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.accounting.ledger import get_workspace_account
+from app.accounting.ledger import compute_account_snapshot, get_workspace_account
 from app.backtesting.ml_walkforward import run_ml_walkforward
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -17,6 +18,7 @@ from app.intelligence.engine import (
     compute_quant_screener,
     compute_strategy_health,
 )
+from app.models.entities import PaperPositionModel
 from app.risk.portfolio_optimizer import DEFAULT_UNIVERSE, optimize_portfolio_allocation
 
 intelligence_router = APIRouter(prefix="/api/v1")
@@ -171,3 +173,239 @@ def run_ml_walkforward_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ---------------------- Portfolio What-If Stress Test Simulator ----------------------
+
+
+_NSE_BETA_SECTOR: dict[str, tuple[str, float]] = {
+    "RELIANCE": ("Energy", 1.05),
+    "HDFCBANK": ("Banking", 1.12),
+    "ICICIBANK": ("Banking", 1.18),
+    "SBIN": ("Banking", 1.30),
+    "KOTAKBANK": ("Banking", 1.08),
+    "AXISBANK": ("Banking", 1.24),
+    "BAJFINANCE": ("NBFC", 1.35),
+    "INFY": ("IT", 0.92),
+    "TCS": ("IT", 0.85),
+    "WIPRO": ("IT", 0.95),
+    "HCLTECH": ("IT", 0.90),
+    "BHARTIARTL": ("Telecom", 0.88),
+    "LT": ("Infrastructure", 1.15),
+    "TATAMOTORS": ("Auto", 1.40),
+    "MARUTI": ("Auto", 1.12),
+    "SUNPHARMA": ("Pharma", 0.72),
+    "ITC": ("FMCG", 0.68),
+    "HINDUNILVR": ("FMCG", 0.62),
+}
+
+_STRESS_PRESETS: dict[str, dict] = {
+    "nifty_crash_5": {
+        "label": "NIFTY -5% Correction",
+        "market_shock_pct": -5.0,
+        "sector_shocks": {},
+        "description": "Routine 5% pullback across NIFTY 50 scaled by holding beta.",
+    },
+    "black_swan_10": {
+        "label": "Black Swan -10%",
+        "market_shock_pct": -10.0,
+        "sector_shocks": {"Banking": -2.5, "NBFC": -3.0},
+        "description": "Sharp macro selloff with amplified financial-sector drawdown.",
+    },
+    "tail_crash_20": {
+        "label": "Tail Crash -20%",
+        "market_shock_pct": -20.0,
+        "sector_shocks": {"Banking": -4.0, "Auto": -4.0, "NBFC": -5.0},
+        "description": "Severe liquidity crisis stress event testing portfolio survival.",
+    },
+    "banking_shock_8": {
+        "label": "Banking Shock -8%",
+        "market_shock_pct": -1.5,
+        "sector_shocks": {"Banking": -8.0, "NBFC": -7.0},
+        "description": "Rate/credit shock concentrated in Indian banks & NBFCs.",
+    },
+    "it_shock_7": {
+        "label": "IT Selloff -7%",
+        "market_shock_pct": -1.0,
+        "sector_shocks": {"IT": -7.0},
+        "description": "Global tech slowdown impacting NSE IT services exporters.",
+    },
+    "rally_6": {
+        "label": "Bull Breakout +6%",
+        "market_shock_pct": 6.0,
+        "sector_shocks": {"Banking": 1.5, "IT": 1.0},
+        "description": "Strong institutional inflow breakout across benchmark leaders.",
+    },
+    "vol_spike": {
+        "label": "2× Volatility Spike",
+        "market_shock_pct": -7.5,
+        "sector_shocks": {"Auto": -3.0, "NBFC": -3.5, "Infrastructure": -2.0},
+        "description": "India VIX doubling scenario with high-beta dispersion.",
+    },
+}
+
+
+class PortfolioStressRequest(BaseModel):
+    scenario: str = Field(default="black_swan_10")
+    market_shock_pct: float | None = Field(default=None, ge=-40.0, le=30.0)
+    sector_shocks: dict[str, float] = Field(default_factory=dict)
+
+
+def _eval_stress_scenario(
+    positions: list[PaperPositionModel],
+    current_equity: float,
+    cash: float,
+    max_dd_limit_pct: float,
+    max_daily_limit_pct: float,
+    scenario_key: str,
+    label: str,
+    market_shock_pct: float,
+    sector_shocks: dict[str, float],
+) -> dict:
+    impacts: list[dict] = []
+    total_pnl_impact = 0.0
+    total_shocked_mv = 0.0
+
+    for pos in positions:
+        sym = pos.symbol.upper().strip()
+        sector, beta = _NSE_BETA_SECTOR.get(sym, ("Other", 1.0))
+        extra_sector = float(sector_shocks.get(sector, 0.0))
+        eff_shock_pct = max(-60.0, min(50.0, (market_shock_pct * beta) + extra_sector))
+        last_price = float(pos.last_price)
+        mv = round(last_price * pos.quantity, 2)
+        shocked_price = round(last_price * (1.0 + eff_shock_pct / 100.0), 2)
+        shocked_mv = round(shocked_price * pos.quantity, 2)
+        pnl_impact = round(shocked_mv - mv, 2)
+        total_pnl_impact += pnl_impact
+        total_shocked_mv += shocked_mv
+        impacts.append(
+            {
+                "symbol": sym,
+                "instrument_id": pos.instrument_id,
+                "sector": sector,
+                "beta": beta,
+                "quantity": pos.quantity,
+                "current_price": round(last_price, 2),
+                "shocked_price": shocked_price,
+                "effective_shock_pct": round(eff_shock_pct, 2),
+                "current_value": round(mv, 2),
+                "shocked_value": shocked_mv,
+                "pnl_impact": pnl_impact,
+            }
+        )
+
+    projected_equity = round(cash + total_shocked_mv, 2)
+    portfolio_impact_pct = round(
+        (total_pnl_impact / current_equity) * 100.0 if current_equity > 0 else 0.0, 2
+    )
+    implied_drawdown_pct = round(max(0.0, -portfolio_impact_pct), 2)
+    breaches: list[str] = []
+    if implied_drawdown_pct > max_daily_limit_pct:
+        breaches.append(
+            f"Daily loss limit breached ({implied_drawdown_pct:.2f}% > {max_daily_limit_pct:.2f}% max)."
+        )
+    if implied_drawdown_pct > max_dd_limit_pct:
+        breaches.append(
+            f"Max drawdown limit breached ({implied_drawdown_pct:.2f}% > {max_dd_limit_pct:.2f}% max)."
+        )
+    return {
+        "scenario": scenario_key,
+        "label": label,
+        "market_shock_pct": round(market_shock_pct, 2),
+        "current_equity": round(current_equity, 2),
+        "projected_equity": projected_equity,
+        "total_pnl_impact": round(total_pnl_impact, 2),
+        "portfolio_impact_pct": portfolio_impact_pct,
+        "implied_drawdown_pct": implied_drawdown_pct,
+        "status": "BREACH" if breaches else "PASS",
+        "risk_breaches": breaches,
+        "holdings": sorted(impacts, key=lambda r: r["pnl_impact"]),
+    }
+
+
+@intelligence_router.post("/portfolio/stress-test")
+def run_portfolio_stress_test(
+    payload: PortfolioStressRequest,
+    ctx: AuthContext = Depends(require_permission("portfolio:read")),
+    db: Session = Depends(get_db),
+):
+    """Simulate beta-adjusted & sector-specific market shocks against actual paper holdings."""
+    account = get_workspace_account(db, ctx.workspace_id)
+    snap = compute_account_snapshot(db, account)
+    positions = list(
+        db.scalars(
+            select(PaperPositionModel).where(
+                PaperPositionModel.account_id == account.id,
+                PaperPositionModel.quantity > 0,
+            )
+        )
+    )
+    current_equity = float(snap["total_equity"])
+    cash = float(snap["available_cash"]) + float(snap["reserved_capital"])
+    daily_limit_inr = float(account.daily_loss_limit_inr)
+    max_daily_pct = round((daily_limit_inr / current_equity) * 100.0, 2) if current_equity > 0 else 1.0
+    max_dd_pct = round(max(10.0, max_daily_pct * 5.0), 2)
+
+    if payload.scenario in _STRESS_PRESETS and payload.market_shock_pct is None:
+        preset = _STRESS_PRESETS[payload.scenario]
+        label = preset["label"]
+        mkt_shock = float(preset["market_shock_pct"])
+        sec_shocks = {**preset["sector_shocks"], **payload.sector_shocks}
+    else:
+        mkt_shock = float(payload.market_shock_pct if payload.market_shock_pct is not None else -5.0)
+        label = f"Custom Shock ({mkt_shock:+.1f}%)"
+        sec_shocks = dict(payload.sector_shocks)
+
+    active = _eval_stress_scenario(
+        positions,
+        current_equity,
+        cash,
+        max_dd_pct,
+        max_daily_pct,
+        payload.scenario,
+        label,
+        mkt_shock,
+        sec_shocks,
+    )
+
+    matrix_keys = ["nifty_crash_5", "black_swan_10", "tail_crash_20", "banking_shock_8", "rally_6"]
+    preset_matrix = []
+    for k in matrix_keys:
+        pr = _STRESS_PRESETS[k]
+        ev = _eval_stress_scenario(
+            positions,
+            current_equity,
+            cash,
+            max_dd_pct,
+            max_daily_pct,
+            k,
+            pr["label"],
+            float(pr["market_shock_pct"]),
+            dict(pr["sector_shocks"]),
+        )
+        preset_matrix.append(
+            {
+                "scenario": ev["scenario"],
+                "label": ev["label"],
+                "market_shock_pct": ev["market_shock_pct"],
+                "projected_equity": ev["projected_equity"],
+                "total_pnl_impact": ev["total_pnl_impact"],
+                "portfolio_impact_pct": ev["portfolio_impact_pct"],
+                "status": ev["status"],
+            }
+        )
+
+    return {
+        **active,
+        "risk_limits": {
+            "max_daily_loss_pct": max_daily_pct,
+            "max_drawdown_pct": max_dd_pct,
+        },
+        "cash_buffer": round(cash, 2),
+        "cash_buffer_pct": round((cash / current_equity) * 100.0 if current_equity > 0 else 100.0, 1),
+        "preset_matrix": preset_matrix,
+        "note": (
+            "Analytical beta-adjusted stress estimate (₹ INR). "
+            "Seed or open paper positions to inspect holding-level shock sensitivity."
+        ),
+    }

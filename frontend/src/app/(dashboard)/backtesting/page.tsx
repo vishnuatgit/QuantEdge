@@ -10,6 +10,7 @@ import { DrawdownChart } from "@/components/charts/drawdown-chart";
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { MonthlyReturnsHeatmap } from "@/components/charts/monthly-heatmap";
 import { TradeDistributionChart } from "@/components/charts/trade-distribution-chart";
+import { StrategyCompareArena } from "@/components/backtesting/strategy-compare-arena";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { DateRangeSelector } from "@/components/shared/filter-bar";
@@ -239,6 +240,15 @@ function BacktestingContent() {
           if (qSym) setInstrumentId(nextInstrumentId);
         }, 0);
       }
+    }
+
+    // If a custom strategy query param (e.g. stg-<custom>) wasn't in hardcoded choices,
+    // wait for listStrategies() effect above to resolve & run it instead of racing with EMA.
+    if (queryStrategyRef.current && !appliedQueryStrategyRef.current) {
+      return () => {
+        active = false;
+        if (syncTimer !== undefined) window.clearTimeout(syncTimer);
+      };
     }
 
     quantEdgeApi
@@ -739,9 +749,12 @@ function BacktestingContent() {
           </div>
 
           <Tabs defaultValue="validation" className="space-y-3">
-            <TabsList className="bg-surface-2">
+            <TabsList className="flex-wrap bg-surface-2">
               <TabsTrigger value="validation" className="text-xs">
                 IS/OOS, Walk-Forward &amp; Monte Carlo
+              </TabsTrigger>
+              <TabsTrigger value="arena" className="text-xs">
+                Strategy Arena (5× Compare)
               </TabsTrigger>
               <TabsTrigger value="distribution" className="text-xs">
                 Trade Distribution
@@ -753,6 +766,24 @@ function BacktestingContent() {
                 Monthly Heatmap
               </TabsTrigger>
             </TabsList>
+
+            <TabsContent value="arena">
+              <StrategyCompareArena
+                instrumentId={instrumentId}
+                providerId={providerId}
+                startDate={startDate}
+                endDate={endDate}
+                initialCapital={startingCapital}
+                slippageBps={slippageBps}
+                onInspectStrategy={(strategyKey) => {
+                  const found = strategyOptions.find((s) => s.key === strategyKey);
+                  if (found) {
+                    setStrategyId(found.id);
+                    void executeBacktest({ strategyId: found.id });
+                  }
+                }}
+              />
+            </TabsContent>
 
             <TabsContent value="distribution">
               <TradeDistributionChart trades={result.trades} />

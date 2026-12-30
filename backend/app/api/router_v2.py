@@ -13,6 +13,8 @@ from app.accounting.ledger import (
     get_workspace_account,
 )
 from app.core.database import get_db
+from app.core.demo_seeder import seed_full_demo_suite
+from app.core.ws_hub import realtime_hub
 from app.execution.paper_engine import place_paper_order
 from app.iam.rbac import (
     ALL_PERMISSIONS,
@@ -680,6 +682,45 @@ def seed_demo_paper_scenario(
         "already_seeded": False,
         "account": compute_account_snapshot(db, account),
     }
+
+
+@router_v2.post("/workspace/seed-demo-suite")
+def seed_workspace_demo_suite_endpoint(
+    ctx: AuthContext = Depends(require_permission("paper:order")),
+    db: Session = Depends(get_db),
+):
+    """Idempotently populate paper trades, journal reviews, persisted backtests, watchlists & notes."""
+    summary = seed_full_demo_suite(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        force_trades=False,
+    )
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="workspace:seed_demo_suite",
+        resource_type="workspace",
+        resource_id=ctx.workspace_id,
+        details={
+            "paper_orders_seeded": summary["paper_orders_seeded"],
+            "journal_entries_seeded": summary["journal_entries_seeded"],
+            "backtests_seeded": summary["backtests_seeded"],
+        },
+    )
+    db.commit()
+    realtime_hub.publish_sync(
+        ctx.workspace_id,
+        "portfolio.updated",
+        {
+            "total_equity": summary["account"]["total_equity"],
+            "positions": len(summary["account"].get("positions", [])),
+        },
+    )
+    return summary
 
 
 # ---------------------- Options Analytics, Sandbox Execution & Pairs Backtest ----------------------

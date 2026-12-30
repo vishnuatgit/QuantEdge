@@ -2,14 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, Sliders, TrendingUp, Wallet } from "lucide-react";
+import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, Sliders, Sparkles, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import { AllocationChart } from "@/components/charts/allocation-chart";
 import { PageHeader } from "@/components/layout/page-header";
+import { StressTestPanel } from "@/components/portfolio/stress-test-panel";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { MetricCard } from "@/components/shared/metric-card";
-import { EmptyState } from "@/components/shared/states";
+import { EmptyState, LoadingState } from "@/components/shared/states";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PositionsTable } from "@/components/tables/positions-table";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,9 @@ export default function PortfolioOverviewPage() {
   const [positions, setPositions] = React.useState<BackendPosition[]>([]);
   const [risk, setRisk] = React.useState<BackendRiskAnalytics | null>(null);
   const [offline, setOffline] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
   const [seeding, setSeeding] = React.useState(false);
+  const [stressRefresh, setStressRefresh] = React.useState(0);
 
   // Portfolio Allocation Optimizer state
   const [optMethod, setOptMethod] = React.useState<
@@ -99,10 +102,28 @@ export default function PortfolioOverviewPage() {
       setPositions(posRes.positions);
       setRisk(riskRes);
       setOffline(false);
+      setStressRefresh((n) => n + 1);
     } catch {
       setOffline(true);
+    } finally {
+      setLoading(false);
     }
   }, []);
+
+  const handleSeedDemoSuite = React.useCallback(async () => {
+    setSeeding(true);
+    try {
+      const res = await quantEdgeApi.seedFullDemoSuite();
+      toast.success(
+        `Demo suite ready (${res.paper_orders_seeded} orders, ${res.journal_entries_seeded} journal, ${res.backtests_seeded} backtests)`,
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load full demo suite");
+    } finally {
+      setSeeding(false);
+    }
+  }, [loadData]);
 
   React.useEffect(() => {
     let active = true;
@@ -117,9 +138,13 @@ export default function PortfolioOverviewPage() {
         setPositions(posRes.positions);
         setRisk(riskRes);
         setOffline(false);
+        setLoading(false);
       })
       .catch(() => {
-        if (active) setOffline(true);
+        if (active) {
+          setOffline(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -180,6 +205,14 @@ export default function PortfolioOverviewPage() {
         actions={
           <>
             <Button
+              size="sm"
+              disabled={seeding || offline}
+              onClick={() => void handleSeedDemoSuite()}
+            >
+              <Sparkles className="size-3.5" />
+              {seeding ? "Seeding..." : "Load Full Demo Suite"}
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               disabled={offline}
@@ -216,7 +249,10 @@ export default function PortfolioOverviewPage() {
       />
 
       {/* 5 Live Workspace Portfolio KPIs */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {loading ? (
+        <LoadingState rows={3} />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <MetricCard
           label="Portfolio Equity"
           value={formatMoney(totalEquity, { decimals: 2 })}
@@ -258,6 +294,7 @@ export default function PortfolioOverviewPage() {
           icon={TrendingUp}
         />
       </div>
+      )}
 
       {/* Allocation + Concentration */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -348,33 +385,21 @@ export default function PortfolioOverviewPage() {
           </Link>
         </div>
 
-        {tablePositions.length === 0 ? (
+        {loading ? (
+          <LoadingState rows={4} />
+        ) : tablePositions.length === 0 ? (
           <EmptyState
             title="No open paper positions"
-            description="Load 3 sample NSE paper trades right now or place a custom order in Execution Center."
+            description="Load the full QuantEdge demo suite (4 NSE holdings, journal reviews & 3 backtest experiments) or place an order in Execution Center."
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button
                   size="sm"
                   disabled={seeding || offline}
-                  onClick={async () => {
-                    setSeeding(true);
-                    try {
-                      const res = await quantEdgeApi.seedDemoPaper();
-                      toast.success(
-                        res.already_seeded
-                          ? "Sample NSE trades are already loaded."
-                          : "Loaded 3 sample NSE paper trades on ₹10L account",
-                      );
-                      await loadData();
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Failed to load sample trades");
-                    } finally {
-                      setSeeding(false);
-                    }
-                  }}
+                  onClick={() => void handleSeedDemoSuite()}
                 >
-                  {seeding ? "Loading..." : "Load 3 Sample NSE Trades"}
+                  <Sparkles className="size-3.5" />
+                  {seeding ? "Seeding..." : "Load Full Demo Suite"}
                 </Button>
                 <Button variant="outline" size="sm" asChild>
                   <Link href="/execution">Open Execution Center</Link>
@@ -386,6 +411,9 @@ export default function PortfolioOverviewPage() {
           <PositionsTable positions={tablePositions} />
         )}
       </div>
+
+      {/* Portfolio What-If Stress Test & Shock Simulator */}
+      <StressTestPanel refreshToken={stressRefresh} offline={offline} />
 
       {/* Institutional Portfolio Allocation Optimizer */}
       <Card className="border-border bg-card">

@@ -10,7 +10,10 @@ Provides:
   - POST /api/v1/auth/sessions/revoke-all — Revokes all active refresh sessions for the user
 """
 
+import hashlib
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -36,7 +39,7 @@ from app.iam.auth import (
     validate_password_strength,
     verify_password,
 )
-from app.iam.rbac import record_audit_log, resolve_auth_context, resolve_request_auth
+from app.iam.rbac import ALL_PERMISSIONS, record_audit_log, resolve_auth_context, resolve_request_auth
 from app.iam.totp import (
     build_otpauth_uri,
     consume_recovery_code,
@@ -45,6 +48,7 @@ from app.iam.totp import (
     verify_totp,
 )
 from app.models.entities import (
+    ApiKeyModel,
     RefreshTokenModel,
     UserMfaModel,
     UserModel,
@@ -701,3 +705,149 @@ def disable_2fa(
     )
     db.commit()
     return {"enabled": False}
+
+
+# ------------------------ Scoped Personal API Keys (SHA-256) ------------------------
+
+
+class CreateApiKeyRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    scopes: list[str] = Field(
+        default_factory=lambda: ["dashboard:read", "market_data:read", "portfolio:read", "backtest:run"]
+    )
+    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+
+
+def _serialize_api_key(row: ApiKeyModel) -> dict:
+    return {
+        "id": row.id,
+        "workspace_id": row.workspace_id,
+        "user_id": row.user_id,
+        "name": row.name,
+        "key_prefix": row.key_prefix,
+        "scopes": list(row.scopes or []),
+        "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "revoked": row.revoked,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@auth_router.get("/api-keys")
+def list_api_keys(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db,
+        authorization=authorization,
+        x_api_key=x_api_key,
+        x_user_id=x_user_id,
+        x_workspace_id=x_workspace_id,
+    )
+    rows = list(
+        db.scalars(
+            select(ApiKeyModel)
+            .where(ApiKeyModel.workspace_id == ctx.workspace_id)
+            .order_by(ApiKeyModel.created_at.desc())
+        )
+    )
+    if "workspace:manage" not in ctx.permissions:
+        rows = [r for r in rows if r.user_id == ctx.user.id]
+    return {"api_keys": [_serialize_api_key(r) for r in rows]}
+
+
+@auth_router.post("/api-keys")
+def create_api_key(
+    payload: CreateApiKeyRequest,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    if not payload.scopes:
+        raise HTTPException(status_code=400, detail="Select at least one permission scope for the API key.")
+    unknown = [s for s in payload.scopes if s not in ALL_PERMISSIONS]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown permission scope(s): {', '.join(unknown)}")
+    denied = [s for s in payload.scopes if s not in ctx.permissions]
+    if denied:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cannot mint API key with scope(s) beyond your workspace role: {', '.join(denied)}",
+        )
+
+    raw_key = f"qe_live_{secrets.token_urlsafe(24)}"
+    key_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    key_prefix = raw_key[:16]
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
+        if payload.expires_in_days
+        else None
+    )
+    row = ApiKeyModel(
+        id=f"key-{uuid.uuid4().hex[:12]}",
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user.id,
+        name=payload.name.strip(),
+        key_prefix=key_prefix,
+        key_hash=key_hash,
+        scopes=sorted(set(payload.scopes)),
+        expires_at=expires_at,
+        revoked=False,
+    )
+    db.add(row)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="api_key:create",
+        resource_type="api_key",
+        resource_id=row.id,
+        details={"name": row.name, "key_prefix": row.key_prefix, "scopes": row.scopes},
+    )
+    db.commit()
+    db.refresh(row)
+    return {
+        "api_key": _serialize_api_key(row),
+        "secret": raw_key,
+        "warning": "Save this key now — it will not be shown again.",
+    }
+
+
+@auth_router.delete("/api-keys/{key_id}")
+def revoke_api_key(
+    key_id: str,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: Session = Depends(get_db),
+):
+    ctx, _ = resolve_request_auth(
+        db, authorization=authorization, x_user_id=x_user_id, x_workspace_id=x_workspace_id
+    )
+    row = db.get(ApiKeyModel, key_id)
+    if row is None or row.workspace_id != ctx.workspace_id:
+        raise HTTPException(status_code=404, detail=f"API key '{key_id}' not found.")
+    if row.user_id != ctx.user.id and "workspace:manage" not in ctx.permissions:
+        raise HTTPException(status_code=403, detail="Only the key owner or a workspace admin can revoke this key.")
+    row.revoked = True
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="api_key:revoke",
+        resource_type="api_key",
+        resource_id=row.id,
+        details={"name": row.name, "key_prefix": row.key_prefix},
+    )
+    db.commit()
+    return {"id": row.id, "revoked": True}

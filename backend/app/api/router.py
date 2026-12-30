@@ -45,6 +45,7 @@ from app.market_data.exchange_calendar import get_indian_market_session, list_ho
 from app.market_data.nse_pulse import PulseFeedType, load_nse_market_pulse, update_nse_pulse_feed
 from app.market_data.registry import fetch_historical_bars, get_provider, list_provider_metadata
 from app.models.entities import (
+    ApiKeyModel,
     BacktestRunModel,
     InstrumentModel,
     JournalEntryModel,
@@ -782,6 +783,167 @@ def execute_backtest(
         "data_provider": payload.provider_id,
         "data_source_type": run_row.data_source_type,
         **result,
+    }
+
+
+class BacktestCompareRequest(BaseModel):
+    instrument_id: str = Field(default="NSE:RELIANCE")
+    provider_id: str = Field(default="quantedge_sample")
+    timeframe: str = Field(default="1d")
+    start_date: str | None = Field(default="2024-06-01")
+    end_date: str | None = Field(default="2026-12-28")
+    initial_capital: float = Field(default=1_000_000.0, ge=10_000.0, le=100_000_000.0)
+    slippage_bps: float = Field(default=5.0, ge=0.0, le=100.0)
+    strategy_keys: list[str] = Field(
+        default_factory=lambda: [
+            "ema_crossover",
+            "rsi_mean_reversion",
+            "macd_momentum",
+            "donchian_breakout",
+            "bollinger_reversal",
+        ]
+    )
+
+
+_COMPARE_STRATEGY_LABELS = {
+    "ema_crossover": "EMA Crossover (12/26)",
+    "rsi_mean_reversion": "RSI Mean Reversion (14)",
+    "macd_momentum": "MACD Momentum (12/26/9)",
+    "donchian_breakout": "Donchian Breakout (20/10)",
+    "bollinger_reversal": "Bollinger Reversal (20, 2σ)",
+}
+
+
+@router.post("/backtests/compare")
+def compare_backtests(
+    payload: BacktestCompareRequest,
+    _ctx: AuthContext = Depends(require_permission("backtest:run")),
+    db: Session = Depends(get_db),
+):
+    """Run 2–5 strategies side-by-side on the exact same OHLCV bars and return a ranked leaderboard."""
+    keys = [k for k in dict.fromkeys(payload.strategy_keys) if k in _COMPARE_STRATEGY_LABELS]
+    if len(keys) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide 2 to 5 supported strategies to compare.",
+        )
+    keys = keys[:5]
+
+    try:
+        bars = fetch_historical_bars(
+            db,
+            provider_id=payload.provider_id,
+            instrument_id=payload.instrument_id,
+            timeframe=payload.timeframe,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+        )
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "DATA_UNAVAILABLE", "provider": exc.provider, "reason": exc.reason, "docs_url": exc.docs_url},
+        )
+
+    bench_bars = None
+    try:
+        bench_bars = fetch_historical_bars(
+            db,
+            provider_id=payload.provider_id if payload.provider_id != "csv_imported" else "quantedge_sample",
+            instrument_id="NSE:NIFTY50",
+            timeframe=payload.timeframe,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+        )
+    except Exception:
+        bench_bars = None
+
+    exchange = payload.instrument_id.split(":")[0] if ":" in payload.instrument_id else "NSE"
+    leaderboard: list[dict] = []
+    curves_by_key: dict[str, dict[str, float]] = {}
+    benchmark_by_date: dict[str, float] = {}
+    all_dates: list[str] = []
+
+    for sk in keys:
+        cfg = BacktestParameters(
+            strategy_key=sk,
+            params={},
+            initial_capital=payload.initial_capital,
+            slippage_bps=payload.slippage_bps,
+            exchange=exchange,
+            include_validation=False,
+        )
+        res = run_backtest(bars, cfg, benchmark_bars=bench_bars)
+        m = res["metrics"]
+        eq_curve = res.get("equity_curve", [])
+        if not all_dates and eq_curve:
+            all_dates = [str(pt["date"]) for pt in eq_curve]
+        curves_by_key[sk] = {str(pt["date"]): float(pt["equity"]) for pt in eq_curve}
+        if not benchmark_by_date:
+            benchmark_by_date = {
+                str(pt["date"]): float(pt.get("benchmark", payload.initial_capital))
+                for pt in eq_curve
+            }
+        leaderboard.append(
+            {
+                "strategy_key": sk,
+                "strategy_name": _COMPARE_STRATEGY_LABELS[sk],
+                "total_return_pct": round(float(m.get("total_return", 0.0)) * 100.0, 2),
+                "cagr_pct": round(float(m.get("cagr", 0.0)) * 100.0, 2),
+                "sharpe_ratio": round(float(m.get("sharpe_ratio", 0.0)), 2),
+                "sortino_ratio": round(float(m.get("sortino_ratio", 0.0)), 2),
+                "max_drawdown_pct": round(float(m.get("max_drawdown", 0.0)) * 100.0, 2),
+                "win_rate_pct": round(float(m.get("win_rate", 0.0)) * 100.0, 1),
+                "profit_factor": round(float(m.get("profit_factor", 0.0)), 2),
+                "total_trades": int(m.get("total_trades", 0)),
+                "total_costs": round(float(m.get("total_costs", m.get("total_commission", 0.0))), 2),
+                "final_equity": round(
+                    float(eq_curve[-1]["equity"]) if eq_curve else payload.initial_capital, 2
+                ),
+            }
+        )
+
+    leaderboard.sort(key=lambda r: (r["sharpe_ratio"], r["total_return_pct"]), reverse=True)
+    for idx, row in enumerate(leaderboard, start=1):
+        row["rank"] = idx
+
+    # Sample aligned equity series cleanly (<= 180 points)
+    step = max(1, len(all_dates) // 160) if all_dates else 1
+    sampled_dates = all_dates[::step]
+    if all_dates and sampled_dates[-1] != all_dates[-1]:
+        sampled_dates.append(all_dates[-1])
+
+    equity_series: list[dict] = []
+    for d in sampled_dates:
+        point: dict = {"date": d}
+        for sk in keys:
+            val = curves_by_key[sk].get(d)
+            if val is not None:
+                point[sk] = round(val, 2)
+        if d in benchmark_by_date:
+            point["benchmark"] = round(benchmark_by_date[d], 2)
+        equity_series.append(point)
+
+    winner = leaderboard[0]
+    runner_up = leaderboard[1]
+    return {
+        "instrument_id": payload.instrument_id,
+        "provider_id": payload.provider_id,
+        "data_source_type": bars[0].data_source_type.value if bars else "SIMULATED",
+        "start_date": bars[0].timestamp.date().isoformat() if bars else (payload.start_date or ""),
+        "end_date": bars[-1].timestamp.date().isoformat() if bars else (payload.end_date or ""),
+        "bar_count": len(bars),
+        "initial_capital": payload.initial_capital,
+        "leaderboard": leaderboard,
+        "equity_series": equity_series,
+        "winner": {
+            **winner,
+            "summary": (
+                f"{winner['strategy_name']} ranked #1 on {payload.instrument_id} with Sharpe "
+                f"{winner['sharpe_ratio']:.2f} ({winner['total_return_pct']:+.2f}% return, "
+                f"{winner['max_drawdown_pct']:.2f}% max drawdown), ahead of "
+                f"{runner_up['strategy_name']} (Sharpe {runner_up['sharpe_ratio']:.2f})."
+            ),
+        },
     }
 
 
@@ -1716,15 +1878,27 @@ def get_security_posture(
     settings = get_settings()
     chain = verify_audit_log_chain(db, ctx.workspace_id)
     mfa = db.get(UserMfaModel, ctx.user.id)
+    active_key_count = len(
+        list(
+            db.scalars(
+                select(ApiKeyModel.id).where(
+                    ApiKeyModel.workspace_id == ctx.workspace_id,
+                    ApiKeyModel.revoked.is_(False),
+                )
+            )
+        )
+    )
     return {
         "app_version": settings.app_version,
         "app_env": settings.app_env,
         "workspace_id": ctx.workspace_id,
+        "active_api_keys": active_key_count,
         "layers": [
             {"id": "password_hashing", "name": "scrypt Password Hashing + Complexity Policy", "status": "ACTIVE"},
             {"id": "totp_2fa", "name": "RFC 6238 TOTP Two-Factor Authentication", "status": "ACTIVE" if (mfa and mfa.enabled) else "AVAILABLE"},
             {"id": "jwt_jti", "name": "HS256 JWT (iss/aud/jti) + Instant Logout Revocation", "status": "ACTIVE"},
             {"id": "refresh_rotation", "name": "HttpOnly Rotating Refresh Cookies + Replay Theft Detection", "status": "ACTIVE"},
+            {"id": "scoped_api_keys", "name": "SHA-256 Hashed Scoped API Keys (Least-Privilege RBAC)", "status": "ACTIVE"},
             {"id": "brute_force_lockout", "name": "Failed-Login Lockout (5 fails / 15 min -> HTTP 423)", "status": "ACTIVE"},
             {"id": "rate_limiting", "name": "Tiered Sliding-Window Rate Limiter (25 / 120 / 600 rpm)", "status": "ACTIVE"},
             {"id": "payload_limit", "name": "Request Payload DoS Guard (1 MB API / 10 MB CSV -> HTTP 413)", "status": "ACTIVE"},

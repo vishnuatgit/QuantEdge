@@ -242,6 +242,17 @@
     animation: qeFadeUp 180ms ease-out;
   }
 
+  .qe-ticker-track {
+    display: flex;
+    width: max-content;
+    animation: qeTickerScroll 38s linear infinite;
+  }
+
+  .qe-ticker-track:hover,
+  .qe-ticker-track[data-paused="true"] {
+    animation-play-state: paused;
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: #2b3e57 transparent;
@@ -249,6 +260,15 @@
 
   .eyebrow {
     @apply text-[10px] font-semibold tracking-[0.1em] text-subtle uppercase;
+  }
+}
+
+@keyframes qeTickerScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
   }
 }
 

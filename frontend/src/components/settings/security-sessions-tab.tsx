@@ -6,6 +6,7 @@ import { CheckCircle2, KeyRound, LogOut, RefreshCw, Shield, ShieldCheck, Trash2 
 import { toast } from "sonner";
 
 import { useQuantEdge } from "@/components/providers/quantedge-store";
+import { ApiKeysCard } from "@/components/settings/api-keys-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -654,6 +655,8 @@ export function SecuritySessionsTab() {
           )}
         </CardContent>
       </Card>
+
+      <ApiKeysCard />
     </div>
   );
 }

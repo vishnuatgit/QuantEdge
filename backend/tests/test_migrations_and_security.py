@@ -43,7 +43,7 @@ def test_alembic_upgrade_downgrade_and_seed_lifecycle(tmp_path: Path):
     db_url = f"sqlite:///{db_file.as_posix()}"
     cfg = _make_alembic_cfg(db_url)
     expected_tables = set(Base.metadata.tables.keys())
-    assert len(expected_tables) == 22
+    assert len(expected_tables) == 23
 
     # Upgrade from empty DB -> head
     command.upgrade(cfg, "head")
@@ -56,7 +56,7 @@ def test_alembic_upgrade_downgrade_and_seed_lifecycle(tmp_path: Path):
         }
         assert expected_tables.issubset(tables)
         rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-        assert rev is not None and rev[0] == "0003_user_mfa"
+        assert rev is not None and rev[0] == "0004_api_keys"
 
     # Downgrade back to base -> all ORM tables removed
     command.downgrade(cfg, "base")
