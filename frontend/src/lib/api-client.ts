@@ -745,6 +745,11 @@ export const quantEdgeApi = {
       method: "PATCH",
       body: JSON.stringify({ target_status: targetStatus }),
     }),
+  deleteStrategy: (strategyId: string) =>
+    request<{ deleted: boolean; id: string; name: string }>(
+      `/strategies/${encodeURIComponent(strategyId)}`,
+      { method: "DELETE" },
+    ),
   listJournal: () => request<{ entries: BackendJournalEntry[] }>("/journal"),
   createJournalEntry: (body: Record<string, unknown>) =>
     request<{ id: string; title: string; created_at: string }>("/journal", {

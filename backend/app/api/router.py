@@ -646,6 +646,33 @@ def update_strategy_lifecycle(
     return _serialize_strategy(stg)
 
 
+@router.delete("/strategies/{strategy_id}")
+def delete_strategy(
+    strategy_id: str,
+    ctx: AuthContext = Depends(require_permission("strategy:edit")),
+    db: Session = Depends(get_db),
+):
+    stg = db.get(StrategyModel, strategy_id)
+    if stg is None or stg.workspace_id != ctx.workspace_id:
+        if stg is not None and stg.workspace_id == "global":
+            raise HTTPException(status_code=403, detail="Built-in template strategies cannot be deleted.")
+        raise HTTPException(status_code=404, detail=f"Strategy '{strategy_id}' not found.")
+    deleted_name = stg.name
+    db.delete(stg)
+    record_audit_log(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role_id,
+        action="strategy:delete",
+        resource_type="strategy",
+        resource_id=strategy_id,
+        details={"name": deleted_name},
+    )
+    db.commit()
+    return {"deleted": True, "id": strategy_id, "name": deleted_name}
+
+
 # ------------------------------- Backtesting -------------------------------
 
 

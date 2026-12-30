@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
-import { FlaskConical, Play, Plus, RefreshCw, ShieldCheck, Pause } from "lucide-react";
+import { FlaskConical, Play, Plus, RefreshCw, ShieldCheck, Pause, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -98,6 +98,19 @@ export default function StrategyLibraryPage() {
       }
     },
     [loadStrategies],
+  );
+
+  const handleDelete = React.useCallback(
+    async (stg: BackendStrategy) => {
+      try {
+        await quantEdgeApi.deleteStrategy(stg.id);
+        setStrategies((prev) => prev.filter((item) => item.id !== stg.id));
+        toast.info(`Deleted "${stg.name}"`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to delete strategy");
+      }
+    },
+    [],
   );
 
   const filtered = React.useMemo(() => {
@@ -215,16 +228,31 @@ export default function StrategyLibraryPage() {
                 </Button>
               )}
               <Button variant="ghost" size="xs" asChild>
-                <Link href={`/backtesting?strategy=${encodeURIComponent(s.strategy_key || s.id)}`}>
+                <Link
+                  href={`/backtesting?strategy=${encodeURIComponent(
+                    s.strategy_key === "visual_custom" ? s.id : s.strategy_key || s.id,
+                  )}`}
+                >
                   Backtest
                 </Link>
               </Button>
+              {s.workspace_id !== "global" && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Delete strategy ${s.name}`}
+                  title={`Delete "${s.name}"`}
+                  onClick={() => void handleDelete(s)}
+                >
+                  <Trash2 className="size-3.5 text-subtle transition-colors hover:text-negative" />
+                </Button>
+              )}
             </div>
           );
         },
       },
     ],
-    [handleTransition],
+    [handleTransition, handleDelete],
   );
 
   const activeCount = strategies.filter((s) => s.lifecycle_status === "paper_trading").length;

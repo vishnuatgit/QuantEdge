@@ -174,6 +174,30 @@ function BacktestingContent() {
           if (match) {
             setStrategyId(match.id);
             appliedQueryStrategyRef.current = true;
+            const qSym =
+              typeof window !== "undefined"
+                ? new URLSearchParams(window.location.search).get("symbol")
+                : null;
+            const cleanSym = qSym ? qSym.trim().toUpperCase() : "NSE:RELIANCE";
+            const resolvedInst = cleanSym.includes(":") ? cleanSym : `NSE:${cleanSym}`;
+            quantEdgeApi
+              .runBacktest({
+                strategy_id: match.id,
+                strategy_key: match.key,
+                instrument_id: resolvedInst,
+                provider_id: "quantedge_sample",
+                timeframe: "1d",
+                start_date: "2024-06-01",
+                end_date: "2026-12-28",
+                initial_capital: 1_000_000,
+                slippage_bps: 5,
+                benchmark_instrument_id: "NSE:NIFTY50",
+                include_validation: true,
+              })
+              .then((btRes) => {
+                if (active) setResult(btRes);
+              })
+              .catch(() => {});
           }
         }
       })

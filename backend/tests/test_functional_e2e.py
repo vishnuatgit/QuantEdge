@@ -302,3 +302,47 @@ def test_risk_config_update_and_audit_chain(e2e_client: TestClient):
 
     audit = e2e_client.get("/api/v1/admin/audit-logs/verify", headers=hdr).json()
     assert audit["intact"] is True
+
+
+def test_custom_strategy_delete_and_builtin_protection(e2e_client: TestClient):
+    reg = e2e_client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Meera Strategy Cleanup",
+            "email": "meera.del@qe.test",
+            "password": "MeeraQuant#2026",
+            "default_mode": "hybrid",
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    hdr = {
+        "Authorization": f"Bearer {reg.json()['access_token']}",
+        "X-Workspace-Id": reg.json()["workspace_id"],
+    }
+
+    # Built-in global strategy cannot be deleted
+    blocked = e2e_client.delete("/api/v1/strategies/stg-ema-crossover", headers=hdr)
+    assert blocked.status_code == 403
+
+    # Custom workspace strategy can be created, validated, deleted, and then 404s
+    created = e2e_client.post(
+        "/api/v1/strategies",
+        headers=hdr,
+        json={
+            "name": "Temp Custom RSI Strategy",
+            "strategy_key": "visual_custom",
+            "category": "Mean Reversion",
+            "description": "Temporary test strategy for delete flow verification.",
+            "exchange": "NSE",
+            "universe": ["NSE:RELIANCE"],
+            "timeframe": "1d",
+        },
+    )
+    assert created.status_code == 200, created.text
+    stg_id = created.json()["id"]
+
+    deleted = e2e_client.delete(f"/api/v1/strategies/{stg_id}", headers=hdr)
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+
+    again = e2e_client.delete(f"/api/v1/strategies/{stg_id}", headers=hdr)
+    assert again.status_code == 404

@@ -210,10 +210,16 @@ export default function WatchlistsPage() {
 
   const handleDeleteList = async () => {
     if (!activeList || watchlists.length <= 1) return;
+    const deletedId = activeList.id;
+    const deletedName = activeList.name;
     try {
-      await quantEdgeApi.deleteWatchlist(activeList.id);
-      toast.info(`Deleted "${activeList.name}"`);
-      setActiveId("");
+      await quantEdgeApi.deleteWatchlist(deletedId);
+      setWatchlists((prev) => {
+        const next = prev.filter((w) => w.id !== deletedId);
+        setActiveId(next[0]?.id ?? "");
+        return next;
+      });
+      toast.info(`Deleted "${deletedName}"`);
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete watchlist");
