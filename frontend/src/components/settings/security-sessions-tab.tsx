@@ -494,6 +494,28 @@ export function SecuritySessionsTab() {
               </div>
             )}
 
+            {posture.telemetry && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 num">
+                {[
+                  { label: "WAF Probes Blocked", value: posture.telemetry.blocked_waf_probes ?? 0 },
+                  { label: "CSRF Blocked", value: posture.telemetry.blocked_csrf ?? 0 },
+                  { label: "Rate Limits", value: posture.telemetry.blocked_rate_limit ?? 0 },
+                  { label: "Oversized Payloads", value: posture.telemetry.blocked_payload_too_large ?? 0 },
+                  { label: "IP Allowlist Blocks", value: posture.telemetry.blocked_ip_allowlist ?? 0 },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-md border border-border/60 bg-surface px-2.5 py-2"
+                  >
+                    <div className="text-[10px] text-subtle">{stat.label}</div>
+                    <div className="mt-0.5 font-mono text-sm font-semibold text-foreground">
+                      {stat.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {posture.layers.map((layer) => {
                 const isOk =

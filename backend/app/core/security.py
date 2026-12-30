@@ -1,16 +1,21 @@
 """
 Defense-in-Depth Security Middleware:
-  1. Payload size cap (HTTP 413): 10 MB for CSV/Bhavcopy uploads, 1 MB for JSON API calls.
-  2. CSRF Origin/Referer protection on state-changing requests (HTTP 403).
-  3. Tiered sliding-window rate limiting (auth / compute+orders / general API) with
+  1. Edge WAF Probe Guard (HTTP 400): blocks null-bytes, path traversal, oversized URLs,
+     and XSS/SQLi probes in request URL path/query (never touches POST JSON strategy code).
+  2. Static IP / CIDR Allowlist (HTTP 403): enforced on `/api/v1/*` when `ALLOWED_API_IPS` is set.
+  3. Payload size cap (HTTP 413): 10 MB for CSV/Bhavcopy uploads, 1 MB for JSON API calls.
+  4. CSRF Origin/Referer protection on state-changing requests (HTTP 403).
+  5. Tiered sliding-window rate limiting (auth / compute+orders / general API) with
      `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers (HTTP 429 + `Retry-After`).
-  4. Full OWASP defensive HTTP response headers (CSP, COOP, CORP, HSTS in prod, no-store on
+  6. Full OWASP defensive HTTP response headers (CSP, COOP, CORP, HSTS in prod, no-store on
      auth/paper responses, nosniff, X-Frame-Options: DENY, Referrer-Policy, Permissions-Policy).
 """
 
 from collections import defaultdict, deque
+import re
+import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -42,9 +47,35 @@ _STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 _MAX_API_BYTES = 1 * 1024 * 1024      # 1 MB
+_MAX_URL_LENGTH = 4096
+
+_WAF_PROBE_RE = re.compile(
+    r"(\.\./|\.\.\\|<script|javascript:|union\s+select|drop\s+table|\x00)",
+    re.IGNORECASE,
+)
 
 _WINDOW_SEC = 60.0
 _hits: dict[str, deque[float]] = defaultdict(deque)
+
+_TELEMETRY_LOCK = threading.Lock()
+_security_telemetry: dict[str, int] = {
+    "blocked_waf_probes": 0,
+    "blocked_ip_allowlist": 0,
+    "blocked_csrf": 0,
+    "blocked_rate_limit": 0,
+    "blocked_payload_too_large": 0,
+}
+
+
+def _bump_telemetry(key: str) -> None:
+    with _TELEMETRY_LOCK:
+        _security_telemetry[key] = _security_telemetry.get(key, 0) + 1
+
+
+def get_security_telemetry() -> dict[str, int]:
+    """Return a thread-safe snapshot of blocked security events since process start."""
+    with _TELEMETRY_LOCK:
+        return dict(_security_telemetry)
 
 
 def _extract_origin(value: str) -> str:
@@ -54,14 +85,24 @@ def _extract_origin(value: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}".lower()
 
 
+def _resolve_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 def reset_rate_limiter() -> None:
     """Clear rate limiter buckets (used in isolated test runs)."""
     _hits.clear()
 
 
 def reset_all_security_state() -> None:
-    """Reset rate limiter, brute-force lockout tracker, and JWT revocation blocklist."""
+    """Reset rate limiter, security telemetry, brute-force lockout tracker, and JWT revocation blocklist."""
     _hits.clear()
+    with _TELEMETRY_LOCK:
+        for k in list(_security_telemetry.keys()):
+            _security_telemetry[k] = 0
     reset_lockout_tracker()
     reset_token_blocklist()
 
@@ -71,18 +112,47 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
         settings = get_settings()
         path = request.url.path
 
-        # 1. Payload size guard (DoS protection)
+        # 1. Edge WAF Probe Guard (URL path & query only — never touches POST JSON bodies)
+        raw_target = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
+        decoded_target = unquote(raw_target)
+        if (
+            len(raw_target) > _MAX_URL_LENGTH
+            or "%00" in raw_target.lower()
+            or _WAF_PROBE_RE.search(decoded_target)
+        ):
+            _bump_telemetry("blocked_waf_probes")
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Request blocked by Edge WAF security filter."},
+            )
+
+        # 2. Static IP / CIDR Allowlist (optional SEBI static IP enforcement)
+        client_ip = _resolve_client_ip(request)
+        if (
+            settings.allowed_api_ips.strip()
+            and path.startswith("/api/v1/")
+            and path not in _RATE_EXEMPT_PATHS
+            and not settings.is_ip_allowed(client_ip)
+        ):
+            _bump_telemetry("blocked_ip_allowlist")
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Client IP is not permitted by API static IP allowlist policy."},
+            )
+
+        # 3. Payload size guard (DoS protection)
         if request.method in _STATE_CHANGING_METHODS:
             raw_len = request.headers.get("content-length", "").strip()
             if raw_len.isdigit():
                 max_bytes = _MAX_UPLOAD_BYTES if path in _UPLOAD_PATHS else _MAX_API_BYTES
                 if int(raw_len) > max_bytes:
+                    _bump_telemetry("blocked_payload_too_large")
                     return JSONResponse(
                         status_code=413,
                         content={"detail": f"Request payload too large (limit {max_bytes // (1024 * 1024)} MB)."},
                     )
 
-        # 2. CSRF Origin/Referer protection (allows matching same-host proxy requests)
+        # 4. CSRF Origin/Referer protection (allows matching same-host proxy requests)
         if settings.csrf_protect_origins and request.method in _STATE_CHANGING_METHODS:
             raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
             host_header = raw_host.split(",")[0].strip().lower()
@@ -93,6 +163,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             origin_header = request.headers.get("origin", "").strip()
             if origin_header:
                 if not (_is_same_host(origin_header) or settings.is_allowed_origin(origin_header)):
+                    _bump_telemetry("blocked_csrf")
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin state-changing request blocked by CSRF Origin policy."},
@@ -100,16 +171,16 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             elif path in _COOKIE_CSRF_PATHS:
                 referer_header = request.headers.get("referer", "").strip()
                 if referer_header and not (_is_same_host(referer_header) or settings.is_allowed_origin(referer_header)):
+                    _bump_telemetry("blocked_csrf")
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin cookie auth request blocked by CSRF Origin policy."},
                     )
 
-        # 3. Tiered sliding-window rate limiting
+        # 5. Tiered sliding-window rate limiting
         rate_limit_max: int | None = None
         rate_limit_remaining: int | None = None
         if path.startswith("/api/v1/") and path not in _RATE_EXEMPT_PATHS:
-            client_ip = request.client.host if request.client else "unknown"
             if request.method == "POST" and path in _AUTH_RATE_PATHS:
                 rate_limit_max = max(1, settings.auth_rate_limit_per_minute)
                 bucket_key = f"auth:{client_ip}:{path}"
@@ -125,6 +196,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             while bucket and (now - bucket[0]) > _WINDOW_SEC:
                 bucket.popleft()
             if len(bucket) >= rate_limit_max:
+                _bump_telemetry("blocked_rate_limit")
                 return JSONResponse(
                     status_code=429,
                     content={"detail": "Rate limit exceeded. Please retry in 60 seconds."},
@@ -139,7 +211,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
 
-        # 4. OWASP Defensive Headers
+        # 6. OWASP Defensive Headers
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

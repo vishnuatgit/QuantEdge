@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.accounting.ledger import get_or_create_default_account
 from app.core.config import get_settings
+from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.database import get_db
 from app.iam.auth import (
     RefreshTokenReuseError,
@@ -315,7 +316,7 @@ def login(
                     "message": "Enter your 6-digit authenticator code or a recovery code.",
                 },
             )
-        totp_ok = verify_totp(mfa.totp_secret, provided)
+        totp_ok = verify_totp(decrypt_secret(mfa.totp_secret), provided)
         recovery_ok = False
         if not totp_ok:
             recovery_ok, remaining = consume_recovery_code(provided, list(mfa.recovery_code_hashes or []))
@@ -603,19 +604,20 @@ def setup_2fa(
     )
     mfa = db.get(UserMfaModel, ctx.user.id)
     if mfa is not None and mfa.enabled:
-        secret = mfa.totp_secret
+        secret = decrypt_secret(mfa.totp_secret)
     else:
         secret = generate_totp_secret()
+        encrypted = encrypt_secret(secret)
         if mfa is None:
             mfa = UserMfaModel(
                 user_id=ctx.user.id,
-                totp_secret=secret,
+                totp_secret=encrypted,
                 enabled=False,
                 recovery_code_hashes=[],
             )
             db.add(mfa)
         else:
-            mfa.totp_secret = secret
+            mfa.totp_secret = encrypted
             mfa.enabled = False
             mfa.recovery_code_hashes = []
         db.commit()
@@ -645,7 +647,7 @@ def enable_2fa(
     mfa = db.get(UserMfaModel, ctx.user.id)
     if mfa is None:
         raise HTTPException(status_code=400, detail="Run 2FA setup first before enabling.")
-    if not verify_totp(mfa.totp_secret, payload.code):
+    if not verify_totp(decrypt_secret(mfa.totp_secret), payload.code):
         raise HTTPException(status_code=400, detail="Invalid 6-digit authenticator code.")
 
     plain_codes, hashes = generate_recovery_codes(8)
@@ -684,7 +686,7 @@ def disable_2fa(
     mfa = db.get(UserMfaModel, ctx.user.id)
     if mfa is None or not mfa.enabled:
         return {"enabled": False}
-    totp_ok = verify_totp(mfa.totp_secret, payload.code)
+    totp_ok = verify_totp(decrypt_secret(mfa.totp_secret), payload.code)
     rec_ok = False
     if not totp_ok:
         rec_ok, _ = consume_recovery_code(payload.code, list(mfa.recovery_code_hashes or []))

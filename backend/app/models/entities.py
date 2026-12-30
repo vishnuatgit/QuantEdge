@@ -474,7 +474,7 @@ class UserMfaModel(Base):
     __tablename__ = "user_mfa"
 
     user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    totp_secret: Mapped[str] = mapped_column(String(64), nullable=False)
+    totp_secret: Mapped[str] = mapped_column(String(255), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     recovery_code_hashes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

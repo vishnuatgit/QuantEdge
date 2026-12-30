@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from functools import lru_cache
+import ipaddress
 import re
 from urllib.parse import urlsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +46,8 @@ class Settings(BaseSettings):
     cookie_samesite: str = "lax"
     # Block cross-origin state-changing requests via Origin/Referer policy
     csrf_protect_origins: bool = True
+    # Optional comma-separated IPv4/IPv6/CIDR allowlist for API access (SEBI static IP control)
+    allowed_api_ips: str = ""
 
     # Autonomous background paper-trading worker (stdlib asyncio + optional Redis lock)
     paper_worker_enabled: bool = True
@@ -82,6 +85,28 @@ class Settings(BaseSettings):
             return True
         if self.cors_origin_regex:
             return bool(re.fullmatch(self.cors_origin_regex, normalized))
+        return False
+
+    def is_ip_allowed(self, client_ip: str) -> bool:
+        raw_list = (self.allowed_api_ips or "").strip()
+        if not raw_list:
+            return True
+        if not client_ip:
+            return False
+        try:
+            addr = ipaddress.ip_address(client_ip.strip())
+        except ValueError:
+            return False
+        for token in raw_list.split(","):
+            entry = token.strip()
+            if not entry:
+                continue
+            try:
+                net = ipaddress.ip_network(entry, strict=False)
+                if addr in net:
+                    return True
+            except ValueError:
+                continue
         return False
 
     def validate_production_safety(self) -> list[str]:

@@ -488,6 +488,7 @@ export interface BackendSecurityPosture {
   app_env: string;
   workspace_id: string;
   active_api_keys?: number;
+  telemetry?: Record<string, number>;
   layers: { id: string; name: string; status: string }[];
   audit_chain: BackendAuditChainStatus;
   limits: {

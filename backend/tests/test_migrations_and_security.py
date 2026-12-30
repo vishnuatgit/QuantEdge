@@ -56,7 +56,7 @@ def test_alembic_upgrade_downgrade_and_seed_lifecycle(tmp_path: Path):
         }
         assert expected_tables.issubset(tables)
         rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-        assert rev is not None and rev[0] == "0004_api_keys"
+        assert rev is not None and rev[0] == "0005_widen_totp_secret"
 
     # Downgrade back to base -> all ORM tables removed
     command.downgrade(cfg, "base")

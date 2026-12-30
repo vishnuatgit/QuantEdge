@@ -164,13 +164,14 @@ def test_scoped_api_key_lifecycle_least_privilege_and_posture(flagship_client: T
     )
     assert denied_res.status_code == 403
 
-    # Security posture reflects 12 layers & active_api_keys >= 1
+    # Security posture reflects 16 layers & active_api_keys >= 1
     posture = flagship_client.get("/api/v1/security/posture")
     assert posture.status_code == 200
     p_data = posture.json()
-    assert len(p_data["layers"]) == 12
+    assert len(p_data["layers"]) == 16
     assert p_data["active_api_keys"] >= 1
     assert p_data["audit_chain"]["intact"] is True
+    assert "telemetry" in p_data
 
     # Revoke key -> immediate 401
     rev = flagship_client.delete(f"/api/v1/auth/api-keys/{key_id}")
@@ -243,3 +244,46 @@ def test_trade_signals_buy_hold_sell(flagship_client: TestClient):
         else:
             assert sig["stop_loss_price"] < sig["last_price"]
             assert sig["target_price"] > sig["last_price"]
+
+
+def test_advanced_security_waf_crypto_and_ip_allowlist(flagship_client: TestClient, monkeypatch):
+    from app.core.config import get_settings
+    from app.core.crypto import decrypt_secret, encrypt_secret
+
+    # 1. Authenticated at-rest encryption round-trip & tamper detection
+    sample = "JBSWY3DPEHPK3PXP"
+    enc = encrypt_secret(sample)
+    assert enc.startswith("enc:v1:")
+    assert sample not in enc
+    assert decrypt_secret(enc) == sample
+    assert decrypt_secret(sample) == sample  # legacy plaintext passthrough
+    tampered = enc[:-2] + ("AA" if not enc.endswith("AA") else "BB")
+    with pytest.raises(ValueError):
+        decrypt_secret(tampered)
+
+    # 2. Edge WAF blocks path traversal & XSS query probes cleanly
+    waf_trav = flagship_client.get("/api/v1/market-data/instruments?q=../../etc/passwd")
+    assert waf_trav.status_code == 400
+    waf_xss = flagship_client.get("/api/v1/market-data/instruments?q=<script>alert(1)</script>")
+    assert waf_xss.status_code == 400
+    posture = flagship_client.get("/api/v1/security/posture").json()
+    assert posture["telemetry"]["blocked_waf_probes"] >= 2
+
+    # 3. Static IP / CIDR allowlist blocks disallowed IP and permits matching CIDR
+    settings = get_settings()
+    monkeypatch.setattr(settings, "allowed_api_ips", "10.10.0.0/16")
+    blocked = flagship_client.get(
+        "/api/v1/market-data/instruments",
+        headers={"X-Forwarded-For": "203.0.113.50"},
+    )
+    assert blocked.status_code == 403
+    allowed = flagship_client.get(
+        "/api/v1/market-data/instruments",
+        headers={"X-Forwarded-For": "10.10.5.9"},
+    )
+    assert allowed.status_code == 200
+    # /health stays exempt for container health checks
+    assert flagship_client.get(
+        "/api/v1/health",
+        headers={"X-Forwarded-For": "203.0.113.50"},
+    ).status_code == 200

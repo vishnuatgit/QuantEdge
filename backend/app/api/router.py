@@ -17,6 +17,7 @@ from app.backtesting.engine import BacktestParameters, run_backtest, run_portfol
 from app.backtesting.optimizer import optimize_strategy_walk_forward, run_multi_strategy_ensemble
 from app.core.config import get_settings
 from app.core.database import get_db, get_schema_revision
+from app.core.security import get_security_telemetry
 from app.core.ws_hub import realtime_hub
 from app.execution.algos import execute_algo_slices, plan_execution_algo
 from app.execution.paper_engine import (
@@ -1893,18 +1894,23 @@ def get_security_posture(
         "app_env": settings.app_env,
         "workspace_id": ctx.workspace_id,
         "active_api_keys": active_key_count,
+        "telemetry": get_security_telemetry(),
         "layers": [
             {"id": "password_hashing", "name": "scrypt Password Hashing + Complexity Policy", "status": "ACTIVE"},
             {"id": "totp_2fa", "name": "RFC 6238 TOTP Two-Factor Authentication", "status": "ACTIVE" if (mfa and mfa.enabled) else "AVAILABLE"},
+            {"id": "secrets_encryption", "name": "Authenticated At-Rest Secret Encryption (HMAC-SHA256)", "status": "ACTIVE"},
             {"id": "jwt_jti", "name": "HS256 JWT (iss/aud/jti) + Instant Logout Revocation", "status": "ACTIVE"},
             {"id": "refresh_rotation", "name": "HttpOnly Rotating Refresh Cookies + Replay Theft Detection", "status": "ACTIVE"},
             {"id": "scoped_api_keys", "name": "SHA-256 Hashed Scoped API Keys (Least-Privilege RBAC)", "status": "ACTIVE"},
+            {"id": "edge_waf_guard", "name": "Edge WAF Guard (Path Traversal, Null-Byte, XSS/SQLi Probes)", "status": "ACTIVE"},
+            {"id": "static_ip_allowlist", "name": "Static IP / CIDR Allowlist (SEBI Retail Algo Control)", "status": "ACTIVE" if settings.allowed_api_ips.strip() else "CONFIGURABLE"},
             {"id": "brute_force_lockout", "name": "Failed-Login Lockout (5 fails / 15 min -> HTTP 423)", "status": "ACTIVE"},
             {"id": "rate_limiting", "name": "Tiered Sliding-Window Rate Limiter (25 / 120 / 600 rpm)", "status": "ACTIVE"},
             {"id": "payload_limit", "name": "Request Payload DoS Guard (1 MB API / 10 MB CSV -> HTTP 413)", "status": "ACTIVE"},
             {"id": "csrf_owasp", "name": "CSRF Origin Policy + OWASP Headers (CSP, COOP, CORP, nosniff)", "status": "ACTIVE" if settings.csrf_protect_origins else "RELAXED"},
             {"id": "strict_prod_auth", "name": "Demo Header Auth Disabled (Strict Bearer JWT)", "status": "ACTIVE" if not settings.allow_demo_header_auth else "DEV_COMPAT"},
             {"id": "hsts_secure_cookie", "name": "HSTS + Secure Refresh Cookies (HTTPS)", "status": "ACTIVE" if settings.cookie_secure else "LOCAL_HTTP"},
+            {"id": "python_sandbox", "name": "Isolated Python Strategy Sandbox (AST + Subprocess Limits)", "status": "ACTIVE"},
             {"id": "audit_chain", "name": "SHA-256 Hash-Chained Tamper-Evident Audit Log", "status": "INTACT" if chain["intact"] else "TAMPERED"},
         ],
         "audit_chain": chain,
