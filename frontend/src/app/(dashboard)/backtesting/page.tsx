@@ -11,6 +11,7 @@ import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { MonthlyReturnsHeatmap } from "@/components/charts/monthly-heatmap";
 import { TradeDistributionChart } from "@/components/charts/trade-distribution-chart";
 import { StrategyCompareArena } from "@/components/backtesting/strategy-compare-arena";
+import { StrategyAdvisorCard } from "@/components/intelligence/strategy-advisor-card";
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { DateRangeSelector } from "@/components/shared/filter-bar";
@@ -598,6 +599,16 @@ function BacktestingContent() {
         </CardContent>
       </Card>
 
+      {/* Explainable Strategy Advisor */}
+      <StrategyAdvisorCard
+        instrumentId={instrumentId}
+        providerId={providerId}
+        onApplyStrategy={(id) => {
+          setStrategyId(id);
+          void executeBacktest({ strategyId: id });
+        }}
+      />
+
       {/* Overfitting & statistical warnings */}
       {result && result.warnings.length > 0 && (
         <div className="space-y-1.5 rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs">
@@ -620,7 +631,12 @@ function BacktestingContent() {
               <strong className="font-semibold text-primary">Plain-English Summary:</strong>{" "}
               On{" "}
               <span className="font-medium">
-                {result.data_source_type === "IMPORTED" ? "Real NSE Kaggle" : "Sample"} data
+                {result.data_source_type === "IMPORTED"
+                  ? "Real NSE Kaggle"
+                  : result.data_source_type === "DELAYED"
+                    ? "Yahoo Finance (~15m Delayed)"
+                    : "Sample"}{" "}
+                data
               </span>{" "}
               ({result.equity_curve[0]?.date ?? startDate} → {result.equity_curve[result.equity_curve.length - 1]?.date ?? endDate}),{" "}
               <strong className="font-semibold">{result.strategy_name}</strong> on{" "}

@@ -559,6 +559,32 @@ def answer_quant_question(
             "disclaimer": disclaimer,
         }
 
+    if any(k in ql for k in ("recommend", "which strategy", "should i use", "why this strategy")):
+        rec = recommend_strategies_for_instrument(db, instrument_id="NSE:RELIANCE", provider_id="quantedge_sample")
+        top = rec["top_pick"]
+        diag = rec["diagnostics"]
+        return {
+            "question": q_clean,
+            "intent": "strategy_recommendation",
+            "answer": (
+                f"Top pick for {rec['instrument_id']} under {rec['regime']['label']}: "
+                f"{top['strategy_name']} (Fit Score {top['fit_score']}/100 · {top['fit_label']}). "
+                f"Why: {top['why_this_strategy']} Watch out: {top['when_it_fails']}"
+            ),
+            "highlights": [
+                {"label": "Top Strategy", "value": top["strategy_name"].split(" (")[0], "tone": "positive"},
+                {"label": "Fit Score", "value": f"{top['fit_score']}/100", "tone": "positive"},
+                {"label": "20D Vol", "value": f"{diag['vol_20d_pct']:.1f}%", "tone": "warning" if diag["vol_20d_pct"] > 22 else "neutral"},
+                {"label": "Stop-Loss", "value": f"{top['suggested_risk_controls']['stop_loss_pct']:.1f}%", "tone": "info"},
+            ],
+            "citations": [
+                {"source": f"Market Regime ({rec['regime']['code']})", "classification": "SIMULATED+CSV_IMPORTED"},
+                {"source": f"{rec['instrument_id']} Quantitative Diagnostics ({rec['data_source_type']})", "classification": rec["data_source_type"]},
+            ],
+            "suggested_followups": followups,
+            "disclaimer": disclaimer,
+        }
+
     if any(k in ql for k in ("strategy", "health", "degrad", "deteriorat", "best")):
         hs = health["summary"]
         flagged = [s for s in health["strategies"] if s["health_status"] in ("DEGRADED", "WATCH")]
@@ -632,4 +658,286 @@ def answer_quant_question(
         ],
         "suggested_followups": followups,
         "disclaimer": disclaimer,
+    }
+
+
+def _compute_rsi_last(closes: np.ndarray, period: int = 14) -> float:
+    if len(closes) <= period:
+        return 50.0
+    deltas = np.diff(closes[-(period + 15) :])
+    gains = np.where(deltas > 0, deltas, 0.0)
+    losses = np.where(deltas < 0, -deltas, 0.0)
+    avg_gain = float(np.mean(gains[-period:]))
+    avg_loss = float(np.mean(losses[-period:]))
+    if avg_loss <= 1e-9:
+        return 100.0 if avg_gain > 0 else 50.0
+    rs = avg_gain / avg_loss
+    return float(100.0 - (100.0 / (1.0 + rs)))
+
+
+_STRATEGY_META = [
+    {
+        "strategy_id": "stg-ema-crossover",
+        "strategy_key": "ema_crossover",
+        "strategy_name": "EMA Crossover (12/26)",
+        "family": "Trend Following",
+        "ideal_timeframe": "Daily (1d)",
+    },
+    {
+        "strategy_id": "stg-macd-momentum",
+        "strategy_key": "macd_momentum",
+        "strategy_name": "MACD Momentum (12/26/9)",
+        "family": "Momentum",
+        "ideal_timeframe": "Daily (1d)",
+    },
+    {
+        "strategy_id": "stg-donchian-breakout",
+        "strategy_key": "donchian_breakout",
+        "strategy_name": "Donchian Breakout (20/10)",
+        "family": "Breakout",
+        "ideal_timeframe": "Daily (1d) / 1h",
+    },
+    {
+        "strategy_id": "stg-rsi-mean-reversion",
+        "strategy_key": "rsi_mean_reversion",
+        "strategy_name": "RSI Mean Reversion (14)",
+        "family": "Mean Reversion",
+        "ideal_timeframe": "Daily (1d) / 15m",
+    },
+    {
+        "strategy_id": "stg-bollinger-reversal",
+        "strategy_key": "bollinger_reversal",
+        "strategy_name": "Bollinger Band Reversal (20, 2σ)",
+        "family": "Mean Reversion",
+        "ideal_timeframe": "Daily (1d) / 1h",
+    },
+]
+
+
+def recommend_strategies_for_instrument(
+    db: Session,
+    instrument_id: str = "NSE:RELIANCE",
+    provider_id: str = "quantedge_sample",
+) -> dict[str, Any]:
+    """Deterministically rank and explain why each core strategy fits this stock and regime."""
+    iid = instrument_id.strip().upper()
+    if ":" not in iid:
+        iid = f"NSE:{iid}"
+
+    regime_info = compute_market_regime(db, provider_id=provider_id)
+    used_provider = provider_id
+    bars = []
+    try:
+        bars = fetch_historical_bars(db, provider_id, iid, timeframe="1d")
+    except Exception:
+        bars = []
+
+    if len(bars) < 40:
+        used_provider = "quantedge_sample"
+        try:
+            bars = fetch_historical_bars(db, "quantedge_sample", iid, timeframe="1d")
+        except Exception:
+            bars = fetch_historical_bars(db, "quantedge_sample", "NSE:RELIANCE", timeframe="1d")
+
+    data_source_type = bars[0].data_source_type.value if bars else "SIMULATED"
+    closes = np.array([float(b.close) for b in bars[-120:]], dtype=float)
+    highs = np.array([float(b.high) for b in bars[-120:]], dtype=float)
+    lows = np.array([float(b.low) for b in bars[-120:]], dtype=float)
+    rets = np.diff(closes) / closes[:-1] if len(closes) >= 2 else np.array([0.0])
+
+    vol_20d = float(np.std(rets[-20:], ddof=1) * math.sqrt(252.0)) if len(rets) >= 20 else 0.16
+    ema12 = _ema_last(closes, 12)
+    ema26 = _ema_last(closes, 26)
+    ema_spread_pct = ((ema12 - ema26) / ema26 * 100.0) if ema26 > 0 else 0.0
+    rsi_14 = _compute_rsi_last(closes, 14)
+
+    win_hi = float(np.max(highs[-20:])) if len(highs) >= 20 else float(closes[-1])
+    win_lo = float(np.min(lows[-20:])) if len(lows) >= 20 else float(closes[-1])
+    range_pos_pct = ((float(closes[-1]) - win_lo) / (win_hi - win_lo) * 100.0) if (win_hi - win_lo) > 1e-6 else 50.0
+
+    autocorr_1d = 0.0
+    if len(rets) >= 25:
+        r0 = rets[-25:-1]
+        r1 = rets[-24:]
+        if float(np.std(r0)) > 1e-9 and float(np.std(r1)) > 1e-9:
+            autocorr_1d = float(np.corrcoef(r0, r1)[0, 1])
+
+    is_trending = abs(ema_spread_pct) >= 0.8 or autocorr_1d > 0.05
+    is_high_vol = vol_20d >= 0.22
+    if is_high_vol and (range_pos_pct >= 80 or range_pos_pct <= 20):
+        behavior_label = "Breakout / Volatile"
+    elif is_trending:
+        behavior_label = "Trending"
+    else:
+        behavior_label = "Mean-Reverting"
+
+    vol_pct = round(vol_20d * 100.0, 1)
+    stop_loss_pct = round(max(1.5, min(6.0, vol_pct / 5.5)), 1)
+    max_pos_pct = round(max(6.0, min(18.0, 220.0 / max(vol_pct, 10.0))), 1)
+    regime_key = regime_info["regime"]
+    sym = iid.split(":", 1)[1] if ":" in iid else iid
+
+    recs: list[dict[str, Any]] = []
+    for meta in _STRATEGY_META:
+        sk = meta["strategy_key"]
+        score = 52
+
+        if sk == "ema_crossover":
+            if regime_key == "LOW_VOL_TREND":
+                score += 24
+            elif regime_key == "HIGH_VOL_TREND":
+                score += 12
+            elif regime_key == "MEAN_REVERTING_RANGE":
+                score -= 10
+            if abs(ema_spread_pct) >= 0.9:
+                score += 14
+            if autocorr_1d > 0.03:
+                score += 8
+            if vol_pct > 28:
+                score -= 6
+            why = (
+                f"{sym} shows an EMA(12/26) spread of {ema_spread_pct:+.2f}% with {vol_pct:.1f}% annualized "
+                f"20D volatility under {regime_info['label']}. Moving-average crossovers stay aligned with "
+                "sustained multi-week swings while filtering intraday noise."
+            )
+            works = "Clean directional uptrends/downtrends with steady volume and contained pullbacks."
+            fails = "Sideways, choppy range-bound sessions where repeated false crossovers cause whipsaw losses."
+            sl_mult = 1.0
+
+        elif sk == "macd_momentum":
+            if regime_key in {"LOW_VOL_TREND", "HIGH_VOL_TREND"}:
+                score += 20
+            else:
+                score -= 6
+            if abs(ema_spread_pct) >= 0.7:
+                score += 12
+            if 48 <= rsi_14 <= 68:
+                score += 10
+            if autocorr_1d > 0.02:
+                score += 6
+            why = (
+                f"MACD combines trend direction and acceleration ({ema_spread_pct:+.2f}% EMA spread, "
+                f"RSI(14) at {rsi_14:.0f}). On {sym}, it helps confirm momentum continuation before entering "
+                "and trims lagging entries early when momentum rolls over."
+            )
+            works = "Momentum expansions, post-earnings drift, and institutional accumulation phases."
+            fails = "Sudden V-shaped reversals and flat consolidation bands where histogram flips frequently."
+            sl_mult = 1.1
+
+        elif sk == "donchian_breakout":
+            if regime_key == "HIGH_VOL_TREND":
+                score += 24
+            elif regime_key == "LOW_VOL_TREND":
+                score += 12
+            elif regime_key == "RISK_OFF_DRAWDOWN":
+                score -= 8
+            if range_pos_pct >= 75 or range_pos_pct <= 25:
+                score += 16
+            if vol_pct >= 18:
+                score += 8
+            why = (
+                f"{sym} is currently sitting at {range_pos_pct:.0f}% of its 20-day High–Low channel with "
+                f"{vol_pct:.1f}% volatility. Donchian breakouts mechanically capture expansion legs when price "
+                "clears recent resistance or support without guessing tops."
+            )
+            works = "Volatility breakouts after tight bases, sector rotation surges, and macro trend shocks."
+            fails = "Fakeouts at range boundaries in low-volume sessions that immediately snap back inside."
+            sl_mult = 1.25
+
+        elif sk == "rsi_mean_reversion":
+            if regime_key == "MEAN_REVERTING_RANGE":
+                score += 24
+            elif regime_key == "RISK_OFF_DRAWDOWN":
+                score += 14
+            elif regime_key == "LOW_VOL_TREND":
+                score -= 8
+            if rsi_14 <= 38 or rsi_14 >= 65:
+                score += 18
+            if autocorr_1d < -0.02:
+                score += 10
+            why = (
+                f"{sym}'s RSI(14) is {rsi_14:.0f} (behavior: {behavior_label}, lag-1 autocorr "
+                f"{autocorr_1d:+.2f}). Mean-reversion fades stretched short-term dips/spikes back toward fair value "
+                "rather than chasing extended moves."
+            )
+            works = "Liquid large-cap NIFTY stocks oscillating inside established support/resistance channels."
+            fails = "Strong breakouts or structural 'falling knife' selloffs where oversold stays oversold."
+            sl_mult = 0.85
+
+        else:  # bollinger_reversal
+            if regime_key == "MEAN_REVERTING_RANGE":
+                score += 22
+            elif regime_key == "RISK_OFF_DRAWDOWN":
+                score += 10
+            elif regime_key == "HIGH_VOL_TREND":
+                score -= 10
+            if range_pos_pct <= 22 or range_pos_pct >= 78:
+                score += 14
+            if 12 <= vol_pct <= 26:
+                score += 8
+            if autocorr_1d < 0:
+                score += 8
+            why = (
+                f"With {sym} at {range_pos_pct:.0f}% of its 20-day band and {vol_pct:.1f}% volatility, "
+                "Bollinger Band Reversal (20, 2σ) adapts dynamically to volatility width—buying stretched "
+                "lower-band closes and taking profits back at the 20-day mean."
+            )
+            works = "Stable volatility bands, range-bound blue-chips, and mean-reverting banking/FMCG peers."
+            fails = "'Walking the band' during persistent macro trends where outer-band touches keep extending."
+            sl_mult = 0.9
+
+        fit_score = int(max(25, min(96, round(score))))
+        fit_label = (
+            "BEST FIT"
+            if fit_score >= 78
+            else "STRONG FIT"
+            if fit_score >= 65
+            else "MODERATE"
+            if fit_score >= 50
+            else "CAUTION"
+        )
+        recs.append(
+            {
+                **meta,
+                "fit_score": fit_score,
+                "fit_label": fit_label,
+                "why_this_strategy": why,
+                "when_it_works": works,
+                "when_it_fails": fails,
+                "suggested_risk_controls": {
+                    "stop_loss_pct": round(max(1.5, min(6.5, stop_loss_pct * sl_mult)), 1),
+                    "max_position_pct": max_pos_pct,
+                    "ideal_timeframe": meta["ideal_timeframe"],
+                },
+            }
+        )
+
+    recs.sort(key=lambda r: r["fit_score"], reverse=True)
+    for idx, r in enumerate(recs, start=1):
+        r["rank"] = idx
+
+    return {
+        "instrument_id": iid,
+        "provider_id": used_provider,
+        "data_source_type": data_source_type,
+        "regime": {
+            "code": regime_info["regime"],
+            "label": regime_info["label"],
+            "confidence": regime_info["confidence"],
+            "summary": regime_info["summary"],
+        },
+        "diagnostics": {
+            "vol_20d_pct": vol_pct,
+            "ema_spread_pct": round(ema_spread_pct, 2),
+            "rsi_14": round(rsi_14, 1),
+            "range_position_pct": round(range_pos_pct, 1),
+            "autocorr_1d": round(autocorr_1d, 3),
+            "behavior_label": behavior_label,
+        },
+        "top_pick": recs[0],
+        "recommendations": recs,
+        "disclaimer": (
+            "Deterministic regime-based research guidance — always backtest with NSE/BSE costs & "
+            "out-of-sample validation before paper or live deployment."
+        ),
     }

@@ -1193,6 +1193,13 @@ export const quantEdgeApi = {
     request<MarketRegimeResponse>(
       `/intelligence/market-regime?provider_id=${encodeURIComponent(providerId)}`,
     ),
+  getStrategyRecommendations: (
+    instrumentId = "NSE:RELIANCE",
+    providerId = "quantedge_sample",
+  ) =>
+    request<StrategyRecommendationResponse>(
+      `/intelligence/recommend-strategies?instrument_id=${encodeURIComponent(instrumentId)}&provider_id=${encodeURIComponent(providerId)}`,
+    ),
   getStrategyHealth: (providerId = "quantedge_sample") =>
     request<StrategyHealthResponse>(
       `/intelligence/strategy-health?provider_id=${encodeURIComponent(providerId)}`,
@@ -1388,6 +1395,47 @@ export interface StrategyHealthItem {
   total_return: number | null;
   alerts: string[];
   recommendation: string;
+}
+
+export interface StrategyRecommendationItem {
+  rank: number;
+  strategy_id: string;
+  strategy_key: string;
+  strategy_name: string;
+  family: string;
+  fit_score: number;
+  fit_label: "BEST FIT" | "STRONG FIT" | "MODERATE" | "CAUTION";
+  why_this_strategy: string;
+  when_it_works: string;
+  when_it_fails: string;
+  suggested_risk_controls: {
+    stop_loss_pct: number;
+    max_position_pct: number;
+    ideal_timeframe: string;
+  };
+}
+
+export interface StrategyRecommendationResponse {
+  instrument_id: string;
+  provider_id: string;
+  data_source_type: string;
+  regime: {
+    code: string;
+    label: string;
+    confidence: number;
+    summary: string;
+  };
+  diagnostics: {
+    vol_20d_pct: number;
+    ema_spread_pct: number;
+    rsi_14: number;
+    range_position_pct: number;
+    autocorr_1d: number;
+    behavior_label: string;
+  };
+  top_pick: StrategyRecommendationItem;
+  recommendations: StrategyRecommendationItem[];
+  disclaimer: string;
 }
 
 export interface StrategyHealthResponse {

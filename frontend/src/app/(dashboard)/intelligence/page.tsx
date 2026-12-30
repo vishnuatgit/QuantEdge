@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { StrategyAdvisorCard } from "@/components/intelligence/strategy-advisor-card";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -40,12 +41,23 @@ type ScreenerPreset =
   | "unusual_activity";
 
 const QUICK_PROMPTS = [
+  "Which strategy should I use right now and why?",
   "Why did NIFTY 50 move today?",
   "Which stocks have unusual volume or pre-open activity?",
   "What is the current market regime?",
   "Which strategies are healthy or degraded?",
   "How is my ₹10L portfolio risk and drawdown?",
   "Show stocks near 52-week highs and lows.",
+];
+
+const ADVISOR_SYMBOLS = [
+  "NSE:RELIANCE",
+  "NSE:HDFCBANK",
+  "NSE:ICICIBANK",
+  "NSE:INFY",
+  "NSE:TCS",
+  "NSE:SBIN",
+  "NSE:BHARTIARTL",
 ];
 
 export default function QuantIntelligencePage() {
@@ -56,6 +68,7 @@ export default function QuantIntelligencePage() {
   const [preset, setPreset] = React.useState<ScreenerPreset>("all");
   const [search, setSearch] = React.useState("");
   const [refreshing, setRefreshing] = React.useState(false);
+  const [advisorSymbol, setAdvisorSymbol] = React.useState("NSE:RELIANCE");
 
   const [question, setQuestion] = React.useState("");
   const [asking, setAsking] = React.useState(false);
@@ -266,6 +279,30 @@ export default function QuantIntelligencePage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Explainable Strategy Advisor */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="eyebrow">Pick Instrument for Strategy Advice</span>
+          <div className="flex flex-wrap gap-1">
+            {ADVISOR_SYMBOLS.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => setAdvisorSymbol(sym)}
+                className={
+                  advisorSymbol === sym
+                    ? "rounded border border-primary bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary"
+                    : "rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                }
+              >
+                {sym.replace("NSE:", "")}
+              </button>
+            ))}
+          </div>
+        </div>
+        <StrategyAdvisorCard instrumentId={advisorSymbol} />
+      </div>
 
       {/* Market Regime Detector + Strategy Health Monitor */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

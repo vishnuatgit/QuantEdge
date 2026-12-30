@@ -58,8 +58,12 @@ test("flagship flows: ticker, quick trade, shortcuts, demo suite, stress test, a
   await page.getByRole("button", { name: "+6% Rally" }).click();
   await expect(page.getByText(/Projected Equity/i)).toBeVisible({ timeout: 15_000 });
 
-  // 6. Backtesting: Strategy Comparison Arena + Yahoo Live-Delayed preset visible
+  // 6. Backtesting: Strategy Advisor + Strategy Comparison Arena + Yahoo Live-Delayed preset visible
   await page.goto("/backtesting", { waitUntil: "domcontentloaded" });
+  await expect(
+    page.getByText(/Strategy Advisor · Why This Strategy/i)
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/When It Fails \/ Watch Out/i)).toBeVisible({ timeout: 10_000 });
   await expect(
     page.getByRole("button", { name: /Yahoo Live-Delayed/i })
   ).toBeVisible({ timeout: 15_000 });

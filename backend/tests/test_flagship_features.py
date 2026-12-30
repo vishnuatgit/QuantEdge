@@ -198,3 +198,29 @@ def test_websocket_streams_initial_market_ticker(flagship_client: TestClient):
         ws.send_text("ping")
         pong = ws.receive_json()
         assert pong["type"] == "pong"
+
+
+def test_strategy_recommendations_explainability(flagship_client: TestClient):
+    res = flagship_client.get(
+        "/api/v1/intelligence/recommend-strategies?instrument_id=NSE:RELIANCE&provider_id=quantedge_sample"
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    recs = data["recommendations"]
+    assert len(recs) == 5
+    for i in range(len(recs) - 1):
+        assert recs[i]["fit_score"] >= recs[i + 1]["fit_score"]
+    top = data["top_pick"]
+    assert len(top["why_this_strategy"]) > 20
+    assert len(top["when_it_works"]) > 10
+    assert len(top["when_it_fails"]) > 10
+    assert top["suggested_risk_controls"]["stop_loss_pct"] >= 1.5
+    assert "vol_20d_pct" in data["diagnostics"]
+
+    qa = flagship_client.post(
+        "/api/v1/intelligence/ask",
+        json={"question": "Which strategy should I use right now and why?"},
+    )
+    assert qa.status_code == 200
+    assert qa.json()["intent"] == "strategy_recommendation"
+    assert "Why:" in qa.json()["answer"]

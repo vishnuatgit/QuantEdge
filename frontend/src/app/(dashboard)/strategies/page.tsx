@@ -7,6 +7,7 @@ import { FlaskConical, Play, Plus, RefreshCw, ShieldCheck, Pause, Trash2 } from 
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { StrategyAdvisorCard } from "@/components/intelligence/strategy-advisor-card";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
@@ -326,6 +327,8 @@ export default function StrategyLibraryPage() {
         <MetricCard label="Approved Ready" value={String(approvedCount)} sublabel="Ready for deployment" />
         <MetricCard label="Avg Backtested Sharpe" value={backtested.length ? formatRatio(avgSharpe) : "—"} sublabel={`${backtested.length} backtested`} />
       </div>
+
+      <StrategyAdvisorCard instrumentId="NSE:RELIANCE" compact />
 
       <FilterBar
         search={search}

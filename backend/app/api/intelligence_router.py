@@ -17,6 +17,7 @@ from app.intelligence.engine import (
     compute_market_regime,
     compute_quant_screener,
     compute_strategy_health,
+    recommend_strategies_for_instrument,
 )
 from app.models.entities import PaperPositionModel
 from app.risk.portfolio_optimizer import DEFAULT_UNIVERSE, optimize_portfolio_allocation
@@ -73,6 +74,19 @@ def ask_quant_assistant(
     db: Session = Depends(get_db),
 ):
     return answer_quant_question(db, ctx.workspace_id, payload.question)
+
+
+@intelligence_router.get("/intelligence/recommend-strategies")
+def get_strategy_recommendations(
+    instrument_id: str = Query(default="NSE:RELIANCE"),
+    provider_id: str = Query(default="quantedge_sample"),
+    _ctx: AuthContext = Depends(require_permission("market_data:read")),
+    db: Session = Depends(get_db),
+):
+    """Rank & explain why each core strategy fits this instrument and current market regime."""
+    return recommend_strategies_for_instrument(
+        db=db, instrument_id=instrument_id, provider_id=provider_id
+    )
 
 
 @intelligence_router.post("/portfolio/optimize")
