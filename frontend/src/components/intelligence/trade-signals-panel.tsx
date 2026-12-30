@@ -84,6 +84,8 @@ export function TradeSignalsPanel({
               variant="outline"
               size="sm"
               className="h-7 px-2 text-[11px]"
+              aria-label="Refresh trade signals"
+              title="Refresh trade signals"
               disabled={refreshing}
               onClick={() => void loadSignals()}
             >

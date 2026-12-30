@@ -79,7 +79,9 @@ export function MarketTickerTape() {
 
   React.useEffect(() => {
     let closed = false;
+    let receivedWsTicker = false;
     let ws: WebSocket | null = null;
+    let fallbackTimer: number | undefined;
 
     if (typeof window !== "undefined") {
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -103,6 +105,11 @@ export function MarketTickerTape() {
               data?: { quotes?: TickerQuote[] };
             };
             if (msg.type === "market.ticker" && Array.isArray(msg.data?.quotes)) {
+              receivedWsTicker = true;
+              if (fallbackTimer !== undefined) {
+                window.clearTimeout(fallbackTimer);
+                fallbackTimer = undefined;
+              }
               setQuotes(msg.data.quotes);
             }
           } catch {
@@ -112,7 +119,7 @@ export function MarketTickerTape() {
         ws.onerror = () => {
           if (!closed) {
             setWsConnected(false);
-            void loadHttpFallback();
+            if (!receivedWsTicker) void loadHttpFallback();
           }
         };
         ws.onclose = () => {
@@ -123,13 +130,13 @@ export function MarketTickerTape() {
       }
     }
 
-    const fallbackTimer = window.setTimeout(() => {
-      if (!closed) void loadHttpFallback();
+    fallbackTimer = window.setTimeout(() => {
+      if (!closed && !receivedWsTicker) void loadHttpFallback();
     }, 900);
 
     return () => {
       closed = true;
-      window.clearTimeout(fallbackTimer);
+      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
       if (ws) ws.close();
     };
   }, [activeWorkspace.id, loadHttpFallback]);
