@@ -89,7 +89,7 @@ def _release_redis_lock(redis_url: str, key: str, owner: str) -> None:
 
 def run_paper_worker_cycle(
     db: Session,
-    provider_id: str = "quantedge_sample",
+    provider_id: str = "nse_market_watch",
     enforce_market_hours: bool = False,
     lock_backend: str = "local",
 ) -> dict:
@@ -167,7 +167,7 @@ class PaperTradingBackgroundWorker:
         self.running: bool = False
         self.paused: bool = False
         self.interval_seconds: int = 30
-        self.provider_id: str = "quantedge_sample"
+        self.provider_id: str = "nse_market_watch"
         self.cycles_completed: int = 0
         self.last_cycle_at: str | None = None
         self.last_cycle_duration_ms: float | None = None

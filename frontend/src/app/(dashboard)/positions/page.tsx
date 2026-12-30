@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { MetricCard } from "@/components/shared/metric-card";
-import { EmptyState } from "@/components/shared/states";
+import { EmptyState, LoadingState } from "@/components/shared/states";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PositionsTable } from "@/components/tables/positions-table";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ export default function PositionsPage() {
   const [search, setSearch] = React.useState("");
   const [strategyFilter, setStrategyFilter] = React.useState("all");
   const [seeding, setSeeding] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
 
   const loadData = React.useCallback(async () => {
     try {
@@ -45,6 +46,8 @@ export default function PositionsPage() {
       setOffline(false);
     } catch {
       setOffline(true);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -59,6 +62,9 @@ export default function PositionsPage() {
       })
       .catch(() => {
         if (active) setOffline(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -209,7 +215,9 @@ export default function PositionsPage() {
         </Select>
       </FilterBar>
 
-      {positions.length === 0 ? (
+      {loading ? (
+        <LoadingState rows={4} />
+      ) : positions.length === 0 ? (
         <EmptyState
           title="No open positions in this workspace"
           description="Load 3 sample NSE paper trades right now or route custom orders in Execution Center."

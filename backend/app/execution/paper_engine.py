@@ -393,7 +393,13 @@ def match_open_orders_and_revalue(
     def _quote_for(instrument_id: str) -> tuple[Decimal, str]:
         if instrument_id in overrides:
             return Decimal(str(overrides[instrument_id])).quantize(Decimal("0.05")), "SIMULATED"
-        base_price, src = _get_reference_price(db, instrument_id, provider_id=provider_id)
+        try:
+            base_price, src = _get_reference_price(db, instrument_id, provider_id=provider_id)
+        except Exception:
+            if provider_id == "nse_market_watch":
+                base_price, src = _get_reference_price(db, instrument_id, provider_id="quantedge_sample")
+            else:
+                raise
         if shock_bps != 0.0:
             base_price = (base_price * shock_mult).quantize(Decimal("0.05"))
         return base_price, src
