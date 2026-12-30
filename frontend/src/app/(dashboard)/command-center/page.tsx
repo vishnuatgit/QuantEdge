@@ -47,9 +47,9 @@ import { cn } from "@/lib/utils";
 
 const INDIAN_BENCHMARKS = [
   { id: "NSE:NIFTY50", fallbackKey: "NIFTY50" },
-  { id: "NSE:BANKNIFTY", fallbackKey: "BANKNIFTY" },
+  { id: "NSE:NIFTYBANK", fallbackKey: "BANKNIFTY" },
   { id: "BSE:SENSEX", fallbackKey: "SENSEX" },
-  { id: "NSE:INDIAVIX", fallbackKey: "INDIAVIX" },
+  { id: "NSE:NIFTYIT", fallbackKey: "INFY" },
   { id: "NSE:RELIANCE", fallbackKey: "RELIANCE" },
   { id: "NSE:HDFCBANK", fallbackKey: "HDFCBANK" },
 ];
@@ -870,7 +870,8 @@ export default function CommandCenterPage() {
                   if (!inst && !live) return null;
                   const price = live?.last_price ?? inst?.price ?? 0;
                   const changePct = live?.change_pct ?? inst?.changePct ?? 0;
-                  const display = inst?.displaySymbol ?? toBareSymbol(id);
+                  const display =
+                    id === "NSE:NIFTYIT" ? "NIFTY IT" : id === "NSE:NIFTYBANK" ? "NIFTY BANK" : (inst?.displaySymbol ?? toBareSymbol(id));
                   const exchange = id.split(":")[0] ?? inst?.exchange ?? "NSE";
                   return (
                     <Link
