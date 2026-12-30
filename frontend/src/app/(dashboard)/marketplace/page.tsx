@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { ActionClarityBar } from "@/components/shared/action-clarity";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -141,6 +142,16 @@ export default function StrategyMarketplacePage() {
             dot
           />
         }
+      />
+
+      <ActionClarityBar
+        dataLabel="All Templates Interactive · Zero Code Needed"
+        dataTone="positive"
+        items={[
+          { action: "Clone to Library", outcome: "Copies template into /strategies to customize or deploy" },
+          { action: "Backtest", outcome: "Opens Backtesting Studio pre-loaded with this strategy & runs it" },
+          { action: "Payoff & Greeks", outcome: "Opens interactive Black-Scholes expiry payoff & Greeks simulator" },
+        ]}
       />
 
       <div className="overflow-x-auto pb-1">

@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowUpRight, Calendar, Database, Download, ExternalLink
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { ActionClarityBar } from "@/components/shared/action-clarity";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -205,6 +206,15 @@ export default function DataSourcesPage() {
           </p>
         </div>
       )}
+
+      <ActionClarityBar
+        dataLabel="19,770 Kaggle NSE Bars + 6 NSE Pulse CSVs Pre-Loaded"
+        dataTone="positive"
+        items={[
+          { action: "Upload OHLCV CSV", outcome: "Validates OHLC bounds and makes candles immediately usable in Markets & Backtesting" },
+          { action: "Upload NSE Pulse CSV", outcome: "Refreshes NIFTY 50, Pre-Open, Gainers/Losers & Screener platform-wide" },
+        ]}
+      />
 
       {/* IST Market Session & Official NSE/BSE Holiday Calendar */}
       {calendar && session && (

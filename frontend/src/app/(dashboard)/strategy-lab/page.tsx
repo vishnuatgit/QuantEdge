@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -526,16 +527,29 @@ export default function StrategyLabPage() {
         badge={<StatusBadge label="Backend-Persisted Visual Builder" tone="brand" dot />}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={resetBuilder}>
-              <RotateCcw className="size-3.5" />
-              Reset
-            </Button>
-            <Button size="sm" onClick={form.handleSubmit(onSubmit)}>
-              <Save className="size-3.5" />
-              Save to Library
-            </Button>
+            <ActionHint tip="Restores the default RSI mean-reversion rule template in the editor (does not delete saved strategies).">
+              <Button variant="outline" size="sm" onClick={resetBuilder}>
+                <RotateCcw className="size-3.5" />
+                Reset
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Persists this rule set to your workspace Strategy Library (/strategies) so you can backtest or paper-deploy it.">
+              <Button size="sm" onClick={form.handleSubmit(onSubmit)}>
+                <Save className="size-3.5" />
+                Save to Library
+              </Button>
+            </ActionHint>
           </>
         }
+      />
+
+      <ActionClarityBar
+        dataLabel="Visual No-Code Builder · Workspace-Persisted"
+        dataTone="brand"
+        items={[
+          { action: "Add / Edit Rule", outcome: "Updates entry/exit logic and plain-English preview live" },
+          { action: "Save to Library", outcome: "Persists to /strategies ready for Backtesting & Paper Deployment" },
+        ]}
       />
 
       {/* Guided 5-Step Progress Indicator */}

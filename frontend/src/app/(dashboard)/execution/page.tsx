@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -511,18 +512,24 @@ export default function ExecutionCenterPage() {
         }
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={busy || offline}>
-              <Sparkles className="size-3.5" />
-              Load Sample Trades
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setResetOpen(true)} disabled={busy || offline}>
-              <RotateCcw className="size-3.5" />
-              Reset ₹10L
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => void handleMatchOrders()} disabled={busy || offline}>
-              <Activity className="size-3.5" />
-              Match Open Orders
-            </Button>
+            <ActionHint tip="Populates 3 virtual NSE paper trades (RELIANCE & HDFCBANK) at live NSE CSV prices. Zero real money.">
+              <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={busy || offline}>
+                <Sparkles className="size-3.5" />
+                Load Sample Trades
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Wipes all simulated orders, positions & ledger entries and resets cash back to ₹10,00,000.00 INR.">
+              <Button variant="outline" size="sm" onClick={() => setResetOpen(true)} disabled={busy || offline}>
+                <RotateCcw className="size-3.5" />
+                Reset ₹10L
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Checks working Limit/Stop/Stop-Limit paper orders against the latest selected quote feed and fills triggered orders.">
+              <Button variant="outline" size="sm" onClick={() => void handleMatchOrders()} disabled={busy || offline}>
+                <Activity className="size-3.5" />
+                Match Open Orders
+              </Button>
+            </ActionHint>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
               <RefreshCw className="size-3.5" />
               Reconcile
@@ -655,6 +662,17 @@ export default function ExecutionCenterPage() {
           </p>
         </div>
       )}
+
+      <ActionClarityBar
+        dataLabel="Virtual ₹10,00,000 Paper Account · NSE CSV Quotes"
+        dataTone="warning"
+        items={[
+          { action: "Submit Order", outcome: "Pre-trade risk check, virtual fill + NSE taxes, updates Positions & Portfolio" },
+          { action: "TWAP / VWAP / Iceberg", outcome: "Splits order into timed child slices and fills them sequentially" },
+          { action: "Set SL / Exit", outcome: "Pre-fills a protective -2% stop-loss or closes the position" },
+          { action: "Kill Switch / Reset", outcome: "Blocks all new paper orders immediately, or restores ₹10,00,000 clean" },
+        ]}
+      />
 
       {/* ₹10 Lakh Account KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">

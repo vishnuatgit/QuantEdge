@@ -6,6 +6,7 @@ import { ArrowUpRight, Play, ShieldAlert, Sliders } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,26 +59,41 @@ export default function ParameterOptimizerPage() {
         badge={<StatusBadge label="Anti-Overfitting Ranked" tone="brand" dot />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link
-                href={`/backtesting?strategy=${encodeURIComponent(strategyKey)}&symbol=${encodeURIComponent(instrumentId)}`}
-              >
-                Backtest
-                <ArrowUpRight className="size-3.5" />
-              </Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
-                Paper Trade
-                <ArrowUpRight className="size-3.5" />
-              </Link>
-            </Button>
-            <Button size="sm" onClick={() => void runOpt()} disabled={running}>
-              <Play className="size-3.5" />
-              {running ? "Optimizing..." : "Run Walk-Forward Optimizer"}
-            </Button>
+            <ActionHint tip="Tests the selected strategy & NSE instrument in Backtesting Studio with full trade log and Monte Carlo.">
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  href={`/backtesting?strategy=${encodeURIComponent(strategyKey)}&symbol=${encodeURIComponent(instrumentId)}`}
+                >
+                  Backtest
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Opens Execution Center with this NSE instrument pre-filled on the virtual ₹10L order ticket.">
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
+                  Paper Trade
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Splits history 70% In-Sample / 30% Out-of-Sample and ranks parameter combos by robustness.">
+              <Button size="sm" onClick={() => void runOpt()} disabled={running}>
+                <Play className="size-3.5" />
+                {running ? "Optimizing..." : "Run Walk-Forward Optimizer"}
+              </Button>
+            </ActionHint>
           </div>
         }
+      />
+
+      <ActionClarityBar
+        dataLabel={providerId === "csv_imported" ? "Real NSE 2016–2021 (IMPORTED)" : "Sample Dataset (SIMULATED)"}
+        dataTone={providerId === "csv_imported" ? "positive" : "warning"}
+        items={[
+          { action: "Run Walk-Forward Optimizer", outcome: "Splits 70% In-Sample / 30% Out-of-Sample and flags overfitting" },
+          { action: "Backtest / Paper Trade", outcome: "Carries your selected strategy & instrument directly to testing or execution" },
+        ]}
       />
 
       <Card className="border-border bg-card">

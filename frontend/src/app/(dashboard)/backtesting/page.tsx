@@ -13,6 +13,7 @@ import { TradeDistributionChart } from "@/components/charts/trade-distribution-c
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { DateRangeSelector } from "@/components/shared/filter-bar";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { MetricCard } from "@/components/shared/metric-card";
 import { LoadingState } from "@/components/shared/states";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -258,26 +259,50 @@ function BacktestingContent() {
         }
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={loadAuthenticNsePreset}>
-              <Database className="size-3.5 text-positive" />
-              Use Real NSE Data (2016–2021)
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
-                Paper Trade
-                <ArrowUpRight className="size-3.5" />
-              </Link>
-            </Button>
-            <Button variant="outline" size="sm" onClick={exportTrades} disabled={!result}>
-              <Download className="size-3.5" />
-              Export CSV
-            </Button>
-            <Button size="sm" onClick={() => void executeBacktest()} disabled={running}>
-              <Play className="size-3.5" />
-              {running ? "Computing..." : "Run Backtest"}
-            </Button>
+            <ActionHint tip="Switches to 2016–2021 Kaggle NSE split-adjusted daily bars (IMPORTED). Click Run Backtest after switching.">
+              <Button variant="outline" size="sm" onClick={loadAuthenticNsePreset}>
+                <Database className="size-3.5 text-positive" />
+                Use Real NSE Data (2016–2021)
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Opens Execution Center with this exact instrument pre-selected on the virtual ₹10L paper ticket.">
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
+                  Paper Trade
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Downloads every simulated trade (entry, exit, slippage, NSE taxes, net P&L) as a CSV file.">
+              <Button variant="outline" size="sm" onClick={exportTrades} disabled={!result}>
+                <Download className="size-3.5" />
+                Export CSV
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Runs chronological next-bar-open backtest with brokerage/STT/GST, IS/OOS split & 300-run Monte Carlo.">
+              <Button size="sm" onClick={() => void executeBacktest()} disabled={running}>
+                <Play className="size-3.5" />
+                {running ? "Computing..." : "Run Backtest"}
+              </Button>
+            </ActionHint>
           </>
         }
+      />
+
+      <ActionClarityBar
+        dataLabel={
+          providerId === "csv_imported"
+            ? "Real NSE 2016–2021 (IMPORTED · 19,770 bars)"
+            : providerId === "eod_bhavcopy"
+              ? "Official EOD Bhavcopy (END_OF_DAY)"
+              : "Sample Dataset (SIMULATED)"
+        }
+        dataTone={providerId === "csv_imported" ? "positive" : providerId === "eod_bhavcopy" ? "info" : "warning"}
+        items={[
+          { action: "Auto-Fill Preset", outcome: "Pre-fills strategy, NSE stock & dates" },
+          { action: "Run Backtest", outcome: "Next-bar-open fills + NSE taxes, IS/OOS & Monte Carlo, saved to Experiments" },
+          { action: "Paper Trade", outcome: "Opens Execution Center pre-filled with this symbol" },
+        ]}
       />
 
       {errorMsg && (

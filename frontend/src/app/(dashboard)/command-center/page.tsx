@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { NseMarketPulseSummaryCard } from "@/components/dashboard/nse-market-pulse";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -289,29 +290,49 @@ export default function CommandCenterPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/execution">
-                <Layers className="size-3.5" />
-                Paper Account
-              </Link>
-            </Button>
-            <Button size="sm" asChild>
-              <Link href={experienceMode === "developer" ? "/python-workspace" : "/backtesting"}>
-                {experienceMode === "developer" ? (
-                  <>
-                    <Code2 className="size-3.5" />
-                    Python Workspace
-                  </>
-                ) : (
-                  <>
-                    <FlaskConical className="size-3.5" />
-                    Run Backtest
-                  </>
-                )}
-              </Link>
-            </Button>
+            <ActionHint tip="Opens your virtual ₹10,00,000 paper trading terminal (place orders, TWAP/VWAP, reset, or kill switch).">
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/execution">
+                  <Layers className="size-3.5" />
+                  Paper Account
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint
+              tip={
+                experienceMode === "developer"
+                  ? "Opens the AST-validated Python Strategy SDK editor and sandboxed backtester."
+                  : "Opens Backtesting Studio to test rules on real 2016–2021 NSE data with statutory costs & Monte Carlo."
+              }
+            >
+              <Button size="sm" asChild>
+                <Link href={experienceMode === "developer" ? "/python-workspace" : "/backtesting"}>
+                  {experienceMode === "developer" ? (
+                    <>
+                      <Code2 className="size-3.5" />
+                      Python Workspace
+                    </>
+                  ) : (
+                    <>
+                      <FlaskConical className="size-3.5" />
+                      Run Backtest
+                    </>
+                  )}
+                </Link>
+              </Button>
+            </ActionHint>
           </div>
         </div>
+
+        <ActionClarityBar
+          dataLabel="Live ₹10L Paper Ledger + NSE CSV Snapshot"
+          dataTone="positive"
+          items={[
+            { action: "Switch Mode", outcome: "Changes UI complexity while sharing the same ₹10L account & strategies" },
+            { action: "Click KPI / Stock", outcome: "Jumps directly to Portfolio, Chart, or Paper Order ticket" },
+            { action: "Load 3 Sample Trades", outcome: "Seeds virtual NSE trades (RELIANCE & HDFCBANK) at NSE CSV prices" },
+          ]}
+        />
 
         {/* 3 Distinct Experience Mode Selector Cards */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { MetricCard } from "@/components/shared/metric-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -165,24 +166,40 @@ export default function OptionsTerminalPage() {
         badge={<StatusBadge label="ANALYTICAL_BLACK_SCHOLES" tone="warning" dot />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/markets?symbol=${encodeURIComponent(symbol)}`}>
-                Spot Chart
-                <ArrowUpRight className="size-3.5" />
-              </Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/execution?symbol=${encodeURIComponent(symbol)}`}>
-                Paper Trade
-                <ArrowUpRight className="size-3.5" />
-              </Link>
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => void loadChain()} disabled={loading}>
-              <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
-              Refresh Chain
-            </Button>
+            <ActionHint tip="Opens the candlestick chart for this underlying instrument in Markets.">
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/markets?symbol=${encodeURIComponent(symbol)}`}>
+                  Spot Chart
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Opens Execution Center pre-filled with this underlying symbol.">
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/execution?symbol=${encodeURIComponent(symbol)}`}>
+                  Paper Trade
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </Button>
+            </ActionHint>
+            <ActionHint tip="Recomputes strike-wise theoretical option premiums, PCR, Max Pain & ATM Straddle using current IV & expiry.">
+              <Button variant="outline" size="sm" onClick={() => void loadChain()} disabled={loading}>
+                <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
+                Refresh Chain
+              </Button>
+            </ActionHint>
           </div>
         }
+      />
+
+      <ActionClarityBar
+        dataLabel="Black-Scholes Analytical · Live NSE CSV Spot"
+        dataTone="warning"
+        items={[
+          { action: "Option Chain", outcome: "Strike-wise theoretical chain anchored to live NSE CSV spot price" },
+          { action: "Payoff Lab", outcome: "Simulates multi-leg expiry P&L, breakevens, margin & net Greeks" },
+          { action: "Greeks & IV Solver", outcome: "Computes Delta/Gamma/Theta/Vega/Rho or inverts market price to IV" },
+        ]}
       />
 
       {/* Top Controls */}
