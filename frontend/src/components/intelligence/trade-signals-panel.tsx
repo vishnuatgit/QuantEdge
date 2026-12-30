@@ -96,6 +96,26 @@ export function TradeSignalsPanel({
       </CardHeader>
 
       <CardContent className="space-y-3 text-xs">
+        <details className="rounded-md border border-border/70 bg-surface-2/35 px-3 py-2 text-[11px]">
+          <summary className="cursor-pointer font-medium text-foreground select-none">
+            New to trading? How to read these BUY / HOLD / SELL cards
+          </summary>
+          <ul className="mt-2 grid grid-cols-1 gap-1.5 border-t border-border/50 pt-2 text-muted-foreground sm:grid-cols-2">
+            <li>
+              <strong className="text-foreground">BUY / HOLD / SELL:</strong> Multi-indicator score (trend + momentum + stretch) for practice paper trading — not financial advice.
+            </li>
+            <li>
+              <strong className="text-foreground">LTP &amp; HELD:</strong> LTP is the latest price (₹). <span className="font-mono text-primary">HELD · qty</span> shows shares you currently own.
+            </li>
+            <li>
+              <strong className="text-foreground">Stop-Loss &amp; Target:</strong> Safety exit price to limit loss and goal price to book profit. <strong className="text-foreground">R:R</strong> is Reward ÷ Risk (e.g. 2:1).
+            </li>
+            <li>
+              <strong className="text-foreground">RSI (0–100) &amp; EMA:</strong> RSI under 35 = sharp dip (oversold); over 68 = stretched high (overbought). Positive EMA % = uptrend.
+            </li>
+          </ul>
+        </details>
+
         {/* Filter Pills */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-1.5">

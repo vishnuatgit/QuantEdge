@@ -149,32 +149,37 @@ export function StrategyAdvisorCard({
         </div>
 
         {/* Instrument Quantitative Diagnostics */}
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-surface-2/30 px-3 py-2 text-[11px] num">
-          <span className="text-subtle">
-            20D Vol: <strong className="text-foreground">{data.diagnostics.vol_20d_pct.toFixed(1)}%</strong>
-          </span>
-          <span className="text-border">•</span>
-          <span className="text-subtle">
-            EMA(12/26):{" "}
-            <strong className={data.diagnostics.ema_spread_pct >= 0 ? "text-positive" : "text-negative"}>
-              {data.diagnostics.ema_spread_pct >= 0 ? "+" : ""}
-              {data.diagnostics.ema_spread_pct.toFixed(2)}%
-            </strong>
-          </span>
-          <span className="text-border">•</span>
-          <span className="text-subtle">
-            RSI(14): <strong className="text-foreground">{data.diagnostics.rsi_14.toFixed(0)}</strong>
-          </span>
-          <span className="text-border">•</span>
-          <span className="text-subtle">
-            Channel Pos:{" "}
-            <strong className="text-foreground">{data.diagnostics.range_position_pct.toFixed(0)}%</strong>
-          </span>
-          <span className="text-border">•</span>
-          <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-            <Sparkles className="size-2.5" />
-            {data.diagnostics.behavior_label}
-          </span>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-surface-2/30 px-3 py-2 text-[11px] num">
+            <span className="text-subtle">
+              20D Vol: <strong className="text-foreground">{data.diagnostics.vol_20d_pct.toFixed(1)}%</strong>
+            </span>
+            <span className="text-border">•</span>
+            <span className="text-subtle">
+              EMA(12/26):{" "}
+              <strong className={data.diagnostics.ema_spread_pct >= 0 ? "text-positive" : "text-negative"}>
+                {data.diagnostics.ema_spread_pct >= 0 ? "+" : ""}
+                {data.diagnostics.ema_spread_pct.toFixed(2)}%
+              </strong>
+            </span>
+            <span className="text-border">•</span>
+            <span className="text-subtle">
+              RSI(14): <strong className="text-foreground">{data.diagnostics.rsi_14.toFixed(0)}</strong>
+            </span>
+            <span className="text-border">•</span>
+            <span className="text-subtle">
+              Channel Pos:{" "}
+              <strong className="text-foreground">{data.diagnostics.range_position_pct.toFixed(0)}%</strong>
+            </span>
+            <span className="text-border">•</span>
+            <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              <Sparkles className="size-2.5" />
+              {data.diagnostics.behavior_label}
+            </span>
+          </div>
+          <p className="px-1 text-[10px] text-subtle">
+            Quick read: <strong>Vol</strong> = yearly price swing size · <strong>EMA</strong> = trend direction (+ up, − down) · <strong>RSI</strong> = 0–100 stretch (&lt;35 dipped, &gt;68 high) · <strong>Channel Pos</strong> = spot between 20-day low (0%) and high (100%).
+          </p>
         </div>
 
         {/* 3-Column Explainability Breakdown */}

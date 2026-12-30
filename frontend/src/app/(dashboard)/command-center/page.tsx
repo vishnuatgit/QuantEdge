@@ -106,6 +106,7 @@ export default function CommandCenterPage() {
     strategies,
     experienceMode,
     setExperienceMode,
+    setGuideOpen,
     activeRoleId,
   } = useQuantEdge();
 
@@ -295,6 +296,14 @@ export default function CommandCenterPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setGuideOpen(true)}
+            >
+              <BookOpen className="size-3.5" />
+              What is What?
+            </Button>
             <ActionHint tip="Opens your virtual ₹10,00,000 paper trading terminal (place orders, TWAP/VWAP, reset, or kill switch).">
               <Button variant="outline" size="sm" asChild>
                 <Link href="/execution">
@@ -335,7 +344,7 @@ export default function CommandCenterPage() {
           items={[
             { action: "Switch Mode", outcome: "Changes UI complexity while sharing the same ₹10L account & strategies" },
             { action: "Click KPI / Stock", outcome: "Jumps directly to Portfolio, Chart, or Paper Order ticket" },
-            { action: "Load 3 Sample Trades", outcome: "Seeds virtual NSE trades (RELIANCE & HDFCBANK) at NSE CSV prices" },
+            { action: "Load Full Demo Suite", outcome: "Seeds 4 virtual NSE holdings, 4 journal reviews & 3 backtest experiments" },
           ]}
         />
 
@@ -425,17 +434,17 @@ export default function CommandCenterPage() {
             const steps = [
               {
                 id: "pulse",
-                title: "Check NSE Market Pulse & Breadth",
-                desc: "Inspect today's real 52W highs/lows, gainers & losers before trading.",
-                href: "/markets#nse-pulse",
+                title: "1. Check BUY / HOLD / SELL Signals",
+                desc: "Plain-English stock ideas with Stop-Loss (₹), Target (₹) and why.",
+                href: "/portfolio#trade-signals",
                 done: true,
-                badge: "Live Data",
+                badge: "Start Here",
                 tone: "info" as const,
               },
               {
                 id: "backtest",
-                title: "Run Your First Backtest",
-                desc: "Test a rule on past NSE data with brokerage & slippage included.",
+                title: "2. See Why a Strategy Fits & Backtest",
+                desc: "Read the Strategy Advisor ('Why This Strategy?') and test on real NSE data.",
                 href: "/backtesting",
                 done: experiments.length > 0,
                 badge: experiments.length > 0 ? "Done" : "Next Step",
@@ -443,8 +452,8 @@ export default function CommandCenterPage() {
               },
               {
                 id: "paper",
-                title: "Place a Risk-Checked Paper Trade",
-                desc: "Use the ₹10L order ticket with Risk-Based Position Sizing & SL-L.",
+                title: "3. Place a Risk-Free ₹10L Paper Order",
+                desc: "Practice buying/selling NSE stocks with virtual money — zero real loss risk.",
                 href: "/execution",
                 done: (account?.reconciliation.ledger_entries_count ?? 0) > 1,
                 badge: (account?.reconciliation.ledger_entries_count ?? 0) > 1 ? "Done" : "Pending",
@@ -455,9 +464,9 @@ export default function CommandCenterPage() {
               },
               {
                 id: "risk",
-                title: "Tune Risk Guardrails & Verify Security",
-                desc: "Pick a Beginner preset on /risk and verify your tamper-evident audit chain.",
-                href: "/risk",
+                title: "4. Stress-Test Your Portfolio Risk",
+                desc: "Click '-10% Black Swan' on Portfolio to see your exact rupee crash impact.",
+                href: "/portfolio",
                 secondaryHref: "/settings",
                 done: Boolean(account?.risk_limits),
                 badge: "Ready",

@@ -3,11 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, BookOpen, Compass, Lightbulb, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpen, Compass, HelpCircle, Lightbulb, Search, Sparkles } from "lucide-react";
 
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
@@ -17,7 +18,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  GLOSSARY_CATEGORIES,
+  GLOSSARY_TERMS,
+  type GlossaryCategory,
+} from "@/constants/glossary";
 import { getScreenGuide, PLATFORM_PLAYBOOKS } from "@/constants/screen-guides";
+import { cn } from "@/lib/utils";
 
 const MODE_LABELS: Record<"visual" | "hybrid" | "developer", string> = {
   visual: "Beginner Mode",
@@ -29,6 +36,24 @@ export function GuideDrawer() {
   const pathname = usePathname();
   const { guideOpen, setGuideOpen, experienceMode, setExperienceMode } = useQuantEdge();
   const guide = getScreenGuide(pathname);
+  const [glossaryQuery, setGlossaryQuery] = React.useState("");
+  const [glossaryCat, setGlossaryCat] = React.useState<GlossaryCategory | "ALL">("ALL");
+
+  const filteredTerms = React.useMemo(() => {
+    const q = glossaryQuery.trim().toLowerCase();
+    return GLOSSARY_TERMS.filter((t) => {
+      if (glossaryCat !== "ALL" && t.category !== glossaryCat) return false;
+      if (
+        q &&
+        !t.term.toLowerCase().includes(q) &&
+        !t.shortMeaning.toLowerCase().includes(q) &&
+        !t.example.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [glossaryQuery, glossaryCat]);
 
   return (
     <Sheet open={guideOpen} onOpenChange={setGuideOpen}>
@@ -50,12 +75,15 @@ export function GuideDrawer() {
 
         <Tabs defaultValue="page" className="flex min-h-0 flex-1 flex-col">
           <div className="border-b border-border/70 px-5 py-2.5">
-            <TabsList className="grid w-full grid-cols-2 bg-surface-2">
+            <TabsList className="grid w-full grid-cols-3 bg-surface-2">
               <TabsTrigger value="page" className="text-xs">
                 This Screen
               </TabsTrigger>
+              <TabsTrigger value="glossary" className="text-xs">
+                What is What
+              </TabsTrigger>
               <TabsTrigger value="playbook" className="text-xs">
-                Platform Playbook
+                Playbook
               </TabsTrigger>
             </TabsList>
           </div>
@@ -141,11 +169,101 @@ export function GuideDrawer() {
                 <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">
                   Ctrl/⌘+K
                 </kbd>{" "}
-                for quick search ·{" "}
+                search ·{" "}
                 <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">
-                  Ctrl/⌘+B
+                  Shift+T
                 </kbd>{" "}
-                to collapse sidebar.
+                quick trade ·{" "}
+                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">
+                  ?
+                </kbd>{" "}
+                all shortcuts.
+              </div>
+            </TabsContent>
+
+            <TabsContent value="glossary" className="m-0 space-y-4 p-5 text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <HelpCircle className="size-3.5 text-primary" />
+                  Plain-English Glossary ({GLOSSARY_TERMS.length} Terms)
+                </div>
+                <p className="leading-relaxed text-muted-foreground">
+                  New to algo trading? Search any label, ratio, or badge below to see what it
+                  actually means in plain English.
+                </p>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-subtle" />
+                  <Input
+                    aria-label="Search trading terms"
+                    value={glossaryQuery}
+                    onChange={(e) => setGlossaryQuery(e.target.value)}
+                    placeholder="Search RSI, Sharpe, Beta, Limit Order, LTP..."
+                    className="h-8 bg-surface-2 pl-8 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setGlossaryCat("ALL")}
+                    className={cn(
+                      "rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors",
+                      glossaryCat === "ALL"
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-surface text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    All ({GLOSSARY_TERMS.length})
+                  </button>
+                  {GLOSSARY_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setGlossaryCat(cat)}
+                      className={cn(
+                        "rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors",
+                        glossaryCat === cat
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-surface text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {filteredTerms.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-border bg-surface/40 px-3 py-5 text-center text-muted-foreground">
+                    No terms match &ldquo;{glossaryQuery}&rdquo;.
+                  </p>
+                ) : (
+                  filteredTerms.map((item) => (
+                    <div
+                      key={item.term}
+                      className="space-y-1.5 rounded-lg border border-border/70 bg-surface/60 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-foreground">{item.term}</span>
+                        <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[9px] font-medium text-subtle">
+                          {item.category}
+                        </span>
+                      </div>
+                      <p className="leading-relaxed text-foreground/90">{item.shortMeaning}</p>
+                      <p className="rounded bg-surface-2/60 px-2 py-1 text-[11px] leading-snug text-muted-foreground">
+                        <strong className="text-primary">Example:</strong> {item.example}
+                      </p>
+                      <Link
+                        href={item.whereToSee.href}
+                        onClick={() => setGuideOpen(false)}
+                        className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-medium text-primary hover:underline"
+                      >
+                        See in {item.whereToSee.label}
+                        <ArrowRight className="size-3" />
+                      </Link>
+                    </div>
+                  ))
+                )}
               </div>
             </TabsContent>
 

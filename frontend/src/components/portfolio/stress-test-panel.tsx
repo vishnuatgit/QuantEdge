@@ -189,7 +189,7 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
                   {result.implied_drawdown_pct.toFixed(2)}%
                 </div>
                 <div className="text-[10px] text-subtle">
-                  Limit: {result.risk_limits.max_drawdown_pct.toFixed(1)}% max DD
+                  Drop from equity · Limit {result.risk_limits.max_drawdown_pct.toFixed(1)}%
                 </div>
               </div>
               <div className="rounded-md border border-border/60 bg-surface-2/40 p-2.5">
@@ -198,7 +198,7 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
                   {result.cash_buffer_pct.toFixed(1)}%
                 </div>
                 <div className="text-[10px] text-subtle">
-                  {formatMoney(result.cash_buffer, { decimals: 0 })} unexposed
+                  {formatMoney(result.cash_buffer, { decimals: 0 })} safe from shock
                 </div>
               </div>
             </div>
@@ -232,7 +232,9 @@ export function StressTestPanel({ refreshToken, offline }: StressTestPanelProps)
                   <thead className="bg-surface-2 text-[10px] font-semibold text-subtle uppercase">
                     <tr>
                       <th className="px-3 py-2">Holding</th>
-                      <th className="px-3 py-2">Sector / β</th>
+                      <th className="px-3 py-2" title="Beta (β) measures how much a stock moves vs NIFTY 50 — e.g. β1.2 moves ~1.2× the index">
+                        Sector / β
+                      </th>
                       <th className="px-3 py-2 text-right">Shock %</th>
                       <th className="px-3 py-2 text-right">Shocked Price</th>
                       <th className="px-3 py-2 text-right">P&amp;L Impact (₹)</th>
