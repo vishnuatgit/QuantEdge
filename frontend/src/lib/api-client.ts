@@ -1146,7 +1146,7 @@ export const quantEdgeApi = {
   downloadPaperExecutionsCsv: () =>
     downloadTextFile("/paper/executions/export", "quantedge-trades.csv"),
   getPaperWorkerStatus: () => request<BackendPaperWorkerStatus>("/paper/worker/status"),
-  triggerPaperWorkerCycle: (providerId = "quantedge_sample") =>
+  triggerPaperWorkerCycle: (providerId = "nse_market_watch") =>
     request<{ cycle: BackendPaperWorkerCycle; worker: BackendPaperWorkerStatus }>(
       `/paper/worker/run-now?provider_id=${encodeURIComponent(providerId)}`,
       { method: "POST" },

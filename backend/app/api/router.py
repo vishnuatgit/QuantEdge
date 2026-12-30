@@ -1341,7 +1341,7 @@ def get_paper_worker_status(
 
 @router.post("/paper/worker/run-now")
 def trigger_paper_worker_now(
-    provider_id: str = Query(default="quantedge_sample"),
+    provider_id: str = Query(default="nse_market_watch"),
     ctx: AuthContext = Depends(require_permission("paper:deploy")),
     db: Session = Depends(get_db),
 ):
