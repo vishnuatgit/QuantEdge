@@ -200,7 +200,20 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
       credentials: "include",
       cache: "no-store",
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (r.status === 401) {
+          if (
+            active &&
+            !getApiAccessToken() &&
+            typeof window !== "undefined" &&
+            window.location.pathname !== "/login"
+          ) {
+            window.location.replace("/login");
+          }
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((data) => {
         if (!active || !data) return;
         // Prevent a stale unauthenticated response from clobbering an active JWT session
