@@ -1,19 +1,16 @@
-# Full-Stack Render.com Blueprint for QuantEdge
-# Services: PostgreSQL (quantedge-db) + FastAPI Backend (quantedge-backend) + Next.js Frontend (quantedge-frontend)
+# Unified Single-Origin Render.com Blueprint for QuantEdge
+# Exposes frontend, /api/v1/*, /api/v1/ws, /docs, and /metrics under ONE single public URL.
 # Deploy: https://render.com/deploy?repo=https://github.com/vishnuatgit/QuantEdge
 
 services:
   - type: web
-    name: quantedge-backend
-    runtime: python
+    name: quantedge
+    runtime: docker
     plan: free
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: ./infrastructure/docker/unified.Dockerfile
+    dockerContext: .
     healthCheckPath: /api/v1/health
     envVars:
-      - key: PYTHON_VERSION
-        value: "3.11.11"
       - key: APP_ENV
         value: production
       - key: ALLOW_DEMO_HEADER_AUTH
@@ -21,13 +18,13 @@ services:
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
-        value: none
+        value: lax
       - key: CSRF_PROTECT_ORIGINS
         value: "true"
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://quantedge-frontend.onrender.com,https://quantedge.vercel.app
+        value: https://quantedge.onrender.com
       - key: CORS_ORIGIN_REGEX
         value: ^https://quantedge(-[a-z0-9-]+)?\.onrender\.com$
       - key: DATABASE_URL
@@ -38,25 +35,6 @@ services:
         value: "true"
       - key: PAPER_WORKER_INTERVAL_SECONDS
         value: "30"
-
-  - type: web
-    name: quantedge-frontend
-    runtime: node
-    plan: free
-    rootDir: frontend
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
-    startCommand: pnpm start --hostname 0.0.0.0 --port $PORT
-    healthCheckPath: /login
-    envVars:
-      - key: NODE_VERSION
-        value: "22.14.0"
-      - key: NODE_OPTIONS
-        value: --max-old-space-size=400
-      - key: NEXT_PUBLIC_API_BASE_URL
-        fromService:
-          type: web
-          name: quantedge-backend
-          property: host
 
 databases:
   - name: quantedge-db

@@ -21,9 +21,21 @@ const securityHeaders = [
   },
 ];
 
+const backendInternal = (process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  async rewrites() {
+    return [
+      { source: "/api/v1/:path*", destination: `${backendInternal}/api/v1/:path*` },
+      { source: "/docs", destination: `${backendInternal}/docs` },
+      { source: "/docs/:path*", destination: `${backendInternal}/docs/:path*` },
+      { source: "/redoc", destination: `${backendInternal}/redoc` },
+      { source: "/openapi.json", destination: `${backendInternal}/openapi.json` },
+      { source: "/metrics", destination: `${backendInternal}/metrics` },
+    ];
+  },
   async headers() {
     return [
       {

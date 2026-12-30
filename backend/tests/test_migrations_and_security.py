@@ -192,6 +192,14 @@ def test_csrf_origin_policy_and_health_readiness(migrations_client: TestClient):
     )
     assert trusted.status_code == 401
 
+    # Matching same-host Origin (unified single-origin proxy) is allowed through CSRF check
+    same_host = migrations_client.post(
+        "/api/v1/auth/login",
+        headers={"Host": "quantedge.onrender.com", "Origin": "https://quantedge.onrender.com"},
+        json={"email": "vishnu@quantedge.demo", "password": "wrong"},
+    )
+    assert same_host.status_code == 401
+
     # Cookie auth endpoint blocks untrusted Referer when Origin is absent
     bad_ref = migrations_client.post(
         "/api/v1/auth/refresh",

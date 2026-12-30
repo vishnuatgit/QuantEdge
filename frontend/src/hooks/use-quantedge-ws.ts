@@ -12,10 +12,19 @@ export interface QuantEdgeWsEvent {
 }
 
 function buildWsUrl(workspaceId: string): string {
-  const base = API_BASE_URL.replace(/^http/i, "ws").replace(/\/api\/v1\/?$/, "");
   const params = new URLSearchParams({ workspace_id: workspaceId });
   const tok = getApiAccessToken();
   if (tok) params.set("token", tok);
+  if (API_BASE_URL.startsWith("/")) {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const isLocalNextOnly =
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+      window.location.port === "3000" &&
+      process.env.NEXT_PUBLIC_WS_SAME_ORIGIN !== "true";
+    const host = isLocalNextOnly ? `${window.location.hostname}:8000` : window.location.host;
+    return `${proto}//${host}/api/v1/ws?${params.toString()}`;
+  }
+  const base = API_BASE_URL.replace(/^http/i, "ws").replace(/\/api\/v1\/?$/, "");
   return `${base}/api/v1/ws?${params.toString()}`;
 }
 

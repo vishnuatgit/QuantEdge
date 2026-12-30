@@ -1,11 +1,16 @@
 /**
  * QuantEdge Backend API Client.
- * Talks to the FastAPI service at NEXT_PUBLIC_API_BASE_URL (default http://localhost:8000/api/v1).
+ * Talks to the FastAPI service via same-origin `/api/v1` by default (proxied by Next.js
+ * rewrites locally or nginx in unified single-container deployments), or an explicit
+ * NEXT_PUBLIC_API_BASE_URL when hosted on a separate origin.
  */
 
 function normalizeApiBaseUrl(raw?: string): string {
   const trimmed = (raw ?? "").trim().replace(/\/+$/, "");
-  if (!trimmed) return "http://localhost:8000/api/v1";
+  if (!trimmed || trimmed === "same-origin" || trimmed === "/api/v1") return "/api/v1";
+  if (trimmed.startsWith("/")) {
+    return trimmed.endsWith("/api/v1") ? trimmed : `${trimmed}/api/v1`;
+  }
   const withScheme =
     trimmed.startsWith("http://") || trimmed.startsWith("https://")
       ? trimmed

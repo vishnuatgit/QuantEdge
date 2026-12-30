@@ -214,11 +214,11 @@ QuantEdge/
 │   │   ├── hooks/                  # Real-time WebSocket hook (use-quantedge-ws.ts)
 │   │   ├── lib/                    # API client (auto host normalization), INR formatters, analytics
 │   │   └── types/                  # Strict TypeScript domain models (INR-only)
-│   ├── next.config.ts              # Security headers & CSP (ws:/wss: safe)
+│   ├── next.config.ts              # Security headers, CSP (ws:/wss: safe) & same-origin /api/v1 rewrites
 │   ├── package.json
 │   └── vercel.json
 ├── infrastructure/
-│   ├── docker/                     # Multi-stage non-root backend & frontend Dockerfiles
+│   ├── docker/                     # Non-root backend, frontend & unified single-origin Dockerfiles
 │   └── monitoring/                 # Prometheus scrape config & Grafana provisioning
 ├── scripts/
 │   ├── generate_prod_env.py        # Hardened .env.production secret generator
@@ -271,7 +271,16 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000`. Sign in at `/login` using the seeded workspace account (`vishnu@quantedge.demo` / `QuantEdge@2026`), or register a new account to receive an isolated `₹10,00,000` paper-trading workspace.
+Open `http://localhost:3000` — **everything is served under this single link** via Next.js same-origin rewrites:
+
+| Endpoint (Single Link) | URL |
+| :--- | :--- |
+| Trading Terminal | `http://localhost:3000/command-center` |
+| API Health & Readiness | `http://localhost:3000/api/v1/health` |
+| Swagger / OpenAPI Docs | `http://localhost:3000/docs` |
+| Prometheus Metrics | `http://localhost:3000/metrics` |
+
+Sign in at `/login` using the seeded workspace account (`vishnu@quantedge.demo` / `QuantEdge@2026`), or register a new account to receive an isolated `₹10,00,000` paper-trading workspace.
 
 ### 3. Automated EOD Bhavcopy Ingestion (Optional)
 
@@ -296,13 +305,13 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
-### Render.com Full-Stack Blueprint
+### Render.com Unified Single-Origin Blueprint
 
-Deploy PostgreSQL (`quantedge-db`), FastAPI backend (`quantedge-backend`), and Next.js frontend (`quantedge-frontend`) directly from [`render.yaml`](render.yaml):
+Deploy the entire QuantEdge platform (Next.js frontend, FastAPI `/api/v1/*`, WebSocket `/api/v1/ws`, Swagger `/docs`, and Prometheus `/metrics`) under **one single public URL** alongside PostgreSQL (`quantedge-db`) from [`render.yaml`](render.yaml) and [`infrastructure/docker/unified.Dockerfile`](infrastructure/docker/unified.Dockerfile):
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vishnuatgit/QuantEdge)
 
-The backend automatically normalizes `postgres://` / `postgresql://` URLs to `postgresql+psycopg://` for psycopg v3, runs `alembic upgrade head` on startup, and enforces `SameSite=None; Secure` cookies with `CORS_ORIGIN_REGEX` for cross-subdomain HTTPS deployments.
+The unified container automatically normalizes `postgres://` / `postgresql://` URLs to `postgresql+psycopg://` for psycopg v3, runs `alembic upgrade head` on startup, proxies frontend/API/WebSocket traffic through Nginx on `$PORT`, and enforces secure `SameSite=Lax` cookies with same-host CSRF validation.
 
 ---
 

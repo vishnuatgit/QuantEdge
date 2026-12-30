@@ -82,18 +82,24 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
                         content={"detail": f"Request payload too large (limit {max_bytes // (1024 * 1024)} MB)."},
                     )
 
-        # 2. CSRF Origin/Referer protection
+        # 2. CSRF Origin/Referer protection (allows matching same-host proxy requests)
         if settings.csrf_protect_origins and request.method in _STATE_CHANGING_METHODS:
+            raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+            host_header = raw_host.split(",")[0].strip().lower()
+
+            def _is_same_host(url_val: str) -> bool:
+                return bool(host_header) and urlsplit(url_val).netloc.lower() == host_header
+
             origin_header = request.headers.get("origin", "").strip()
             if origin_header:
-                if not settings.is_allowed_origin(origin_header):
+                if not (_is_same_host(origin_header) or settings.is_allowed_origin(origin_header)):
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin state-changing request blocked by CSRF Origin policy."},
                     )
             elif path in _COOKIE_CSRF_PATHS:
                 referer_header = request.headers.get("referer", "").strip()
-                if referer_header and not settings.is_allowed_origin(referer_header):
+                if referer_header and not (_is_same_host(referer_header) or settings.is_allowed_origin(referer_header)):
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Cross-origin cookie auth request blocked by CSRF Origin policy."},
