@@ -94,46 +94,68 @@ function BacktestingContent() {
     [],
   );
 
+  const [result, setResult] = React.useState<BackendBacktestResponse | null>(null);
+  const [running, setRunning] = React.useState(false);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  const executeBacktest = React.useCallback(
+    async (overrides?: {
+      strategyId?: string;
+      instrumentId?: string;
+      providerId?: string;
+      startDate?: string;
+      endDate?: string;
+      timeframe?: string;
+    }) => {
+      const nextStrategyId = overrides?.strategyId ?? strategyId;
+      const nextInstrumentId = overrides?.instrumentId ?? instrumentId;
+      const nextProviderId = overrides?.providerId ?? providerId;
+      const nextStartDate = overrides?.startDate ?? startDate;
+      const nextEndDate = overrides?.endDate ?? endDate;
+      const nextTimeframe = overrides?.timeframe ?? timeframe;
+
+      setRunning(true);
+      setErrorMsg(null);
+      const stg = strategyOptions.find((s) => s.id === nextStrategyId) ?? strategyOptions[0];
+      try {
+        const res = await quantEdgeApi.runBacktest({
+          strategy_id: stg.id,
+          strategy_key: stg.key,
+          instrument_id: nextInstrumentId,
+          provider_id: nextProviderId,
+          timeframe: nextTimeframe,
+          start_date: nextStartDate,
+          end_date: nextEndDate,
+          initial_capital: startingCapital,
+          slippage_bps: slippageBps,
+          benchmark_instrument_id: "NSE:NIFTY50",
+          include_validation: true,
+        });
+        setResult(res);
+        toast.success(`Backtest ${res.run_id} completed (${res.metrics.total_trades} trades)`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to run backtest";
+        setErrorMsg(msg);
+        toast.error(msg);
+      } finally {
+        setRunning(false);
+      }
+    },
+    [strategyOptions, strategyId, instrumentId, providerId, timeframe, startDate, endDate, startingCapital, slippageBps],
+  );
+
   const loadAuthenticNsePreset = () => {
     setProviderId("csv_imported");
     setStartDate("2019-01-01");
     setEndDate("2021-04-30");
     setTimeframe("1d");
-    toast.success("Loaded Authentic NSE Kaggle Dataset (2019–2021) — click Run Backtest!");
+    void executeBacktest({
+      providerId: "csv_imported",
+      startDate: "2019-01-01",
+      endDate: "2021-04-30",
+      timeframe: "1d",
+    });
   };
-
-  const [result, setResult] = React.useState<BackendBacktestResponse | null>(null);
-  const [running, setRunning] = React.useState(false);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-
-  const executeBacktest = React.useCallback(async () => {
-    setRunning(true);
-    setErrorMsg(null);
-    const stg = strategyOptions.find((s) => s.id === strategyId) ?? strategyOptions[0];
-    try {
-      const res = await quantEdgeApi.runBacktest({
-        strategy_id: stg.id,
-        strategy_key: stg.key,
-        instrument_id: instrumentId,
-        provider_id: providerId,
-        timeframe,
-        start_date: startDate,
-        end_date: endDate,
-        initial_capital: startingCapital,
-        slippage_bps: slippageBps,
-        benchmark_instrument_id: "NSE:NIFTY50",
-        include_validation: true,
-      });
-      setResult(res);
-      toast.success(`Backtest ${res.run_id} completed (${res.metrics.total_trades} trades)`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to run backtest";
-      setErrorMsg(msg);
-      toast.error(msg);
-    } finally {
-      setRunning(false);
-    }
-  }, [strategyOptions, strategyId, instrumentId, providerId, timeframe, startDate, endDate, startingCapital, slippageBps]);
 
   React.useEffect(() => {
     let active = true;
@@ -366,24 +388,44 @@ function BacktestingContent() {
                 startDate: "2019-01-01",
                 endDate: "2021-04-30",
               },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  setProviderId(preset.providerId);
-                  setInstrumentId(preset.instrumentId);
-                  setStrategyId(preset.strategyId);
-                  setStartDate(preset.startDate);
-                  setEndDate(preset.endDate);
-                  setTimeframe("1d");
-                  toast.info(`Autofilled "${preset.label}" — click Run Backtest`);
-                }}
-                className="rounded-md border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-elevated hover:text-foreground active:scale-95"
-              >
-                {preset.label}
-              </button>
-            ))}
+            ].map((preset) => {
+              const isActive =
+                providerId === preset.providerId &&
+                instrumentId === preset.instrumentId &&
+                strategyId === preset.strategyId &&
+                startDate === preset.startDate &&
+                endDate === preset.endDate;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={running}
+                  onClick={() => {
+                    setProviderId(preset.providerId);
+                    setInstrumentId(preset.instrumentId);
+                    setStrategyId(preset.strategyId);
+                    setStartDate(preset.startDate);
+                    setEndDate(preset.endDate);
+                    setTimeframe("1d");
+                    void executeBacktest({
+                      providerId: preset.providerId,
+                      instrumentId: preset.instrumentId,
+                      strategyId: preset.strategyId,
+                      startDate: preset.startDate,
+                      endDate: preset.endDate,
+                      timeframe: "1d",
+                    });
+                  }}
+                  className={
+                    isActive
+                      ? "cursor-pointer rounded-md border border-primary/55 bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary transition-all active:scale-95 disabled:opacity-60"
+                      : "cursor-pointer rounded-md border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-elevated hover:text-foreground active:scale-95 disabled:opacity-60"
+                  }
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -522,6 +564,34 @@ function BacktestingContent() {
 
       {m && result && (
         <>
+          <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-primary/6 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <p className="leading-relaxed text-foreground/95">
+              <strong className="font-semibold text-primary">Plain-English Summary:</strong>{" "}
+              On{" "}
+              <span className="font-medium">
+                {result.data_source_type === "IMPORTED" ? "Real NSE Kaggle" : "Sample"} data
+              </span>{" "}
+              ({result.equity_curve[0]?.date ?? startDate} → {result.equity_curve[result.equity_curve.length - 1]?.date ?? endDate}),{" "}
+              <strong className="font-semibold">{result.strategy_name}</strong> on{" "}
+              <span className="font-mono font-semibold">{result.instrument_id}</span> turned{" "}
+              <span className="num font-medium">{formatMoney(m.initial_capital, { decimals: 0 })}</span>{" "}
+              into{" "}
+              <span className={`num font-semibold ${m.total_return >= 0 ? "text-positive" : "text-negative"}`}>
+                {formatMoney(m.final_equity, { decimals: 0 })} ({formatPercent(m.total_return)})
+              </span>{" "}
+              across <span className="num font-medium">{m.total_trades}</span> closed trades (
+              <span className="num font-medium">{formatPercent(m.win_rate, { signed: false, decimals: 1 })}</span>{" "}
+              winners, worst dip{" "}
+              <span className="num font-medium text-negative">{formatPercent(m.max_drawdown)}</span>) — after Indian brokerage, STT &amp; taxes.
+            </p>
+            <Button size="xs" variant="outline" asChild className="shrink-0 self-start sm:self-center">
+              <Link href={`/execution?symbol=${encodeURIComponent(result.instrument_id)}`}>
+                Next Step: Paper Trade {result.instrument_id.split(":")[1] ?? result.instrument_id}
+                <ArrowUpRight className="size-3" />
+              </Link>
+            </Button>
+          </div>
+
           {experienceMode === "visual" && !showAllMetrics ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -531,23 +601,27 @@ function BacktestingContent() {
                   delta={formatPercent(m.total_return)}
                   deltaTone={m.total_return >= 0 ? "positive" : "negative"}
                   sublabel={`Final: ${formatMoney(m.final_equity, { compact: true })}`}
+                  helpText="Net ₹ gained or lost after simulated Indian brokerage, STT, GST, and stamp duty."
                 />
                 <MetricCard
                   label="Worst Temporary Dip (Drawdown)"
                   value={formatPercent(m.max_drawdown)}
                   deltaTone="negative"
                   sublabel="Smaller dip = smoother ride"
+                  helpText="The biggest peak-to-bottom fall your account experienced during the test."
                 />
                 <MetricCard
                   label="Winning Trades"
                   value={formatPercent(m.win_rate, { signed: false, decimals: 1 })}
                   sublabel={`${m.total_trades} total simulated trades`}
+                  helpText="Percentage of closed trades that ended profitable after all charges."
                 />
                 <MetricCard
                   label="Risk-Reward Quality (Profit Factor)"
                   value={formatRatio(m.profit_factor)}
                   deltaTone={m.profit_factor >= 1.2 ? "positive" : "neutral"}
                   sublabel="> 1.5 is strong"
+                  helpText="Total ₹ won divided by total ₹ lost. Above 1.0 means profits outweighed losses."
                 />
               </div>
               <div className="flex justify-end">
@@ -567,34 +641,50 @@ function BacktestingContent() {
                 value={formatPercent(m.total_return)}
                 delta={formatMoney(m.final_equity - m.initial_capital, { decimals: 0, signed: true })}
                 deltaTone={m.total_return >= 0 ? "positive" : "negative"}
+                helpText="Net percentage return after simulated brokerage, STT, exchange fees, GST, and slippage."
               />
-              <MetricCard label="CAGR" value={formatPercent(m.cagr)} sublabel="Annualised" />
+              <MetricCard
+                label="CAGR"
+                value={formatPercent(m.cagr)}
+                sublabel="Annualised"
+                helpText="Compound Annual Growth Rate: the smoothed yearly return over the tested period."
+              />
               <MetricCard
                 label="Sharpe / Sortino"
                 value={`${formatRatio(m.sharpe_ratio)} / ${formatRatio(m.sortino_ratio)}`}
                 sublabel={`Vol ${formatPercent(m.annualized_volatility, { signed: false, decimals: 1 })}`}
+                helpText="Risk-adjusted return vs. India's 6.5% risk-free rate. Sortino only penalizes downside swings."
               />
               <MetricCard
                 label="Max Drawdown"
                 value={formatPercent(m.max_drawdown)}
                 deltaTone="negative"
                 sublabel={`Exposure ${formatPercent(m.exposure, { signed: false, decimals: 0 })}`}
+                helpText="Worst peak-to-trough drop in account value during the test. Lower is safer."
               />
               <MetricCard
                 label="Win Rate"
                 value={formatPercent(m.win_rate, { signed: false, decimals: 1 })}
                 sublabel={`${m.total_trades} closed trades`}
+                helpText="Percentage of completed trades that ended in net profit after trading costs."
               />
-              <MetricCard label="Profit Factor" value={formatRatio(m.profit_factor)} sublabel="Gross P / L" />
+              <MetricCard
+                label="Profit Factor"
+                value={formatRatio(m.profit_factor)}
+                sublabel="Gross P / L"
+                helpText="Gross profit divided by gross loss. Above 1.5 indicates a healthy edge."
+              />
               <MetricCard
                 label="Expectancy / Trade"
                 value={formatMoney(m.expectancy, { decimals: 0, signed: true })}
                 sublabel={`Avg hold ${m.avg_holding_period.toFixed(1)} bars`}
+                helpText="Average net ₹ profit (or loss) you made per trade across the test."
               />
               <MetricCard
                 label="Avg Win / Loss"
                 value={`${formatMoney(m.avg_winning_trade, { compact: true })}`}
                 sublabel={`Loss ${formatMoney(m.avg_losing_trade, { compact: true })}`}
+                helpText="Average ₹ size of a winning trade compared against an average losing trade."
               />
             </div>
           )}

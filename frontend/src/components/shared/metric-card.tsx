@@ -1,7 +1,10 @@
+"use client";
+
 import * as React from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, HelpCircle } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 interface MetricCardProps {
@@ -12,6 +15,7 @@ interface MetricCardProps {
   deltaTone?: "positive" | "negative" | "neutral" | "warning";
   icon?: LucideIcon;
   href?: string;
+  helpText?: string;
   className?: string;
 }
 
@@ -23,6 +27,7 @@ export function MetricCard({
   deltaTone = "neutral",
   icon: Icon,
   href,
+  helpText,
   className,
 }: MetricCardProps) {
   const toneClass =
@@ -56,6 +61,26 @@ export function MetricCard({
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
           <span className="truncate">{label}</span>
+          {helpText && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`What is ${label}?`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-subtle transition-colors hover:text-primary focus-visible:text-primary focus-visible:outline-none"
+                >
+                  <HelpCircle className="size-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6} className="max-w-[240px]">
+                {helpText}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {href && (
             <ArrowUpRight className="size-3.5 shrink-0 text-primary opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
           )}

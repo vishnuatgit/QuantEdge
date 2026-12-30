@@ -216,6 +216,7 @@ export default function RiskAnalyticsPage() {
           label="Annualized Volatility"
           value={formatPercent(risk?.annualized_volatility ?? 0, { signed: false })}
           sublabel="Portfolio weighted"
+          helpText="How much your portfolio swings up and down over a year. Lower means a steadier ride."
         />
         <MetricCard
           label="Maximum Drawdown"
@@ -223,41 +224,48 @@ export default function RiskAnalyticsPage() {
           delta={`Current ${formatPercent(account?.drawdown_pct ?? 0)}`}
           deltaTone={(risk?.max_drawdown ?? 0) < 0 ? "negative" : "neutral"}
           href="/performance"
+          helpText="Largest peak-to-bottom drop in portfolio value. Shows your worst historical dip."
         />
         <MetricCard
           label="Sharpe Ratio"
           value={formatRatio(risk?.sharpe_ratio ?? 0)}
           sublabel="Rf = 6.5% (India)"
           href="/performance"
+          helpText="Return earned per unit of risk above India's 6.5% risk-free rate. Above 1.0 is generally solid."
         />
         <MetricCard
           label="Portfolio Exposure"
           value={formatPercent(risk?.exposure_pct ?? 0, { signed: false, decimals: 1 })}
           sublabel={`Limit ${formatPercent(limits?.max_portfolio_exposure_pct ?? 0.7, { signed: false, decimals: 0 })}`}
           href="/portfolio"
+          helpText="Share of your ₹10L account currently invested in open stock positions vs. kept in safe cash."
         />
         <MetricCard
           label="Daily VaR (95%)"
           value={formatPercent(-(risk?.daily_var_95_pct ?? 0))}
           sublabel={formatMoney(risk?.daily_var_95_inr ?? 0, { compact: true })}
           icon={ShieldAlert}
+          helpText="Value at Risk: your estimated maximum 1-day loss on 95% of normal trading days."
         />
         <MetricCard
           label="Daily CVaR / ES (95%)"
           value={formatPercent(-(risk?.daily_cvar_95_pct ?? 0))}
           sublabel={formatMoney(risk?.daily_cvar_95_inr ?? 0, { compact: true })}
+          helpText="Expected Shortfall: average loss if a bad day actually exceeds the 95% VaR threshold."
         />
         <MetricCard
           label="Top-3 Concentration"
           value={formatPercent(risk?.top3_weight_pct ?? 0, { signed: false, decimals: 1 })}
           sublabel={`HHI ${(risk?.concentration_hhi ?? 0).toFixed(3)}`}
           href="/positions"
+          helpText="Percentage of your portfolio sitting in your 3 biggest holdings. Lower means better diversification."
         />
         <MetricCard
           label="Daily Loss Limit"
           value={formatMoney(limits?.daily_loss_limit_inr ?? 10_000, { decimals: 0 })}
           sublabel={`Risk/trade ${formatPercent(limits?.risk_per_trade_pct ?? 0.005, { signed: false, decimals: 2 })}`}
           href="/execution"
+          helpText="Automatic safety brake: blocks new paper orders for the day if losses hit this ₹ limit."
         />
       </div>
 

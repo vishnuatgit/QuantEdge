@@ -258,22 +258,26 @@ export default function OptionsTerminalPage() {
           value={chain ? chain.spot.toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "—"}
           sublabel={symbol}
           href={`/markets?symbol=${encodeURIComponent(symbol)}`}
+          helpText="Current reference price of the stock or index that all option strikes are measured against."
         />
         <MetricCard
           label="ATM Strike"
           value={chain ? chain.atm_strike.toLocaleString("en-IN") : "—"}
           sublabel={`Lot ${chain?.lot_size ?? 75}`}
+          helpText="At-The-Money strike: the option strike closest to the current spot price (highest trading activity)."
         />
         <MetricCard
           label="PCR (OI)"
           value={chain ? chain.pcr_oi.toFixed(2) : "—"}
           deltaTone={(chain?.pcr_oi ?? 1) >= 1 ? "positive" : "warning"}
           sublabel="Put / Call OI"
+          helpText="Put-Call Ratio of Open Interest. Above 1.0 suggests more put protection/support; below 0.7 leans bearish."
         />
         <MetricCard
           label="Max Pain Strike"
           value={chain ? chain.max_pain_strike.toLocaleString("en-IN") : "—"}
           sublabel="Illustrative OI"
+          helpText="The expiry price where option buyers lose the most (and option sellers keep the most premium)."
         />
         <MetricCard
           label="ATM Straddle"
@@ -284,6 +288,7 @@ export default function OptionsTerminalPage() {
               : "0.85 × Straddle"
           }
           icon={TrendingUp}
+          helpText="Combined cost of an ATM Call + ATM Put. Estimates how big a move the market expects by expiry."
         />
       </div>
 
