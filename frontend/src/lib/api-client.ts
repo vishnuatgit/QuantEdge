@@ -767,6 +767,33 @@ export const quantEdgeApi = {
     request<BackendMarketCalendarResponse>(
       year ? `/market-data/calendar?year=${year}` : "/market-data/calendar",
     ),
+  getOrderbook: (
+    instrumentId: string,
+    opts?: { orderQty?: number; side?: "BUY" | "SELL"; levels?: number; providerId?: string },
+  ) => {
+    const q = new URLSearchParams();
+    if (opts?.orderQty !== undefined) q.set("order_qty", String(opts.orderQty));
+    if (opts?.side) q.set("side", opts.side);
+    if (opts?.levels !== undefined) q.set("levels", String(opts.levels));
+    if (opts?.providerId) q.set("provider_id", opts.providerId);
+    const qs = q.toString();
+    return request<BackendOrderbookResponse>(
+      `/market-data/orderbook/${encodeURIComponent(instrumentId)}${qs ? `?${qs}` : ""}`,
+    );
+  },
+  getRangeAnalytics: (
+    instrumentId: string,
+    opts?: { startDate?: string; endDate?: string; provider?: string },
+  ) => {
+    const q = new URLSearchParams();
+    if (opts?.startDate) q.set("start_date", opts.startDate);
+    if (opts?.endDate) q.set("end_date", opts.endDate);
+    if (opts?.provider) q.set("provider", opts.provider);
+    const qs = q.toString();
+    return request<BackendRangeAnalyticsResponse>(
+      `/market-data/range-analytics/${encodeURIComponent(instrumentId)}${qs ? `?${qs}` : ""}`,
+    );
+  },
   importBhavcopy: (
     file: File,
     options?: { exchangeHint?: string; tradeDate?: string; applyCorporateActions?: boolean },
@@ -1772,4 +1799,53 @@ export interface AuthSessionPayload {
     is_suspended: boolean;
   };
   workspaces: { id: string; name: string; kind: string; default_account_id: string | null }[];
+}
+
+export interface BackendOrderbookResponse {
+  instrument_id: string;
+  provider: string;
+  depth_source_type: string;
+  ltp: number;
+  lot_size: number;
+  tick_size: number;
+  orderbook: {
+    symbol: string;
+    best_bid: number | null;
+    best_ask: number | null;
+    spread_bps: number | null;
+    bids: { price: number; quantity: number; orders: number }[];
+    asks: { price: number; quantity: number; orders: number }[];
+  };
+  impact_preview: {
+    side: "BUY" | "SELL";
+    requested_qty: number;
+    filled_qty: number;
+    unfilled_qty: number;
+    reference_price: number | null;
+    vwap: number | null;
+    slippage_bps: number | null;
+    fills: { resting_order_id: string; price: number; quantity: number }[];
+  };
+  note: string;
+}
+
+export interface BackendRangeAnalyticsResponse {
+  instrument_id: string;
+  provider: string;
+  timeframe: string;
+  total_bars_indexed: number;
+  start_date: string;
+  end_date: string;
+  window_open_close: {
+    start_close: number;
+    end_close: number;
+    return_pct: number;
+  };
+  left: number;
+  right: number;
+  bars: number;
+  range_high: number;
+  range_low: number;
+  max_drawdown: number;
+  max_drawdown_pct: number;
 }

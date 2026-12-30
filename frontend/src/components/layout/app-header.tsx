@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { HelpCircle, Keyboard, Search, UserCheck, Zap } from "lucide-react";
+import { Clock, HelpCircle, Keyboard, Search, UserCheck, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -43,6 +43,7 @@ export function AppHeader({
   } = useQuantEdge();
 
   const [session, setSession] = React.useState<BackendMarketCalendarResponse["session"] | null>(null);
+  const [nowMs, setNowMs] = React.useState<number | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -57,19 +58,99 @@ export function AppHeader({
     };
   }, []);
 
+  React.useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const istLive = React.useMemo(() => {
+    if (nowMs === null) return null;
+    const nowDate = new Date(nowMs);
+    const timeStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).format(nowDate);
+    const dateStr = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(nowDate);
+
+    // IST is fixed UTC+05:30 (no DST)
+    const istOffsetMs = 330 * 60 * 1000;
+    const istNow = new Date(nowMs + istOffsetMs);
+    const day = istNow.getUTCDay(); // 0=Sun..6=Sat
+    const secsOfDay =
+      istNow.getUTCHours() * 3600 + istNow.getUTCMinutes() * 60 + istNow.getUTCSeconds();
+
+    const preOpenStart = 9 * 3600;
+    const regularStart = 9 * 3600 + 15 * 60;
+    const regularEnd = 15 * 3600 + 30 * 60;
+    const closingEnd = 16 * 3600;
+
+    let activeWindow: "PRE_OPEN" | "REGULAR" | "CLOSING" | "CLOSED" = "CLOSED";
+    let countdown = "—";
+    const fmtHMS = (totalSec: number) => {
+      const s = Math.max(0, Math.floor(totalSec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = s % 60;
+      return h > 0 ? `${h}h ${m}m ${sec}s` : `${m}m ${sec}s`;
+    };
+    const fmtHM = (totalSec: number) => {
+      const s = Math.max(0, Math.floor(totalSec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    };
+
+    const isWeekday = day >= 1 && day <= 5;
+    if (isWeekday && secsOfDay >= preOpenStart && secsOfDay < regularStart) {
+      activeWindow = "PRE_OPEN";
+      countdown = `Opens in ${fmtHMS(regularStart - secsOfDay)}`;
+    } else if (isWeekday && secsOfDay >= regularStart && secsOfDay < regularEnd) {
+      activeWindow = "REGULAR";
+      countdown = `Closes in ${fmtHMS(regularEnd - secsOfDay)}`;
+    } else {
+      if (isWeekday && secsOfDay >= regularEnd && secsOfDay < closingEnd) {
+        activeWindow = "CLOSING";
+      }
+      // Compute next weekday 09:15 IST
+      let daysAhead = 0;
+      if (!isWeekday || secsOfDay >= regularStart) {
+        daysAhead = 1;
+        while ((day + daysAhead) % 7 === 0 || (day + daysAhead) % 7 === 6) {
+          daysAhead += 1;
+        }
+      }
+      const secsUntil = daysAhead * 86400 + (regularStart - secsOfDay);
+      countdown = `Next open in ${fmtHM(secsUntil)}`;
+    }
+
+    return { timeStr, dateStr, activeWindow, countdown };
+  }, [nowMs]);
+
   const sessionState = session?.nse_equity ?? "CLOSED";
   const isOpen = sessionState === "OPEN";
   const isTransition = sessionState === "PRE_OPEN" || sessionState === "POST_CLOSE";
-  const statusLabel = isOpen
-    ? "NSE Open · IST"
+  const shortState = isOpen
+    ? "NSE Open"
     : sessionState === "PRE_OPEN"
-      ? "NSE Pre-Open · IST"
+      ? "NSE Pre-Open"
       : sessionState === "POST_CLOSE"
-        ? "NSE Post-Close · IST"
+        ? "NSE Post-Close"
         : session?.holiday_name
-          ? "NSE Holiday · IST"
-          : "NSE Closed · IST";
-  const dotClass = isOpen ? "bg-positive" : isTransition ? "bg-warning" : "bg-subtle";
+          ? "NSE Holiday"
+          : "NSE Closed";
+  const statusLabel = istLive ? `${shortState} · ${istLive.timeStr} IST` : `${shortState} · IST`;
+  const dotClass = isOpen ? "bg-positive animate-pulse" : isTransition ? "bg-warning" : "bg-subtle";
 
   return (
     <>
@@ -207,16 +288,52 @@ export function AppHeader({
                 </div>
                 <div className="space-y-1.5 text-xs">
                   <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
-                    <span className="text-subtle">IST Clock</span>
-                    <span className="font-mono text-[11px] text-foreground tabular-nums">
-                      {session ? `${session.timestamp_ist.replace("T", " ").slice(0, 19)} IST` : "Asia/Kolkata"}
+                    <span className="inline-flex items-center gap-1.5 text-subtle">
+                      <Clock className="size-3 text-primary" />
+                      Live IST Clock
+                    </span>
+                    <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
+                      {istLive ? `${istLive.timeStr} IST` : "Asia/Kolkata"}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
-                    <span className="text-subtle">Session Hours</span>
-                    <span className="text-[11px] text-foreground">
-                      {session?.session_hours ?? "09:15–15:30 IST"}
+                  {istLive && (
+                    <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
+                      <span className="text-subtle">IST Date</span>
+                      <span className="text-[11px] font-medium text-foreground">{istLive.dateStr}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5">
+                    <span className="text-[11px] font-medium text-primary">Session Countdown</span>
+                    <span className="font-mono text-[11px] font-semibold text-primary tabular-nums">
+                      {istLive ? istLive.countdown : "—"}
                     </span>
+                  </div>
+                  <div className="space-y-1 rounded-md border border-border/60 bg-surface p-2">
+                    <div className="text-[10px] font-semibold tracking-wider text-subtle uppercase">
+                      NSE Equity Schedule (IST)
+                    </div>
+                    {(
+                      [
+                        { id: "PRE_OPEN", label: "Pre-Open", hours: "09:00–09:15" },
+                        { id: "REGULAR", label: "Regular", hours: "09:15–15:30" },
+                        { id: "CLOSING", label: "Closing", hours: "15:30–16:00" },
+                      ] as const
+                    ).map((slot) => {
+                      const active = istLive?.activeWindow === slot.id;
+                      return (
+                        <div
+                          key={slot.id}
+                          className={
+                            active
+                              ? "flex items-center justify-between rounded bg-positive/15 px-2 py-1 text-[11px] font-semibold text-positive"
+                              : "flex items-center justify-between rounded px-2 py-0.5 text-[11px] text-muted-foreground"
+                          }
+                        >
+                          <span>{slot.label}</span>
+                          <span className="font-mono tabular-nums">{slot.hours}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                   <div className="flex items-center justify-between rounded-md border border-border/60 bg-surface px-2.5 py-1.5">
                     <span className="text-subtle">Next Trading Day</span>

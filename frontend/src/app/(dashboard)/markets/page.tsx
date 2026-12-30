@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { CandlestickChart, type OhlcvBarPoint } from "@/components/charts/candlestick-chart";
 import { NseMarketPulsePanel } from "@/components/dashboard/nse-market-pulse";
 import { PageHeader } from "@/components/layout/page-header";
+import { OrderbookImpactCard } from "@/components/markets/orderbook-impact-card";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -431,6 +432,18 @@ export default function MarketsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <OrderbookImpactCard
+        instrumentId={selected?.id ?? selectedId}
+        symbol={selected?.symbol ?? selectedId}
+        providerId={
+          providerId === "yahoo_finance" ||
+          providerId === "csv_imported" ||
+          providerId === "eod_bhavcopy"
+            ? "quantedge_sample"
+            : providerId
+        }
+      />
 
       <NseMarketPulsePanel onSelectSymbol={handleSelectFromPulse} />
     </div>
