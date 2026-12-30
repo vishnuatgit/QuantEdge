@@ -127,9 +127,24 @@ export default function OrdersPage() {
         header: "Instrument",
         cell: ({ row }) => (
           <div>
-            <div className="font-semibold text-foreground">{row.original.symbol}</div>
+            <Link
+              href={`/markets?symbol=${encodeURIComponent(row.original.instrument_id)}`}
+              className="font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+            >
+              {row.original.symbol}
+            </Link>
             <div className="text-[11px] text-subtle">
-              {row.original.exchange} · {row.original.strategy_id ?? "Manual"}
+              {row.original.exchange} ·{" "}
+              {row.original.strategy_id ? (
+                <Link
+                  href={`/backtesting?strategy=${encodeURIComponent(row.original.strategy_id)}&symbol=${encodeURIComponent(row.original.instrument_id)}`}
+                  className="transition-colors hover:text-primary hover:underline"
+                >
+                  {row.original.strategy_id}
+                </Link>
+              ) : (
+                "Manual"
+              )}
             </div>
           </div>
         ),
@@ -192,23 +207,28 @@ export default function OrdersPage() {
       },
       {
         id: "actions",
-        header: "",
+        header: "Actions",
         cell: ({ row }) => {
           const isOpen = row.original.status === "OPEN" || row.original.status === "PARTIALLY_FILLED";
-          if (!isOpen || !canOrder) return null;
           return (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-negative hover:text-negative"
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleCancel(row.original.id);
-              }}
-            >
-              <XCircle className="size-3.5" />
-              Cancel
-            </Button>
+            <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <Button variant="outline" size="xs" asChild>
+                <Link href={`/execution?symbol=${encodeURIComponent(row.original.instrument_id)}`}>
+                  Trade
+                </Link>
+              </Button>
+              {isOpen && canOrder && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-negative hover:text-negative"
+                  onClick={() => void handleCancel(row.original.id)}
+                >
+                  <XCircle className="size-3.5" />
+                  Cancel
+                </Button>
+              )}
+            </div>
           );
         },
       },
@@ -271,15 +291,18 @@ export default function OrdersPage() {
               <Download className="size-3.5" />
               Export CSV
             </Button>
+            <Button size="sm" asChild>
+              <Link href="/execution">New Paper Order</Link>
+            </Button>
           </>
         }
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="All Orders" value={String(orders.length)} sublabel={activeWorkspace.name} />
-        <MetricCard label="Open / Working" value={String(openOrders.length)} sublabel="Matchable in Execution Center" />
-        <MetricCard label="Filled" value={String(completedOrders.length)} deltaTone="positive" />
-        <MetricCard label="Cancelled / Rejected" value={String(cancelledOrders.length)} />
+        <MetricCard label="All Orders" value={String(orders.length)} sublabel={activeWorkspace.name} href="/execution" />
+        <MetricCard label="Open / Working" value={String(openOrders.length)} sublabel="Matchable in Execution Center" href="/execution" />
+        <MetricCard label="Filled" value={String(completedOrders.length)} deltaTone="positive" href="/positions" />
+        <MetricCard label="Cancelled / Rejected" value={String(cancelledOrders.length)} href="/risk" />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

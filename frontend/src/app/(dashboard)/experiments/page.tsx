@@ -117,11 +117,12 @@ export default function ExperimentTrackingPage() {
                 <th className="px-3 py-2.5 text-right">Max DD</th>
                 <th className="px-3 py-2.5 text-right">Trades</th>
                 <th className="px-3 py-2.5 text-right">Created</th>
+                <th className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
               {experiments.map((exp) => (
-                <tr key={exp.run_id} className="hover:bg-surface-2/40">
+                <tr key={exp.run_id} className="transition-colors duration-150 hover:bg-surface-2/70">
                   <td className="px-3 py-2.5 font-mono text-[11px] font-medium text-foreground">
                     {exp.run_id}
                   </td>
@@ -131,7 +132,14 @@ export default function ExperimentTrackingPage() {
                       {exp.start_date} → {exp.end_date} ({exp.timeframe})
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-xs">{exp.instrument_id}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs">
+                    <Link
+                      href={`/markets?symbol=${encodeURIComponent(exp.instrument_id)}`}
+                      className="text-foreground transition-colors hover:text-primary hover:underline"
+                    >
+                      {exp.instrument_id}
+                    </Link>
+                  </td>
                   <td className="px-3 py-2.5">
                     <StatusBadge
                       label={exp.data_source_type}
@@ -154,6 +162,22 @@ export default function ExperimentTrackingPage() {
                   <td className="px-3 py-2.5 text-right num">{exp.trades_count}</td>
                   <td className="px-3 py-2.5 text-right text-subtle num">
                     {formatDateTime(exp.created_at)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button variant="outline" size="xs" asChild>
+                        <Link
+                          href={`/backtesting?strategy=${encodeURIComponent(exp.strategy_id || exp.strategy_name)}&symbol=${encodeURIComponent(exp.instrument_id)}`}
+                        >
+                          Re-Run
+                        </Link>
+                      </Button>
+                      <Button variant="ghost" size="xs" className="text-primary" asChild>
+                        <Link href={`/execution?symbol=${encodeURIComponent(exp.instrument_id)}`}>
+                          Trade
+                        </Link>
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

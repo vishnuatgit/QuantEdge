@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, Code2, GitCommit, Play, ShieldAlert, XCircle } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, CheckCircle2, Code2, GitCommit, Play, ShieldAlert, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
@@ -123,6 +124,24 @@ export default function PythonWorkspacePage() {
         badge={<StatusBadge label="Isolated Subprocess Sandbox" tone="positive" dot />}
         actions={
           <>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/markets?symbol=${encodeURIComponent(instrumentId)}`}>
+                Spot Chart
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/backtesting?symbol=${encodeURIComponent(instrumentId)}`}>
+                Backtest Studio
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
+                Paper Trade
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void validateCode()}>
               <Code2 className="size-3.5" />
               Validate AST

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { RefreshCw, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, RefreshCw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { CorrelationHeatmap } from "@/components/charts/correlation-heatmap";
@@ -188,10 +189,24 @@ export default function RiskAnalyticsPage() {
           />
         }
         actions={
-          <Button variant="outline" size="sm" onClick={() => void loadData()}>
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/portfolio">
+                Portfolio
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/execution">
+                Execution Center
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void loadData()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+          </div>
         }
       />
 
@@ -207,16 +222,19 @@ export default function RiskAnalyticsPage() {
           value={formatPercent(risk?.max_drawdown ?? 0)}
           delta={`Current ${formatPercent(account?.drawdown_pct ?? 0)}`}
           deltaTone={(risk?.max_drawdown ?? 0) < 0 ? "negative" : "neutral"}
+          href="/performance"
         />
         <MetricCard
           label="Sharpe Ratio"
           value={formatRatio(risk?.sharpe_ratio ?? 0)}
           sublabel="Rf = 6.5% (India)"
+          href="/performance"
         />
         <MetricCard
           label="Portfolio Exposure"
           value={formatPercent(risk?.exposure_pct ?? 0, { signed: false, decimals: 1 })}
           sublabel={`Limit ${formatPercent(limits?.max_portfolio_exposure_pct ?? 0.7, { signed: false, decimals: 0 })}`}
+          href="/portfolio"
         />
         <MetricCard
           label="Daily VaR (95%)"
@@ -233,11 +251,13 @@ export default function RiskAnalyticsPage() {
           label="Top-3 Concentration"
           value={formatPercent(risk?.top3_weight_pct ?? 0, { signed: false, decimals: 1 })}
           sublabel={`HHI ${(risk?.concentration_hhi ?? 0).toFixed(3)}`}
+          href="/positions"
         />
         <MetricCard
           label="Daily Loss Limit"
           value={formatMoney(limits?.daily_loss_limit_inr ?? 10_000, { decimals: 0 })}
           sublabel={`Risk/trade ${formatPercent(limits?.risk_per_trade_pct ?? 0.005, { signed: false, decimals: 2 })}`}
+          href="/execution"
         />
       </div>
 
@@ -283,7 +303,12 @@ export default function RiskAnalyticsPage() {
                   return (
                     <div key={item.symbol} className="space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-medium text-foreground">{item.symbol}</span>
+                        <Link
+                          href={`/markets?symbol=${encodeURIComponent(item.symbol)}`}
+                          className="font-medium text-foreground transition-colors hover:text-primary hover:underline"
+                        >
+                          {item.symbol}
+                        </Link>
                         <div className="flex items-center gap-2 num">
                           <span className={nearCap ? "font-semibold text-warning" : "text-foreground"}>
                             {formatPercent(item.weight_pct, { signed: false, decimals: 1 })}

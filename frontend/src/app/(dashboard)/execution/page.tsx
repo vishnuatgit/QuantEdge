@@ -1148,7 +1148,12 @@ export default function ExecutionCenterPage() {
           </CardHeader>
           <CardContent className="space-y-4 overflow-x-auto text-xs">
             <div>
-              <div className="eyebrow mb-2">Open Positions ({positions.length})</div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="eyebrow">Open Positions ({positions.length})</div>
+                <Link href="/positions" className="text-[11px] font-medium text-primary hover:underline">
+                  All Positions →
+                </Link>
+              </div>
               {positions.length === 0 ? (
                 <p className="rounded border border-dashed border-border p-3 text-subtle">
                   No open paper positions yet. Submit a simulated BUY order to test the ledger.
@@ -1171,8 +1176,15 @@ export default function ExecutionCenterPage() {
                       const qty = Number(p.quantity);
                       const lp = Number(p.last_price);
                       return (
-                        <tr key={String(p.id)}>
-                          <td className="py-2 font-semibold text-foreground">{sym}</td>
+                        <tr key={String(p.id)} className="transition-colors duration-150 hover:bg-surface-2/70">
+                          <td className="py-2 font-semibold text-foreground">
+                            <Link
+                              href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                              className="transition-colors hover:text-primary hover:underline"
+                            >
+                              {sym}
+                            </Link>
+                          </td>
                           <td className="py-2 text-right num">{String(p.quantity)}</td>
                           <td className="py-2 text-right num">{formatMoney(Number(p.avg_entry_price))}</td>
                           <td className="py-2 text-right num">{formatMoney(lp)}</td>
@@ -1231,7 +1243,12 @@ export default function ExecutionCenterPage() {
 
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="eyebrow">Recent Simulated Orders ({orders.length})</div>
+                <div className="flex items-center gap-3">
+                  <div className="eyebrow">Recent Simulated Orders ({orders.length})</div>
+                  <Link href="/orders" className="text-[11px] font-medium text-primary hover:underline">
+                    Full Blotter →
+                  </Link>
+                </div>
                 {orders.some((o) => o.status === "OPEN" || o.status === "PARTIALLY_FILLED") && (
                   <Button
                     type="button"

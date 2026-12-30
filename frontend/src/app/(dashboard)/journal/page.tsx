@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { BookOpen, Plus, RefreshCw, Star, Trash2 } from "lucide-react";
+import { ArrowUpRight, BookOpen, Plus, RefreshCw, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -196,6 +197,12 @@ export default function TradingJournalPage() {
         }
         actions={
           <>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/execution">
+                Execution Center
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void loadJournal()}>
               <RefreshCw className="size-3.5" />
               Refresh
@@ -256,8 +263,20 @@ export default function TradingJournalPage() {
                       />
                     </div>
                     <CardDescription className="mt-1 text-xs">
-                      <span className="font-semibold text-foreground">{entry.symbol}</span> ·{" "}
-                      {entry.strategy_id} · Entry {formatDate(entry.entry_date)}
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(entry.symbol)}`}
+                        className="font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+                      >
+                        {entry.symbol}
+                      </Link>{" "}
+                      ·{" "}
+                      <Link
+                        href={`/backtesting?strategy=${encodeURIComponent(entry.strategy_id)}&symbol=${encodeURIComponent(entry.symbol)}`}
+                        className="transition-colors hover:text-primary hover:underline"
+                      >
+                        {entry.strategy_id}
+                      </Link>{" "}
+                      · Entry {formatDate(entry.entry_date)}
                       {entry.exit_date ? ` → Exit ${formatDate(entry.exit_date)}` : " (Open)"}
                     </CardDescription>
                   </div>
@@ -302,15 +321,31 @@ export default function TradingJournalPage() {
                       </span>
                     ))}
                   </div>
-                  <div className="flex items-center gap-0.5">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`size-3 ${
-                          i < entry.rating ? "fill-warning text-warning" : "text-surface-3"
-                        }`}
-                      />
-                    ))}
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(entry.symbol)}`}
+                        className="font-medium text-muted-foreground hover:text-primary hover:underline"
+                      >
+                        Chart
+                      </Link>
+                      <Link
+                        href={`/execution?symbol=${encodeURIComponent(entry.symbol)}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Trade
+                      </Link>
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`size-3 ${
+                            i < entry.rating ? "fill-warning text-warning" : "text-surface-3"
+                          }`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 </div>
               </CardContent>

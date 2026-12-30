@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { PerformanceChart } from "@/components/charts/performance-chart";
@@ -86,10 +87,24 @@ export default function PerformancePage() {
           />
         }
         actions={
-          <Button variant="outline" size="sm" onClick={() => void loadAll()}>
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/backtesting">
+                Backtesting
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/portfolio">
+                Portfolio
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void loadAll()}>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+          </div>
         }
       />
 
@@ -99,15 +114,17 @@ export default function PerformancePage() {
           value={formatMoney(account?.total_equity ?? 1_000_000, { decimals: 2 })}
           delta={account ? formatPercent(account.total_return_pct) : "—"}
           deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
+          href="/portfolio"
         />
         <MetricCard
           label="6M Ensemble Return (Sim)"
           value={formatPercent(ensRet)}
           delta={formatMoney((ensemble?.metrics?.final_equity ?? 1_000_000) - 1_000_000, { decimals: 0, signed: true })}
           deltaTone={ensRet >= 0 ? "positive" : "negative"}
+          href="/backtesting"
         />
-        <MetricCard label="Ensemble Sharpe Ratio" value={formatRatio(ensSharpe)} sublabel="Rf = 6.5% (India)" />
-        <MetricCard label="Ensemble Max Drawdown" value={formatPercent(ensDd)} deltaTone="negative" />
+        <MetricCard label="Ensemble Sharpe Ratio" value={formatRatio(ensSharpe)} sublabel="Rf = 6.5% (India)" href="/experiments" />
+        <MetricCard label="Ensemble Max Drawdown" value={formatPercent(ensDd)} deltaTone="negative" href="/risk" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -154,12 +171,20 @@ export default function PerformancePage() {
                 <th className="py-2 text-right">Return %</th>
                 <th className="py-2 text-right">Sharpe</th>
                 <th className="py-2 text-right">Max DD</th>
+                <th className="py-2 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
               {(ensemble?.sleeves ?? []).map((s) => (
-                <tr key={s.strategy_key}>
-                  <td className="py-2 font-semibold text-foreground">{s.name}</td>
+                <tr key={s.strategy_key} className="transition-colors duration-150 hover:bg-surface-2/70">
+                  <td className="py-2 font-semibold text-foreground">
+                    <Link
+                      href={`/backtesting?strategy=${encodeURIComponent(s.strategy_key)}`}
+                      className="transition-colors hover:text-primary hover:underline"
+                    >
+                      {s.name}
+                    </Link>
+                  </td>
                   <td className="py-2 text-right num">{s.weight_pct}%</td>
                   <td className="py-2 text-right num">{formatMoney(s.allocated_capital_inr, { decimals: 0 })}</td>
                   <td className="py-2 text-right num">{formatMoney(s.ending_equity_inr, { decimals: 0 })}</td>
@@ -171,6 +196,13 @@ export default function PerformancePage() {
                   </td>
                   <td className="py-2 text-right num">{formatRatio(s.sharpe_ratio)}</td>
                   <td className="py-2 text-right text-negative num">{formatPercent(s.max_drawdown)}</td>
+                  <td className="py-2 text-right">
+                    <Button variant="ghost" size="xs" className="text-primary" asChild>
+                      <Link href={`/backtesting?strategy=${encodeURIComponent(s.strategy_key)}`}>
+                        Backtest
+                      </Link>
+                    </Button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -180,8 +212,12 @@ export default function PerformancePage() {
 
       {/* Persisted Workspace Experiments */}
       <Card className="border-border bg-card">
-        <CardHeader className="pb-2">
+        <CardHeader className="flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-sm font-semibold">Saved Workspace Backtest Runs ({experiments.length})</CardTitle>
+          <Link href="/experiments" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
+            All Experiments
+            <ArrowUpRight className="size-3" />
+          </Link>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {experiments.length === 0 ? (
@@ -197,20 +233,37 @@ export default function PerformancePage() {
                   <th className="py-2 text-right">Return</th>
                   <th className="py-2 text-right">Sharpe</th>
                   <th className="py-2 text-right">Trades</th>
+                  <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {experiments.slice(0, 10).map((e) => (
-                  <tr key={e.run_id}>
+                  <tr key={e.run_id} className="transition-colors duration-150 hover:bg-surface-2/70">
                     <td className="py-2 font-mono text-[11px]">{e.run_id}</td>
                     <td className="py-2 font-medium text-foreground">{e.strategy_name}</td>
-                    <td className="py-2">{e.instrument_id}</td>
+                    <td className="py-2">
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(e.instrument_id)}`}
+                        className="font-mono text-[11px] text-foreground transition-colors hover:text-primary hover:underline"
+                      >
+                        {e.instrument_id}
+                      </Link>
+                    </td>
                     <td className="py-2"><StatusBadge label={e.data_source_type} tone={e.data_source_type === "IMPORTED" ? "positive" : "neutral"} /></td>
                     <td className={`py-2 text-right num ${(e.metrics.total_return ?? 0) >= 0 ? "text-positive" : "text-negative"}`}>
                       {formatPercent(e.metrics.total_return ?? 0)}
                     </td>
                     <td className="py-2 text-right num">{formatRatio(e.metrics.sharpe_ratio ?? 0)}</td>
                     <td className="py-2 text-right num">{e.trades_count}</td>
+                    <td className="py-2 text-right">
+                      <Button variant="ghost" size="xs" className="text-primary" asChild>
+                        <Link
+                          href={`/backtesting?strategy=${encodeURIComponent(e.strategy_id || e.strategy_name)}&symbol=${encodeURIComponent(e.instrument_id)}`}
+                        >
+                          Re-Run
+                        </Link>
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

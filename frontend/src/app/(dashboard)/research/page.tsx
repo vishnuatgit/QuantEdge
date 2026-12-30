@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { BookOpenCheck, FlaskConical, NotebookPen, Play, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, BookOpenCheck, FlaskConical, NotebookPen, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
@@ -188,10 +189,30 @@ export default function ResearchWorkspacePage() {
         description="Interactive Engle-Granger cointegration lab, 2-leg market-neutral pairs backtester, and workspace-persisted research notes."
         badge={<StatusBadge label="Backend-Persisted Lab" tone="info" dot />}
         actions={
-          <Button size="sm" onClick={() => setOpen(true)}>
-            <Plus className="size-3.5" />
-            New Research Note
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/markets?symbol=${encodeURIComponent(symA)}`}>
+                Spot Chart
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/backtesting?symbol=${encodeURIComponent(mlInstrument)}`}>
+                Backtesting
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/execution?symbol=${encodeURIComponent(mlInstrument)}`}>
+                Paper Trade
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <Plus className="size-3.5" />
+              New Research Note
+            </Button>
+          </div>
         }
       />
 

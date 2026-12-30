@@ -176,7 +176,7 @@ export default function StrategyMarketplacePage() {
         {filtered.map((t) => {
           const isOptions = t.engine === "options_payoff" || t.category === "Options";
           return (
-            <Card key={t.id} className="flex flex-col justify-between border-border bg-card">
+            <Card key={t.id} className="flex flex-col justify-between border-border bg-card transition-all duration-150 hover:border-primary/40">
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
                   <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
@@ -228,10 +228,15 @@ export default function StrategyMarketplacePage() {
       <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-surface sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              {payoff?.strategy_name ?? activeOptKey}
-              <StatusBadge label="ANALYTICAL_BLACK_SCHOLES" tone="info" />
-            </DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                {payoff?.strategy_name ?? activeOptKey}
+                <StatusBadge label="ANALYTICAL_BLACK_SCHOLES" tone="info" />
+              </DialogTitle>
+              <Button variant="outline" size="xs" asChild>
+                <Link href="/options">Open Options Terminal</Link>
+              </Button>
+            </div>
             <DialogDescription className="text-xs">
               {payoff?.disclaimer ?? "Theoretical Black-Scholes expiry payoff curve, margin estimate and net Greeks."}
             </DialogDescription>

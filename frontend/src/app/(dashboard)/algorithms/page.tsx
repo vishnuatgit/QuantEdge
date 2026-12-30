@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Calculator, Cpu } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Calculator, Cpu } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -96,6 +97,28 @@ export default function AlgorithmLibraryPage() {
         title="Algorithm & Indicator Library"
         description="Complete causal library of technical indicators, Engle-Granger cointegration, statistical methods and Black-Scholes options analytics."
         badge={<StatusBadge label={`${operationalCount} / ${items.length} Operational`} tone="positive" dot />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/options">
+                Options Terminal
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/strategy-lab">
+                Strategy Lab
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button size="sm" asChild>
+              <Link href="/backtesting">
+                Backtesting
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
+        }
       />
 
       <div className="overflow-x-auto pb-1">
@@ -128,24 +151,46 @@ export default function AlgorithmLibraryPage() {
       <FilterBar search={search} onSearchChange={setSearch} placeholder="Search indicators, statistical methods..." />
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {filtered.map((a) => (
-          <Card key={a.id} className="border-border bg-card">
-            <CardHeader className="pb-2">
-              <div className="flex items-start justify-between gap-2">
-                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
-                  <Cpu className="size-3.5 text-primary" />
-                  {a.name}
-                </CardTitle>
-                <StatusBadge label={a.status} tone="positive" dot />
-              </div>
-              <CardDescription className="text-xs">{a.description}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between text-[11px] text-subtle">
-              <span>{a.category} · {a.kind}</span>
-              <span className="font-mono">Warm-up: {a.warmup_bars} bars</span>
-            </CardContent>
-          </Card>
-        ))}
+        {filtered.map((a) => {
+          const targetHref =
+            a.category === "Options Analytics"
+              ? "/options"
+              : a.category === "Statistical"
+                ? "/research"
+                : "/strategy-lab";
+          const targetLabel =
+            a.category === "Options Analytics"
+              ? "Options Lab"
+              : a.category === "Statistical"
+                ? "Quant Research"
+                : "Use in Builder";
+          return (
+            <Card key={a.id} className="border-border bg-card transition-all duration-150 hover:border-primary/40">
+              <CardHeader className="pb-2">
+                <div className="flex items-start justify-between gap-2">
+                  <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                    <Cpu className="size-3.5 text-primary" />
+                    {a.name}
+                  </CardTitle>
+                  <StatusBadge label={a.status} tone="positive" dot />
+                </div>
+                <CardDescription className="text-xs">{a.description}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex items-center justify-between gap-2 text-[11px] text-subtle">
+                <span className="truncate">
+                  {a.category} · {a.kind} · Warm-up {a.warmup_bars}
+                </span>
+                <Link
+                  href={targetHref}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-medium text-primary hover:underline"
+                >
+                  {targetLabel}
+                  <ArrowUpRight className="size-3" />
+                </Link>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
       {/* Interactive Black-Scholes Greeks & Analytical Option Chain */}
@@ -161,9 +206,15 @@ export default function AlgorithmLibraryPage() {
                 Exact European pricing, Greeks, PCR and Max Pain (ANALYTICAL_BLACK_SCHOLES — illustrative OI)
               </CardDescription>
             </div>
-            {chain && (
-              <StatusBadge label={`PCR (OI): ${chain.pcr_oi} · Max Pain: ₹${chain.max_pain_strike}`} tone="info" />
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {chain && (
+                <StatusBadge label={`PCR (OI): ${chain.pcr_oi} · Max Pain: ₹${chain.max_pain_strike}`} tone="info" />
+              )}
+              <Link href="/options" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
+                Full Options Terminal
+                <ArrowUpRight className="size-3" />
+              </Link>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4 text-xs">
