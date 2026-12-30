@@ -85,8 +85,26 @@ export default function CommandCenterPage() {
   const [simMode, setSimMode] = React.useState<SimMode>("macd_portfolio");
   const [simCurve, setSimCurve] = React.useState<{ date: string; equity: number; benchmark: number }[]>([]);
   const [simMetrics, setSimMetrics] = React.useState<Record<string, number> | null>(null);
-  const [simLoading, setSimLoading] = React.useState(false);
+  const [simLoading, setSimLoading] = React.useState(true);
+  const [seedingDemo, setSeedingDemo] = React.useState(false);
   const [backendOnline, setBackendOnline] = React.useState<boolean | null>(null);
+
+  const handleSeedDemoTrades = React.useCallback(async () => {
+    setSeedingDemo(true);
+    try {
+      const res = await quantEdgeApi.seedDemoPaper();
+      setAccount(res.account);
+      if (res.already_seeded) {
+        toast.info("Sample NSE trades are already loaded on this ₹10L account.");
+      } else {
+        toast.success("Loaded 3 sample NSE paper trades on ₹10L account");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load sample trades");
+    } finally {
+      setSeedingDemo(false);
+    }
+  }, []);
 
   const runSimulation = React.useCallback(async (mode: SimMode) => {
     setSimMode(mode);
@@ -122,29 +140,38 @@ export default function CommandCenterPage() {
 
   React.useEffect(() => {
     let active = true;
-    Promise.all([
-      quantEdgeApi.getPaperAccount(),
-      quantEdgeApi.listExperiments(),
-      quantEdgeApi.runPortfolioBacktest({
+    // Load fast KPI & experiment counts immediately so the header never stalls on the 6M backtest
+    Promise.all([quantEdgeApi.getPaperAccount(), quantEdgeApi.listExperiments()])
+      .then(([acct, exps]) => {
+        if (!active) return;
+        setAccount(acct);
+        setExperiments(exps.experiments.slice(0, 6));
+        setBackendOnline(true);
+      })
+      .catch(() => {
+        if (active) setBackendOnline(false);
+      });
+
+    quantEdgeApi
+      .runPortfolioBacktest({
         strategy_key: "macd_momentum",
         start_date: "2026-06-28",
         end_date: "2026-12-28",
         initial_capital: 1_000_000,
         max_open_positions: 5,
         max_exposure_pct: 0.7,
-      }),
-    ])
-      .then(([acct, exps, pbt]) => {
+      })
+      .then((pbt) => {
         if (!active) return;
-        setAccount(acct);
-        setExperiments(exps.experiments.slice(0, 6));
         setSimCurve(pbt.equity_curve);
         setSimMetrics(pbt.metrics);
         setBackendOnline(true);
       })
-      .catch(() => {
-        if (active) setBackendOnline(false);
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSimLoading(false);
       });
+
     return () => {
       active = false;
     };
@@ -481,8 +508,17 @@ export default function CommandCenterPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                {simCurve.length > 0 && (
+                {simCurve.length > 0 ? (
                   <EquityCurveChart data={simCurve} currency="INR" showBenchmark height={250} />
+                ) : (
+                  <div className="flex h-[250px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border/70 bg-surface-2/30 text-xs text-muted-foreground">
+                    <RefreshCw className={cn("size-4 text-primary", simLoading && "animate-spin")} />
+                    <span>
+                      {simLoading
+                        ? "Running 6-month chronological NIFTY 50 simulation..."
+                        : "Simulation ready — reload or run from Backtesting Studio"}
+                    </span>
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -538,9 +574,22 @@ export default function CommandCenterPage() {
                 <span className="h-px w-8 bg-border" />
                 <span className="text-[11px] text-subtle">Real-time ledger state · INR</span>
               </div>
-              <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">
-                Manage Account &amp; Reset →
-              </Link>
+              <div className="flex items-center gap-3">
+                {account && account.open_positions_count === 0 && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={seedingDemo}
+                    onClick={() => void handleSeedDemoTrades()}
+                  >
+                    {seedingDemo ? <RefreshCw className="size-3 animate-spin" /> : <Play className="size-3" />}
+                    Load 3 Sample Trades
+                  </Button>
+                )}
+                <Link href="/execution" className="text-[11px] font-medium text-primary hover:underline">
+                  Manage Account &amp; Reset →
+                </Link>
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard
@@ -651,8 +700,17 @@ export default function CommandCenterPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {simCurve.length > 0 && (
+                  {simCurve.length > 0 ? (
                     <EquityCurveChart data={simCurve} currency="INR" showBenchmark height={280} />
+                  ) : (
+                    <div className="flex h-[280px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border/70 bg-surface-2/30 text-xs text-muted-foreground">
+                      <RefreshCw className={cn("size-4 text-primary", simLoading && "animate-spin")} />
+                      <span>
+                        {simLoading
+                          ? "Running 6-month chronological NIFTY 50 simulation..."
+                          : "Click Run to simulate ₹10,00,000 over 6 months"}
+                      </span>
+                    </div>
                   )}
                   {simMetrics && (
                     <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">

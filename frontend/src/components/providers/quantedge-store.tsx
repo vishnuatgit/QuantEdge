@@ -14,8 +14,10 @@ import {
 import { STRATEGIES } from "@/data/mock/strategies";
 import {
   API_BASE_URL,
+  bootstrapAuthSession,
   getApiAccessToken,
   quantEdgeApi,
+  resetAuthBootstrap,
   setApiAccessToken,
   setApiAuthContext,
   type AuthSessionPayload,
@@ -104,23 +106,6 @@ interface QuantEdgeContextValue {
 
 const QuantEdgeContext = React.createContext<QuantEdgeContextValue | null>(null);
 
-// Deduplicate React 19 StrictMode double-mount refresh calls so single-use
-// rotating HttpOnly refresh cookies are never consumed & revoked by a duplicate request.
-let inflightRefresh: Promise<AuthSessionPayload | null> | null = null;
-function fetchRefreshOnce(): Promise<AuthSessionPayload | null> {
-  if (!inflightRefresh) {
-    inflightRefresh = quantEdgeApi
-      .authRefresh()
-      .catch(() => null)
-      .finally(() => {
-        setTimeout(() => {
-          inflightRefresh = null;
-        }, 1000);
-      });
-  }
-  return inflightRefresh;
-}
-
 export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspaceId, _setActiveWorkspaceId] = React.useState<string>("ws-personal");
   const [experienceMode, setExperienceMode] = React.useState<"visual" | "hybrid" | "developer">("hybrid");
@@ -143,6 +128,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
     (id: string) => {
       // Switching demo persona drops back to demo_header mode explicitly
       setApiAccessToken(null);
+      resetAuthBootstrap();
       setAuthMode("demo_header");
       setApiAuthContext(id, activeWorkspaceId);
       _setActiveUserId(id);
@@ -258,6 +244,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   const logoutSession = React.useCallback(async () => {
     await quantEdgeApi.authLogout().catch(() => null);
     setApiAccessToken(null);
+    resetAuthBootstrap();
     setAuthMode("demo_header");
     setApiAuthContext("usr-admin", "ws-personal");
     _setActiveUserId("usr-admin");
@@ -267,7 +254,7 @@ export function QuantEdgeProvider({ children }: { children: React.ReactNode }) {
   // On initial mount, silently restore an existing HttpOnly refresh session if present
   React.useEffect(() => {
     let active = true;
-    fetchRefreshOnce()
+    bootstrapAuthSession()
       .then((payload) => {
         if (!active || !payload?.access_token) return;
         loginWithSession(payload);

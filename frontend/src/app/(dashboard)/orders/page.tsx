@@ -34,6 +34,7 @@ export default function OrdersPage() {
   const [offline, setOffline] = React.useState(false);
   const [tab, setTab] = React.useState<OrderTab>("all");
   const [search, setSearch] = React.useState("");
+  const [seeding, setSeeding] = React.useState(false);
 
   const canOrder = hasPermission("paper:order");
 
@@ -324,11 +325,35 @@ export default function OrdersPage() {
       {orders.length === 0 ? (
         <EmptyState
           title="No paper orders yet"
-          description="Submit a simulated NSE/BSE MARKET or LIMIT order in Execution Center."
+          description="Load 3 sample NSE paper trades right now or submit custom orders in Execution Center."
           action={
-            <Button size="sm" asChild>
-              <Link href="/execution">Open Execution Center</Link>
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                size="sm"
+                disabled={seeding || offline}
+                onClick={async () => {
+                  setSeeding(true);
+                  try {
+                    const res = await quantEdgeApi.seedDemoPaper();
+                    toast.success(
+                      res.already_seeded
+                        ? "Sample NSE trades are already loaded."
+                        : "Loaded 3 sample NSE paper trades on ₹10L account",
+                    );
+                    await loadOrders();
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Failed to load sample trades");
+                  } finally {
+                    setSeeding(false);
+                  }
+                }}
+              >
+                {seeding ? "Loading..." : "Load 3 Sample NSE Trades"}
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/execution">Open Execution Center</Link>
+              </Button>
+            </div>
           }
         />
       ) : (

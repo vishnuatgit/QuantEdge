@@ -32,6 +32,7 @@ export default function PositionsPage() {
   const [offline, setOffline] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [strategyFilter, setStrategyFilter] = React.useState("all");
+  const [seeding, setSeeding] = React.useState(false);
 
   const loadData = React.useCallback(async () => {
     try {
@@ -211,11 +212,35 @@ export default function PositionsPage() {
       {positions.length === 0 ? (
         <EmptyState
           title="No open positions in this workspace"
-          description="Route a simulated paper order or load sample trades in Execution Center."
+          description="Load 3 sample NSE paper trades right now or route custom orders in Execution Center."
           action={
-            <Button size="sm" asChild>
-              <Link href="/execution">Open Execution Center</Link>
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                size="sm"
+                disabled={seeding || offline}
+                onClick={async () => {
+                  setSeeding(true);
+                  try {
+                    const res = await quantEdgeApi.seedDemoPaper();
+                    toast.success(
+                      res.already_seeded
+                        ? "Sample NSE trades are already loaded."
+                        : "Loaded 3 sample NSE paper trades on ₹10L account",
+                    );
+                    await loadData();
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Failed to load sample trades");
+                  } finally {
+                    setSeeding(false);
+                  }
+                }}
+              >
+                {seeding ? "Loading..." : "Load 3 Sample NSE Trades"}
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/execution">Open Execution Center</Link>
+              </Button>
+            </div>
           }
         />
       ) : (

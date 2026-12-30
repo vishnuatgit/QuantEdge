@@ -35,6 +35,8 @@ let _authUserId = "usr-admin";
 let _authWorkspaceId = "ws-personal";
 let _accessToken: string | null = null;
 let _refreshInFlight: Promise<string | null> | null = null;
+let _bootstrapPromise: Promise<AuthSessionPayload | null> | null = null;
+let _bootstrapCompleted = false;
 
 export function setApiAuthContext(userId: string, workspaceId: string): void {
   _authUserId = userId || "usr-admin";
@@ -43,6 +45,46 @@ export function setApiAuthContext(userId: string, workspaceId: string): void {
 
 export function setApiAccessToken(token: string | null): void {
   _accessToken = token;
+  if (token) _bootstrapCompleted = true;
+}
+
+export function resetAuthBootstrap(): void {
+  _bootstrapCompleted = true;
+  _bootstrapPromise = null;
+}
+
+export function bootstrapAuthSession(): Promise<AuthSessionPayload | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (_accessToken) {
+    _bootstrapCompleted = true;
+    return Promise.resolve(null);
+  }
+  if (_bootstrapPromise) return _bootstrapPromise;
+  _bootstrapPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+  })
+    .then(async (r) => {
+      if (!r.ok) return null;
+      const d = (await r.json().catch(() => null)) as AuthSessionPayload | null;
+      if (d?.access_token) {
+        _accessToken = d.access_token;
+        if (d.user?.id && d.workspace_id) {
+          setApiAuthContext(d.user.id, d.workspace_id);
+        }
+        return d;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      _bootstrapCompleted = true;
+      setTimeout(() => {
+        _bootstrapPromise = null;
+      }, 1000);
+    });
+  return _bootstrapPromise;
 }
 
 export function getApiAccessToken(): string | null {
@@ -78,6 +120,15 @@ async function _trySilentRefresh(): Promise<string | null> {
 }
 
 async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+  if (
+    typeof window !== "undefined" &&
+    !path.startsWith("/auth/") &&
+    !_accessToken &&
+    !_bootstrapCompleted
+  ) {
+    await bootstrapAuthSession();
+  }
+
   const authHeaders: Record<string, string> = _accessToken
     ? { Authorization: `Bearer ${_accessToken}`, "X-Workspace-Id": _authWorkspaceId }
     : { "X-User-Id": _authUserId, "X-Workspace-Id": _authWorkspaceId };
@@ -93,10 +144,13 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
     cache: "no-store",
   });
 
-  if (res.status === 401 && _accessToken && !retried && !path.startsWith("/auth/")) {
+  if (res.status === 401 && !retried && !path.startsWith("/auth/")) {
     const renewed = await _trySilentRefresh();
     if (renewed) {
       return request<T>(path, init, true);
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+      window.location.replace("/login");
     }
   }
 
@@ -400,6 +454,10 @@ async function downloadTextFile(
   fallbackFilename: string,
   retried = false,
 ): Promise<string> {
+  if (typeof window !== "undefined" && !_accessToken && !_bootstrapCompleted) {
+    await bootstrapAuthSession();
+  }
+
   const authHeaders: Record<string, string> = _accessToken
     ? { Authorization: `Bearer ${_accessToken}`, "X-Workspace-Id": _authWorkspaceId }
     : { "X-User-Id": _authUserId, "X-Workspace-Id": _authWorkspaceId };
@@ -411,10 +469,13 @@ async function downloadTextFile(
     cache: "no-store",
   });
 
-  if (res.status === 401 && _accessToken && !retried) {
+  if (res.status === 401 && !retried) {
     const renewed = await _trySilentRefresh();
     if (renewed) {
       return downloadTextFile(path, fallbackFilename, true);
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+      window.location.replace("/login");
     }
   }
   if (!res.ok) {

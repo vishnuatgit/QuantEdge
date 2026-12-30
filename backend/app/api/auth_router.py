@@ -109,13 +109,20 @@ def _clear_refresh_cookie(response: Response) -> None:
 
 
 def _default_workspace_for_user(db: Session, user: UserModel) -> str:
-    membership = db.scalar(
-        select(WorkspaceMembershipModel).where(
-            WorkspaceMembershipModel.user_id == user.id,
-            WorkspaceMembershipModel.status == "active",
+    memberships = list(
+        db.scalars(
+            select(WorkspaceMembershipModel)
+            .where(
+                WorkspaceMembershipModel.user_id == user.id,
+                WorkspaceMembershipModel.status == "active",
+            )
+            .order_by(WorkspaceMembershipModel.workspace_id.asc())
         )
     )
-    return membership.workspace_id if membership else "ws-personal"
+    for m in memberships:
+        if m.workspace_id == "ws-personal":
+            return "ws-personal"
+    return memberships[0].workspace_id if memberships else "ws-personal"
 
 
 def _build_auth_response(db: Session, user: UserModel, workspace_id: str) -> dict:
