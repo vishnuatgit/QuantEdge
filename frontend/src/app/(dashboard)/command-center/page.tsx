@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpen,
@@ -70,6 +71,7 @@ const EXPERIENCE_CARDS = [
 ];
 
 export default function CommandCenterPage() {
+  const router = useRouter();
   const {
     activeWorkspace,
     settings,
@@ -253,10 +255,10 @@ export default function CommandCenterPage() {
                   toast.info(`Switched screen to ${card.title} Experience`);
                 }}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all",
+                  "flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 ease-out active:scale-[0.99]",
                   active
                     ? "border-primary/60 bg-primary/10 shadow-[inset_0_1px_0_0_rgba(85,214,194,0.2)]"
-                    : "border-border/80 bg-card hover:border-border hover:bg-surface-2/60",
+                    : "border-border/80 bg-card hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface-2/70 hover:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.65)]",
                 )}
               >
                 <span
@@ -299,6 +301,7 @@ export default function CommandCenterPage() {
               delta="100% risk-free virtual ₹10 Lakhs"
               deltaTone="positive"
               icon={Wallet}
+              href="/portfolio"
             />
             <MetricCard
               label="Practice Profit / Loss"
@@ -306,6 +309,7 @@ export default function CommandCenterPage() {
               delta={account?.reconciliation.reconciled ? "All trades verified" : "Ready to start"}
               deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
               icon={TrendingUp}
+              href="/performance"
             />
             <MetricCard
               label="Safety Guardrails"
@@ -314,6 +318,7 @@ export default function CommandCenterPage() {
               deltaTone="positive"
               sublabel="No real money"
               icon={ShieldCheck}
+              href="/risk"
             />
           </div>
 
@@ -383,7 +388,7 @@ export default function CommandCenterPage() {
                   {steps.map((step, idx) => (
                     <div
                       key={step.id}
-                      className="flex flex-col justify-between gap-2 rounded-lg border border-border/70 bg-surface-2/40 p-3"
+                      className="qe-interactive flex flex-col justify-between gap-2 rounded-lg border border-border/70 bg-surface-2/40 p-3"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
@@ -457,7 +462,7 @@ export default function CommandCenterPage() {
               ].map((item) => {
                 const Icon = item.icon;
                 return (
-                  <Card key={item.step} className="qe-panel flex flex-col justify-between">
+                  <Card key={item.step} className="qe-panel qe-interactive flex flex-col justify-between">
                     <CardHeader className="pb-2">
                       <div className="flex items-center justify-between">
                         <span className="rounded bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary uppercase">
@@ -599,6 +604,7 @@ export default function CommandCenterPage() {
                 deltaTone={(account?.total_return_pct ?? 0) >= 0 ? "positive" : "negative"}
                 sublabel="INR · Simulated"
                 icon={Briefcase}
+                href="/portfolio"
               />
               <MetricCard
                 label="Available Cash"
@@ -606,6 +612,7 @@ export default function CommandCenterPage() {
                 delta={`${formatPercent(1 - (account?.exposure_pct ?? 0), { signed: false, decimals: 1 })} cash`}
                 sublabel="70% exposure cap"
                 icon={Wallet}
+                href="/execution"
               />
               <MetricCard
                 label="Net P&L (After Costs)"
@@ -614,6 +621,7 @@ export default function CommandCenterPage() {
                 deltaTone={(account?.net_pnl ?? 0) >= 0 ? "positive" : "negative"}
                 sublabel={`Costs ${formatMoney(account?.total_trading_costs ?? 0)}`}
                 icon={TrendingUp}
+                href="/performance"
               />
               <MetricCard
                 label="Positions & Risk Cap"
@@ -626,6 +634,7 @@ export default function CommandCenterPage() {
                 deltaTone={account?.risk_limits.kill_switch_active ? "negative" : "positive"}
                 sublabel={`₹${(account?.risk_limits.daily_loss_limit_inr ?? 10000).toLocaleString("en-IN")} daily cap`}
                 icon={account?.risk_limits.kill_switch_active ? ShieldAlert : CheckCircle2}
+                href="/positions"
               />
             </div>
           </section>
@@ -752,16 +761,16 @@ export default function CommandCenterPage() {
                     <Link
                       key={item.step}
                       href={item.href}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface-2/40 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-surface-2"
+                      className="qe-interactive group flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface-2/40 px-3 py-2"
                     >
                       <div className="flex items-center gap-2.5">
                         <span className="font-mono text-[11px] font-semibold text-primary">{item.step}</span>
                         <div>
-                          <div className="font-medium text-foreground">{item.title}</div>
+                          <div className="font-medium text-foreground transition-colors group-hover:text-primary">{item.title}</div>
                           <div className="text-[11px] text-subtle">{item.desc}</div>
                         </div>
                       </div>
-                      <ArrowUpRight className="size-3.5 shrink-0 text-subtle" />
+                      <ArrowUpRight className="size-3.5 shrink-0 text-subtle transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
                     </Link>
                   ))}
                 </CardContent>
@@ -785,14 +794,21 @@ export default function CommandCenterPage() {
                   const inst = getInstrument(sym);
                   if (!inst) return null;
                   return (
-                    <Link key={sym} href={`/markets?symbol=${encodeURIComponent(sym)}`} className="flex items-center justify-between py-2 text-xs hover:bg-surface-2/40">
+                    <Link
+                      key={sym}
+                      href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                      className="qe-row-link group -mx-2 flex items-center justify-between rounded-md px-2 py-2 text-xs"
+                    >
                       <div>
-                        <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
+                        <div className="font-semibold text-foreground transition-colors group-hover:text-primary">{inst.displaySymbol}</div>
                         <div className="text-[11px] text-subtle">{inst.exchange}</div>
                       </div>
-                      <div className="text-right num">
-                        <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
-                        <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                      <div className="flex items-center gap-2 text-right num">
+                        <div>
+                          <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
+                          <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                        </div>
+                        <ArrowUpRight className="size-3.5 text-primary opacity-0 transition-all duration-150 group-hover:opacity-100" />
                       </div>
                     </Link>
                   );
@@ -816,16 +832,23 @@ export default function CommandCenterPage() {
                     const inst = getInstrument(sym);
                     if (!inst) return null;
                     return (
-                      <div key={sym} className="flex items-center justify-between py-2 text-xs">
+                      <Link
+                        key={sym}
+                        href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                        className="qe-row-link group -mx-2 flex items-center justify-between rounded-md px-2 py-2 text-xs"
+                      >
                         <div>
-                          <div className="font-semibold text-foreground">{inst.displaySymbol}</div>
+                          <div className="font-semibold text-foreground transition-colors group-hover:text-primary">{inst.displaySymbol}</div>
                           <div className="max-w-[160px] truncate text-[11px] text-subtle">{inst.name}</div>
                         </div>
-                        <div className="text-right num">
-                          <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
-                          <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                        <div className="flex items-center gap-2 text-right num">
+                          <div>
+                            <div className="font-medium text-foreground">{formatPrice(inst.price, inst.currency, inst.decimals)}</div>
+                            <div className={inst.changePct >= 0 ? "text-positive" : "text-negative"}>{formatPercent(inst.changePct)}</div>
+                          </div>
+                          <ArrowUpRight className="size-3.5 text-primary opacity-0 transition-all duration-150 group-hover:opacity-100" />
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </CardContent>
@@ -848,6 +871,7 @@ export default function CommandCenterPage() {
               delta={account?.reconciliation.reconciled ? "Ledger Δ ₹0.00" : "Check Ledger"}
               deltaTone="positive"
               icon={Terminal}
+              href="/portfolio"
             />
             <MetricCard
               label="Persisted Experiments"
@@ -855,6 +879,7 @@ export default function CommandCenterPage() {
               delta="IS/OOS + Monte Carlo"
               sublabel="SQLite / PG"
               icon={GitCompareArrows}
+              href="/experiments"
             />
             <MetricCard
               label="Causal Algorithm Engine"
@@ -863,6 +888,7 @@ export default function CommandCenterPage() {
               deltaTone="positive"
               sublabel="NumPy + Pandas"
               icon={Cpu}
+              href="/algorithms"
             />
             <MetricCard
               label="Execution Sandbox Policy"
@@ -871,6 +897,7 @@ export default function CommandCenterPage() {
               deltaTone={backendOnline ? "positive" : "warning"}
               sublabel="RBAC enforced"
               icon={Code2}
+              href="/python-workspace"
             />
           </div>
 
@@ -916,11 +943,11 @@ export default function CommandCenterPage() {
                     <Link
                       key={tool.href}
                       href={tool.href}
-                      className="qe-panel flex items-start gap-2.5 p-3.5 transition-colors hover:border-primary/40"
+                      className="qe-panel qe-interactive group flex items-start gap-2.5 p-3.5"
                     >
-                      <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <Icon className="mt-0.5 size-4 shrink-0 text-primary transition-transform duration-150 group-hover:scale-110" />
                       <div>
-                        <div className="text-xs font-semibold text-foreground">{tool.title}</div>
+                        <div className="text-xs font-semibold text-foreground transition-colors group-hover:text-primary">{tool.title}</div>
                         <div className="text-[11px] text-subtle">{tool.desc}</div>
                       </div>
                     </Link>
@@ -960,10 +987,18 @@ export default function CommandCenterPage() {
                     </thead>
                     <tbody className="divide-y divide-border/50">
                       {experiments.map((exp) => (
-                        <tr key={exp.run_id}>
-                          <td className="py-2 font-mono text-[11px] text-foreground">{exp.run_id}</td>
+                        <tr
+                          key={exp.run_id}
+                          onClick={() =>
+                            router.push(
+                              `/backtesting?strategy=${encodeURIComponent(exp.strategy_id || exp.strategy_name)}&symbol=${encodeURIComponent(exp.instrument_id)}`,
+                            )
+                          }
+                          className="qe-row-link"
+                        >
+                          <td className="py-2 pl-1 font-mono text-[11px] text-foreground">{exp.run_id}</td>
                           <td className="py-2 text-muted-foreground">{exp.strategy_name}</td>
-                          <td className="py-2 font-mono text-[11px]">{exp.instrument_id}</td>
+                          <td className="py-2 font-mono text-[11px] text-primary">{exp.instrument_id}</td>
                           <td
                             className={`py-2 text-right font-semibold num ${
                               (exp.metrics.total_return ?? 0) >= 0 ? "text-positive" : "text-negative"
@@ -971,7 +1006,7 @@ export default function CommandCenterPage() {
                           >
                             {formatPercent(exp.metrics.total_return ?? 0)}
                           </td>
-                          <td className="py-2 text-right num">
+                          <td className="py-2 pr-1 text-right num">
                             {formatRatio(exp.metrics.sharpe_ratio ?? 0)}
                           </td>
                         </tr>

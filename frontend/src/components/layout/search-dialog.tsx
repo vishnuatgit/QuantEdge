@@ -48,7 +48,7 @@ export function SearchDialog() {
                   key={item.href}
                   value={`${item.title} ${item.group} ${item.description}`}
                   onSelect={() => navigate(item.href)}
-                  className="flex items-center justify-between gap-3 py-2"
+                  className="flex cursor-pointer items-center justify-between gap-3 py-2 transition-colors"
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className="size-4 text-primary" />
@@ -73,7 +73,7 @@ export function SearchDialog() {
                 key={inst.symbol}
                 value={`${inst.symbol} ${inst.displaySymbol} ${inst.name} ${inst.exchange}`}
                 onSelect={() => navigate(`/markets?symbol=${encodeURIComponent(inst.symbol)}`)}
-                className="flex items-center justify-between gap-3 py-2"
+                className="flex cursor-pointer items-center justify-between gap-3 py-2 transition-colors"
               >
                 <div className="flex items-center gap-2.5">
                   <CandlestickChart className="size-4 text-info" />
@@ -110,8 +110,8 @@ export function SearchDialog() {
               <CommandItem
                 key={s.id}
                 value={`${s.name} ${s.category} ${s.universe} ${s.tags.join(" ")}`}
-                onSelect={() => navigate("/strategies")}
-                className="flex items-center justify-between gap-3 py-2"
+                onSelect={() => navigate(`/backtesting?strategy=${encodeURIComponent(s.id)}`)}
+                className="flex cursor-pointer items-center justify-between gap-3 py-2 transition-colors"
               >
                 <div className="flex items-center gap-2.5">
                   <FlaskConical className="size-4 text-primary" />

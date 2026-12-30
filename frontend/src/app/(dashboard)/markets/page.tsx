@@ -41,6 +41,75 @@ export default function MarketsPage() {
   const [chartBars, setChartBars] = React.useState<OhlcvBarPoint[]>([]);
   const [chartSource, setChartSource] = React.useState("SIMULATED");
   const [offline, setOffline] = React.useState(false);
+  const appliedQuerySymbolRef = React.useRef<string | null>(null);
+
+  const matchInstrument = React.useCallback((rawSymbol: string, list: InstRow[]): InstRow | undefined => {
+    const clean = decodeURIComponent(rawSymbol).trim().toUpperCase();
+    if (!clean) return undefined;
+    const bare = clean.includes(":") ? clean.split(":").slice(1).join(":") : clean;
+    const alias =
+      bare === "NIFTY" || bare === "NIFTY 50" || bare === "NIFTY50"
+        ? "NIFTY50"
+        : bare === "BANKNIFTY" || bare === "NIFTYBANK"
+          ? "BANKNIFTY"
+          : bare;
+    return (
+      list.find((i) => i.id.toUpperCase() === clean) ??
+      list.find((i) => i.symbol.toUpperCase() === bare) ??
+      list.find((i) => i.id.toUpperCase() === `NSE:${bare}`) ??
+      list.find((i) => i.id.toUpperCase() === `BSE:${bare}`) ??
+      list.find((i) => i.symbol.toUpperCase() === alias || i.id.toUpperCase() === `NSE:${alias}`)
+    );
+  }, []);
+
+  const applyTypeFilterFor = React.useCallback((inst: InstRow) => {
+    if (inst.instrument_type === "INDEX") {
+      setTypeFilter("INDEX");
+    } else if (inst.instrument_type.includes("FUTURE") || inst.instrument_type.includes("OPTION")) {
+      setTypeFilter("DERIV");
+    } else if (inst.instrument_type === "EQUITY") {
+      setTypeFilter("EQUITY");
+    } else {
+      setTypeFilter("ALL");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || instruments.length === 0) return;
+    const raw = new URLSearchParams(window.location.search).get("symbol");
+    if (!raw || appliedQuerySymbolRef.current === raw) return;
+    appliedQuerySymbolRef.current = raw;
+    const timer = window.setTimeout(() => {
+      const matched = matchInstrument(raw, instruments);
+      if (matched) {
+        setSelectedId(matched.id);
+        applyTypeFilterFor(matched);
+      } else {
+        const normalized = raw.includes(":") ? raw.toUpperCase() : `NSE:${raw.toUpperCase()}`;
+        setSelectedId(normalized);
+        setTypeFilter("ALL");
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [instruments, matchInstrument, applyTypeFilterFor]);
+
+  const handleSelectFromPulse = React.useCallback(
+    (instId: string) => {
+      const matched = matchInstrument(instId, instruments);
+      const nextId = matched?.id ?? instId.toUpperCase();
+      setSelectedId(nextId);
+      if (matched) {
+        applyTypeFilterFor(matched);
+      } else {
+        setTypeFilter("ALL");
+      }
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", `/markets?symbol=${encodeURIComponent(nextId)}`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [instruments, matchInstrument, applyTypeFilterFor],
+  );
 
   const loadMarkets = React.useCallback(async () => {
     try {
@@ -267,8 +336,8 @@ export default function MarketsPage() {
                   key={inst.id}
                   onClick={() => setSelectedId(inst.id)}
                   className={cn(
-                    "cursor-pointer transition-colors hover:bg-surface-2/60",
-                    selected?.id === inst.id && "bg-surface-2",
+                    "cursor-pointer transition-colors duration-150 hover:bg-surface-2/70",
+                    selected?.id === inst.id && "bg-surface-2 shadow-[inset_2px_0_0_0_var(--primary)]",
                   )}
                 >
                   <td className="px-3 py-2.5">
@@ -337,13 +406,13 @@ export default function MarketsPage() {
             )}
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" asChild>
-                <Link href="/backtesting">
+                <Link href={`/backtesting?symbol=${encodeURIComponent(selected?.id ?? selectedId)}`}>
                   Backtest Instrument
                   <ArrowUpRight className="size-3.5" />
                 </Link>
               </Button>
               <Button size="sm" variant="outline" asChild>
-                <Link href="/execution">
+                <Link href={`/execution?symbol=${encodeURIComponent(selected?.id ?? selectedId)}`}>
                   Paper Trade
                   <ArrowUpRight className="size-3.5" />
                 </Link>
@@ -353,7 +422,7 @@ export default function MarketsPage() {
         </Card>
       </div>
 
-      <NseMarketPulsePanel />
+      <NseMarketPulsePanel onSelectSymbol={handleSelectFromPulse} />
     </div>
   );
 }

@@ -72,7 +72,7 @@ export function AppSidebar() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/80 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/80 px-2.5 py-1.5 text-left text-xs transition-all duration-150 hover:border-primary/45 hover:bg-surface-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
                 title={`Workspace: ${activeWorkspace.name}`}
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -134,7 +134,7 @@ export function AppSidebar() {
                           asChild
                           isActive={active}
                           tooltip={item.title}
-                          className="h-8 gap-2.5 rounded-md px-2.5 text-[13px] font-medium data-[active=true]:bg-surface-2 data-[active=true]:text-foreground data-[active=true]:shadow-[inset_2px_0_0_0_var(--primary)]"
+                          className="h-8 gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-all duration-150 hover:bg-surface-2/80 hover:text-foreground data-[active=true]:bg-surface-2 data-[active=true]:text-foreground data-[active=true]:shadow-[inset_2px_0_0_0_var(--primary)] [&>svg]:transition-colors [&:hover>svg]:text-primary"
                         >
                           <Link href={item.href}>
                             <Icon className={active ? "size-4 text-primary" : "size-4 text-muted-foreground"} />
@@ -161,7 +161,7 @@ export function AppSidebar() {
           type="button"
           onClick={() => setGuideOpen(true)}
           title={`How to Use: ${activeGuide.title}`}
-          className="flex w-full items-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-2.5 py-2 text-left transition-colors hover:bg-primary/15 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-2.5 py-2 text-left transition-all duration-150 hover:border-primary/55 hover:bg-primary/20 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
           <Compass className="size-4 shrink-0 text-primary" />
           <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">

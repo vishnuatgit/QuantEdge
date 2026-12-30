@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 
 import { DataTable } from "@/components/tables/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
 import { formatMoney, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 import type { Position } from "@/types";
 
@@ -22,7 +24,13 @@ export function PositionsTable({ positions, onSelectPosition, compact = false }:
         header: "Symbol",
         cell: ({ row }) => (
           <div>
-            <div className="font-semibold text-foreground">{row.original.displaySymbol}</div>
+            <Link
+              href={`/markets?symbol=${encodeURIComponent(row.original.symbol)}`}
+              onClick={(e) => e.stopPropagation()}
+              className="font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+            >
+              {row.original.displaySymbol}
+            </Link>
             <div className="max-w-[180px] truncate text-[11px] text-subtle">
               {row.original.name}
             </div>
@@ -96,15 +104,35 @@ export function PositionsTable({ positions, onSelectPosition, compact = false }:
     ];
 
     if (!compact) {
-      base.push({
-        accessorKey: "strategyName",
-        header: "Associated Strategy",
-        cell: ({ row }) => (
-          <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] text-muted-foreground">
-            {row.original.strategyName}
-          </span>
-        ),
-      });
+      base.push(
+        {
+          accessorKey: "strategyName",
+          header: "Associated Strategy",
+          cell: ({ row }) => (
+            <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] text-muted-foreground">
+              {row.original.strategyName}
+            </span>
+          ),
+        },
+        {
+          id: "actions",
+          header: "Action",
+          cell: ({ row }) => (
+            <Button
+              variant="outline"
+              size="xs"
+              asChild
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Link
+                href={`/execution?symbol=${encodeURIComponent(row.original.symbol)}&side=SELL`}
+              >
+                Trade
+              </Link>
+            </Button>
+          ),
+        },
+      );
     }
 
     return base;

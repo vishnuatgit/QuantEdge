@@ -332,10 +332,15 @@ export default function WatchlistsPage() {
               {filteredSymbols.map((sym) => {
                 const q = quotes[sym];
                 return (
-                  <tr key={sym} className="hover:bg-surface-2/50">
+                  <tr key={sym} className="transition-colors duration-150 hover:bg-surface-2/70">
                     <td className="px-3 py-2.5 font-semibold text-foreground">
                       <span className="inline-flex items-center gap-1.5">
-                        {sym}
+                        <Link
+                          href={`/markets?symbol=${encodeURIComponent(sym)}`}
+                          className="transition-colors hover:text-primary hover:underline"
+                        >
+                          {sym}
+                        </Link>
                         {q?.source === "CSV" && (
                           <span className="rounded bg-info/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-info">
                             CSV
@@ -354,8 +359,13 @@ export default function WatchlistsPage() {
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <Button variant="outline" size="xs" asChild>
+                          <Link href={`/execution?symbol=${encodeURIComponent(sym)}`}>
+                            Trade
+                          </Link>
+                        </Button>
                         <Button variant="ghost" size="xs" asChild>
-                          <Link href="/backtesting">
+                          <Link href={`/backtesting?symbol=${encodeURIComponent(sym)}`}>
                             <ArrowUpRight className="size-3.5" />
                             Backtest
                           </Link>

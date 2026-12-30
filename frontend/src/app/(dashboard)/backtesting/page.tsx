@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { Suspense } from "react";
-import { AlertTriangle, Database, Download, Play, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ArrowUpRight, Database, Download, Play, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { DrawdownChart } from "@/components/charts/drawdown-chart";
@@ -70,6 +71,27 @@ function BacktestingContent() {
   const [timeframe, setTimeframe] = React.useState("1d");
   const [slippageBps, setSlippageBps] = React.useState(5);
   const [showAllMetrics, setShowAllMetrics] = React.useState(false);
+  const queryStrategyRef = React.useRef<string | null>(null);
+  const appliedQueryStrategyRef = React.useRef(false);
+
+  const instrumentOptions = React.useMemo(() => {
+    if (!instrumentId || INSTRUMENT_CHOICES.includes(instrumentId)) return INSTRUMENT_CHOICES;
+    return [instrumentId, ...INSTRUMENT_CHOICES];
+  }, [instrumentId]);
+
+  const resolveStrategyChoice = React.useCallback(
+    (raw: string, choices: typeof STRATEGY_CHOICES) => {
+      const q = raw.trim().toLowerCase();
+      if (!q) return undefined;
+      return (
+        choices.find((s) => s.id.toLowerCase() === q) ??
+        choices.find((s) => s.key.toLowerCase() === q) ??
+        choices.find((s) => s.label.toLowerCase() === q) ??
+        choices.find((s) => s.id.toLowerCase().includes(q) || s.key.toLowerCase().includes(q))
+      );
+    },
+    [],
+  );
 
   const loadAuthenticNsePreset = () => {
     setProviderId("csv_imported");
@@ -118,13 +140,19 @@ function BacktestingContent() {
       .listStrategies()
       .then((res) => {
         if (!active || !res.strategies.length) return;
-        setStrategyOptions(
-          res.strategies.map((s) => ({
-            id: s.id,
-            key: s.strategy_key,
-            label: s.name,
-          })),
-        );
+        const mapped = res.strategies.map((s) => ({
+          id: s.id,
+          key: s.strategy_key,
+          label: s.name,
+        }));
+        setStrategyOptions(mapped);
+        if (queryStrategyRef.current && !appliedQueryStrategyRef.current) {
+          const match = resolveStrategyChoice(queryStrategyRef.current, mapped);
+          if (match) {
+            setStrategyId(match.id);
+            appliedQueryStrategyRef.current = true;
+          }
+        }
       })
       .catch(() => {
         // Keep built-in fallback list when offline
@@ -132,15 +160,45 @@ function BacktestingContent() {
     return () => {
       active = false;
     };
-  }, [activeWorkspace.id, activeUserId]);
+  }, [activeWorkspace.id, activeUserId, resolveStrategyChoice]);
 
   React.useEffect(() => {
     let active = true;
+    let initStrategy = STRATEGY_CHOICES[0];
+    let initInstrument = "NSE:RELIANCE";
+
+    let syncTimer: number | undefined;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const qStrat = params.get("strategy");
+      const qSym = params.get("symbol");
+      if (qStrat) {
+        queryStrategyRef.current = qStrat;
+        const matched = resolveStrategyChoice(qStrat, STRATEGY_CHOICES);
+        if (matched) {
+          initStrategy = matched;
+          appliedQueryStrategyRef.current = true;
+        }
+      }
+      if (qSym) {
+        const clean = qSym.trim().toUpperCase();
+        initInstrument = clean.includes(":") ? clean : `NSE:${clean}`;
+      }
+      if (qStrat || qSym) {
+        const nextStrategyId = initStrategy.id;
+        const nextInstrumentId = initInstrument;
+        syncTimer = window.setTimeout(() => {
+          if (qStrat && appliedQueryStrategyRef.current) setStrategyId(nextStrategyId);
+          if (qSym) setInstrumentId(nextInstrumentId);
+        }, 0);
+      }
+    }
+
     quantEdgeApi
       .runBacktest({
-        strategy_id: STRATEGY_CHOICES[0].id,
-        strategy_key: STRATEGY_CHOICES[0].key,
-        instrument_id: "NSE:RELIANCE",
+        strategy_id: initStrategy.id,
+        strategy_key: initStrategy.key,
+        instrument_id: initInstrument,
         provider_id: "quantedge_sample",
         timeframe: "1d",
         start_date: "2024-06-01",
@@ -158,8 +216,9 @@ function BacktestingContent() {
       });
     return () => {
       active = false;
+      if (syncTimer !== undefined) window.clearTimeout(syncTimer);
     };
-  }, []);
+  }, [resolveStrategyChoice]);
 
   const exportTrades = () => {
     if (!result) return;
@@ -202,6 +261,12 @@ function BacktestingContent() {
             <Button variant="outline" size="sm" onClick={loadAuthenticNsePreset}>
               <Database className="size-3.5 text-positive" />
               Use Real NSE Data (2016–2021)
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/execution?symbol=${encodeURIComponent(instrumentId)}`}>
+                Paper Trade
+                <ArrowUpRight className="size-3.5" />
+              </Link>
             </Button>
             <Button variant="outline" size="sm" onClick={exportTrades} disabled={!result}>
               <Download className="size-3.5" />
@@ -320,7 +385,7 @@ function BacktestingContent() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {INSTRUMENT_CHOICES.map((sym) => (
+                {instrumentOptions.map((sym) => (
                   <SelectItem key={sym} value={sym}>
                     {sym}
                   </SelectItem>

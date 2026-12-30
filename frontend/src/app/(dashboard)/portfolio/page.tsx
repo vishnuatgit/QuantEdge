@@ -316,7 +316,12 @@ export default function PortfolioOverviewPage() {
                 {(risk?.positions_concentration ?? []).slice(0, 6).map((item) => (
                   <div key={item.symbol} className="space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-medium text-foreground">{item.symbol}</span>
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(item.symbol)}`}
+                        className="font-medium text-foreground transition-colors hover:text-primary hover:underline"
+                      >
+                        {item.symbol}
+                      </Link>
                       <span className="font-semibold text-primary num">
                         {formatPercent(item.weight_pct, { signed: false, decimals: 1 })}
                       </span>

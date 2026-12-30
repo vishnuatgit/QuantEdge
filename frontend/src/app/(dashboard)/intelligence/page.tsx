@@ -429,7 +429,11 @@ export default function QuantIntelligencePage() {
                       </td>
                       <td className="py-2 text-right">
                         <Link
-                          href={s.health_status === "UNTESTED" ? "/backtesting" : "/execution"}
+                          href={
+                            s.health_status === "UNTESTED"
+                              ? `/backtesting?strategy=${encodeURIComponent(s.id)}`
+                              : "/execution"
+                          }
                           className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
                         >
                           {s.health_status === "UNTESTED" ? "Test" : "Manage"}
@@ -526,8 +530,15 @@ export default function QuantIntelligencePage() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {(screener?.stocks ?? []).map((row) => (
-                  <tr key={row.symbol} className="hover:bg-surface-2/40">
-                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                  <tr key={row.symbol} className="transition-colors duration-150 hover:bg-surface-2/70">
+                    <td className="px-3 py-2 font-semibold text-foreground">
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(`NSE:${row.symbol}`)}`}
+                        className="transition-colors hover:text-primary hover:underline"
+                      >
+                        {row.symbol}
+                      </Link>
+                    </td>
                     <td className="px-3 py-2 text-right num font-medium text-foreground">
                       {formatPrice(row.ltp, "INR")}
                     </td>
@@ -572,14 +583,21 @@ export default function QuantIntelligencePage() {
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Add NSE:${row.symbol} to watchlist`}
-                        onClick={() => void handleWatch(row.symbol)}
-                      >
-                        <Star className="size-3.5 text-subtle hover:text-primary" />
-                      </Button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[10px] text-primary" asChild>
+                          <Link href={`/execution?symbol=${encodeURIComponent(`NSE:${row.symbol}`)}`}>
+                            Trade
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Add NSE:${row.symbol} to watchlist`}
+                          onClick={() => void handleWatch(row.symbol)}
+                        >
+                          <Star className="size-3.5 text-subtle transition-colors hover:text-primary" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}

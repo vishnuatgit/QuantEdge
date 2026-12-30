@@ -105,7 +105,7 @@ export function DataTable<TData, TValue>({
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
-                          className="inline-flex min-h-6 items-center gap-1 rounded px-0.5 transition-colors hover:text-foreground"
+                          className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors duration-150 hover:bg-surface/70 hover:text-foreground"
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {sorted === "asc" ? (
@@ -143,8 +143,8 @@ export function DataTable<TData, TValue>({
                     : undefined
                 }
                 className={cn(
-                  "border-border/60 transition-colors hover:bg-surface-2/50",
-                  onRowClick && "cursor-pointer focus-visible:bg-surface-2/70 focus-visible:outline-none",
+                  "border-border/60 transition-colors duration-150 hover:bg-surface-2/70",
+                  onRowClick && "cursor-pointer focus-visible:bg-surface-2/80 focus-visible:outline-none",
                 )}
               >
                 {row.getVisibleCells().map((cell) => (

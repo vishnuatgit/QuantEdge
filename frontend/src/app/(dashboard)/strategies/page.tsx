@@ -215,7 +215,9 @@ export default function StrategyLibraryPage() {
                 </Button>
               )}
               <Button variant="ghost" size="xs" asChild>
-                <Link href="/backtesting">Backtest</Link>
+                <Link href={`/backtesting?strategy=${encodeURIComponent(s.strategy_key || s.id)}`}>
+                  Backtest
+                </Link>
               </Button>
             </div>
           );

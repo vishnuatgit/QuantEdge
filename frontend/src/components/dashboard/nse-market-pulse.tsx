@@ -24,7 +24,11 @@ import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
 
 type PulseView = "nifty50" | "preopen" | "gainers" | "losers" | "52w_high" | "52w_low";
 
-export function NseMarketPulsePanel() {
+export function NseMarketPulsePanel({
+  onSelectSymbol,
+}: {
+  onSelectSymbol?: (instId: string) => void;
+} = {}) {
   const [pulse, setPulse] = React.useState<NseMarketPulseResponse | null>(null);
   const [view, setView] = React.useState<PulseView>("nifty50");
   const [query, setQuery] = React.useState("");
@@ -45,6 +49,48 @@ export function NseMarketPulsePanel() {
       setRefreshing(false);
     }
   }, []);
+
+  const renderSymbolCell = (symbol: string) => {
+    const instId = `NSE:${symbol}`;
+    if (onSelectSymbol) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSelectSymbol(instId)}
+          className="cursor-pointer font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+        >
+          {symbol}
+        </button>
+      );
+    }
+    return (
+      <Link
+        href={`/markets?symbol=${encodeURIComponent(instId)}`}
+        className="font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+      >
+        {symbol}
+      </Link>
+    );
+  };
+
+  const renderRowActions = (symbol: string) => {
+    const instId = `NSE:${symbol}`;
+    return (
+      <div className="inline-flex items-center justify-end gap-1">
+        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[10px] text-primary" asChild>
+          <Link href={`/execution?symbol=${encodeURIComponent(instId)}`}>Trade</Link>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Add ${instId} to watchlist`}
+          onClick={() => void handleWatchSymbol(symbol)}
+        >
+          <Star className="size-3.5 text-subtle transition-colors hover:text-primary" />
+        </Button>
+      </div>
+    );
+  };
 
   React.useEffect(() => {
     let active = true;
@@ -378,8 +424,8 @@ export function NseMarketPulsePanel() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {filteredNifty50.map((row) => (
-                  <tr key={row.symbol} className="hover:bg-surface-2/40">
-                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                  <tr key={row.symbol} className="transition-colors duration-150 hover:bg-surface-2/70">
+                    <td className="px-3 py-2">{renderSymbolCell(row.symbol)}</td>
                     <td className="px-3 py-2 text-right num text-muted-foreground">
                       {formatPrice(row.open, "INR")}
                     </td>
@@ -423,16 +469,7 @@ export function NseMarketPulsePanel() {
                     >
                       {formatPercent(row.chng_365d_pct / 100)}
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Add NSE:${row.symbol} to watchlist`}
-                        onClick={() => void handleWatchSymbol(row.symbol)}
-                      >
-                        <Star className="size-3.5 text-subtle hover:text-primary" />
-                      </Button>
-                    </td>
+                    <td className="px-3 py-2 text-right">{renderRowActions(row.symbol)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -455,8 +492,8 @@ export function NseMarketPulsePanel() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {filteredPreopen.map((row) => (
-                  <tr key={row.symbol} className="hover:bg-surface-2/40">
-                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                  <tr key={row.symbol} className="transition-colors duration-150 hover:bg-surface-2/70">
+                    <td className="px-3 py-2">{renderSymbolCell(row.symbol)}</td>
                     <td className="px-3 py-2 text-right num text-muted-foreground">
                       {formatPrice(row.prev_close, "INR")}
                     </td>
@@ -485,16 +522,7 @@ export function NseMarketPulsePanel() {
                     <td className="hidden px-2.5 py-2 text-right num text-subtle xl:table-cell">
                       ₹{Math.round(row.ffm_cap_cr).toLocaleString("en-IN")}
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Add NSE:${row.symbol} to watchlist`}
-                        onClick={() => void handleWatchSymbol(row.symbol)}
-                      >
-                        <Star className="size-3.5 text-subtle hover:text-primary" />
-                      </Button>
-                    </td>
+                    <td className="px-3 py-2 text-right">{renderRowActions(row.symbol)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -517,8 +545,8 @@ export function NseMarketPulsePanel() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {(view === "gainers" ? filteredGainers : filteredLosers).map((row) => (
-                  <tr key={row.symbol} className="hover:bg-surface-2/40">
-                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                  <tr key={row.symbol} className="transition-colors duration-150 hover:bg-surface-2/70">
+                    <td className="px-3 py-2">{renderSymbolCell(row.symbol)}</td>
                     <td className="px-3 py-2 text-right num text-muted-foreground">
                       {formatPrice(row.open, "INR")}
                     </td>
@@ -547,16 +575,7 @@ export function NseMarketPulsePanel() {
                     <td className="hidden px-3 py-2 text-right text-subtle md:table-cell">
                       {row.corporate_action_date || "—"}
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Add NSE:${row.symbol} to watchlist`}
-                        onClick={() => void handleWatchSymbol(row.symbol)}
-                      >
-                        <Star className="size-3.5 text-subtle hover:text-primary" />
-                      </Button>
-                    </td>
+                    <td className="px-3 py-2 text-right">{renderRowActions(row.symbol)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -581,8 +600,8 @@ export function NseMarketPulsePanel() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 {(view === "52w_high" ? filteredHighs : filteredLows).map((row) => (
-                  <tr key={`${row.symbol}-${row.series}`} className="hover:bg-surface-2/40">
-                    <td className="px-3 py-2 font-semibold text-foreground">{row.symbol}</td>
+                  <tr key={`${row.symbol}-${row.series}`} className="transition-colors duration-150 hover:bg-surface-2/70">
+                    <td className="px-3 py-2">{renderSymbolCell(row.symbol)}</td>
                     <td className="px-3 py-2">
                       <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                         {row.series}
@@ -607,16 +626,7 @@ export function NseMarketPulsePanel() {
                     <td className="hidden px-3 py-2 text-right text-subtle sm:table-cell">
                       {row.prev_extreme_date || "—"}
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Add NSE:${row.symbol} to watchlist`}
-                        onClick={() => void handleWatchSymbol(row.symbol)}
-                      >
-                        <Star className="size-3.5 text-subtle hover:text-primary" />
-                      </Button>
-                    </td>
+                    <td className="px-3 py-2 text-right">{renderRowActions(row.symbol)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -672,10 +682,16 @@ export function NseMarketPulseSummaryCard() {
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {pulse.nifty50_index && (
-          <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs">
+          <Link
+            href="/markets?symbol=NSE%3ANIFTY50"
+            className="qe-interactive group block space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-primary uppercase">NIFTY 50 Index</span>
-              <span className="font-mono text-[10px] text-subtle">MW-NIFTY-50</span>
+              <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-subtle transition-colors group-hover:text-primary">
+                MW-NIFTY-50
+                <ArrowUpRight className="size-3" />
+              </span>
             </div>
             <div className="flex items-baseline gap-2 num">
               <span className="text-base font-bold text-foreground">
@@ -696,7 +712,7 @@ export function NseMarketPulseSummaryCard() {
               </span>
               <span>₹{pulse.nifty50_index.value_cr.toLocaleString("en-IN")} Cr</span>
             </div>
-          </div>
+          </Link>
         )}
 
         <div className="space-y-2 rounded-lg border border-border/60 bg-surface-2/40 p-3">
@@ -728,12 +744,16 @@ export function NseMarketPulseSummaryCard() {
             Top 3 Gainers
           </div>
           {pulse.top_gainers.slice(0, 3).map((g) => (
-            <div key={g.symbol} className="flex items-center justify-between">
+            <Link
+              key={g.symbol}
+              href={`/markets?symbol=${encodeURIComponent(`NSE:${g.symbol}`)}`}
+              className="-mx-1.5 flex items-center justify-between rounded px-1.5 py-0.5 transition-colors duration-150 hover:bg-surface-2/80"
+            >
               <span className="font-medium text-foreground">{g.symbol}</span>
               <span className="num text-positive">
                 {formatPrice(g.ltp, "INR")} ({formatPercent(g.change_pct / 100)})
               </span>
-            </div>
+            </Link>
           ))}
         </div>
 
@@ -743,12 +763,16 @@ export function NseMarketPulseSummaryCard() {
             Top 3 Losers
           </div>
           {pulse.top_losers.slice(0, 3).map((l) => (
-            <div key={l.symbol} className="flex items-center justify-between">
+            <Link
+              key={l.symbol}
+              href={`/markets?symbol=${encodeURIComponent(`NSE:${l.symbol}`)}`}
+              className="-mx-1.5 flex items-center justify-between rounded px-1.5 py-0.5 transition-colors duration-150 hover:bg-surface-2/80"
+            >
               <span className="font-medium text-foreground">{l.symbol}</span>
               <span className="num text-negative">
                 {formatPrice(l.ltp, "INR")} ({formatPercent(l.change_pct / 100)})
               </span>
-            </div>
+            </Link>
           ))}
         </div>
       </CardContent>

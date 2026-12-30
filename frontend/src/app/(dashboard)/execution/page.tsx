@@ -83,6 +83,29 @@ export default function ExecutionCenterPage() {
   const [quoteMissing, setQuoteMissing] = React.useState(false);
   const [preview, setPreview] = React.useState<BackendOrderPreviewResponse | null>(null);
 
+  const instrumentOptions = React.useMemo(() => {
+    if (!instrumentId || NSE_CASH_SYMBOLS.includes(instrumentId)) return NSE_CASH_SYMBOLS;
+    return [instrumentId, ...NSE_CASH_SYMBOLS];
+  }, [instrumentId]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const qSym = params.get("symbol");
+    const qSide = params.get("side")?.toUpperCase();
+    if (!qSym && qSide !== "BUY" && qSide !== "SELL") return;
+    const timer = window.setTimeout(() => {
+      if (qSym) {
+        const clean = qSym.trim().toUpperCase();
+        setInstrumentId(clean.includes(":") ? clean : `NSE:${clean}`);
+      }
+      if (qSide === "BUY" || qSide === "SELL") {
+        setSide(qSide);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Execution Algos Simulator (TWAP / VWAP / ICEBERG)
   const [algoType, setAlgoType] = React.useState<"TWAP" | "VWAP" | "ICEBERG">("TWAP");
   const [algoQty, setAlgoQty] = React.useState("50");
@@ -836,7 +859,7 @@ export default function ExecutionCenterPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {NSE_CASH_SYMBOLS.map((s) => (
+                    {instrumentOptions.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
                       </SelectItem>
@@ -1401,7 +1424,9 @@ export default function ExecutionCenterPage() {
                           </Button>
                         ) : (
                           <Button type="button" variant="ghost" size="xs" asChild>
-                            <Link href="/backtesting">Backtest →</Link>
+                            <Link href={`/backtesting?strategy=${encodeURIComponent(stg.strategy_key || stg.id)}`}>
+                              Backtest →
+                            </Link>
                           </Button>
                         )}
                       </td>

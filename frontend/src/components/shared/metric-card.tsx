@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,6 +11,7 @@ interface MetricCardProps {
   delta?: string;
   deltaTone?: "positive" | "negative" | "neutral" | "warning";
   icon?: LucideIcon;
+  href?: string;
   className?: string;
 }
 
@@ -20,6 +22,7 @@ export function MetricCard({
   delta,
   deltaTone = "neutral",
   icon: Icon,
+  href,
   className,
 }: MetricCardProps) {
   const toneClass =
@@ -40,16 +43,23 @@ export function MetricCard({
           ? "hover:border-warning/40"
           : "hover:border-primary/40";
 
-  return (
+  const card = (
     <div
       className={cn(
-        "qe-panel group relative flex flex-col justify-between rounded-xl p-5 transition-all duration-150",
+        "qe-panel group relative flex h-full flex-col justify-between rounded-xl p-5 transition-all duration-200 ease-out hover:bg-surface/95",
         accentBorder,
+        href &&
+          "cursor-pointer hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.65)] active:translate-y-0 active:scale-[0.99]",
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
+        <span className="inline-flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
+          <span className="truncate">{label}</span>
+          {href && (
+            <ArrowUpRight className="size-3.5 shrink-0 text-primary opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
+          )}
+        </span>
         {Icon && (
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface-2/80 text-subtle transition-colors group-hover:border-primary/35 group-hover:text-primary">
             <Icon className="size-4" />
@@ -79,4 +89,14 @@ export function MetricCard({
       )}
     </div>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className="block h-full rounded-xl focus-visible:outline-none">
+        {card}
+      </Link>
+    );
+  }
+
+  return card;
 }
