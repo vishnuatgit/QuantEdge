@@ -30,6 +30,7 @@ import { toast } from "sonner";
 
 import { EquityCurveChart } from "@/components/charts/equity-curve-chart";
 import { NseMarketPulseSummaryCard } from "@/components/dashboard/nse-market-pulse";
+import { TradeSignalsPanel } from "@/components/intelligence/trade-signals-panel";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { ActionClarityBar, ActionHint } from "@/components/shared/action-clarity";
 import { MetricCard } from "@/components/shared/metric-card";
@@ -1159,6 +1160,8 @@ export default function CommandCenterPage() {
           </div>
         </div>
       )}
+
+      <TradeSignalsPanel compact />
 
       <NseMarketPulseSummaryCard />
 

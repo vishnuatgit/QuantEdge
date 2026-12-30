@@ -6,6 +6,7 @@ import { ArrowUpRight, Briefcase, Coins, Download, PiggyBank, RefreshCw, Sliders
 import { toast } from "sonner";
 
 import { AllocationChart } from "@/components/charts/allocation-chart";
+import { TradeSignalsPanel } from "@/components/intelligence/trade-signals-panel";
 import { PageHeader } from "@/components/layout/page-header";
 import { StressTestPanel } from "@/components/portfolio/stress-test-panel";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
@@ -410,6 +411,11 @@ export default function PortfolioOverviewPage() {
         ) : (
           <PositionsTable positions={tablePositions} />
         )}
+      </div>
+
+      {/* Quantitative Trade Signals (BUY / HOLD / SELL) */}
+      <div id="trade-signals">
+        <TradeSignalsPanel />
       </div>
 
       {/* Portfolio What-If Stress Test & Shock Simulator */}

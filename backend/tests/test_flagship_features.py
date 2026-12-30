@@ -224,3 +224,22 @@ def test_strategy_recommendations_explainability(flagship_client: TestClient):
     assert qa.status_code == 200
     assert qa.json()["intent"] == "strategy_recommendation"
     assert "Why:" in qa.json()["answer"]
+
+
+def test_trade_signals_buy_hold_sell(flagship_client: TestClient):
+    flagship_client.post("/api/v1/workspace/seed-demo-suite")
+    res = flagship_client.get("/api/v1/intelligence/trade-signals")
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["summary"]["total"] >= 10
+    assert data["summary"]["held"] == 4
+    for sig in data["signals"]:
+        assert sig["action"] in {"BUY", "HOLD", "SELL"}
+        assert 55 <= sig["confidence"] <= 94
+        assert len(sig["reasons"]) >= 1
+        if sig["action"] == "SELL":
+            assert sig["stop_loss_price"] > sig["last_price"]
+            assert sig["target_price"] < sig["last_price"]
+        else:
+            assert sig["stop_loss_price"] < sig["last_price"]
+            assert sig["target_price"] > sig["last_price"]

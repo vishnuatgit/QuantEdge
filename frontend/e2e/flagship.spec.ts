@@ -46,13 +46,17 @@ test("flagship flows: ticker, quick trade, shortcuts, demo suite, stress test, a
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Keyboard Shortcuts" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // 5. Portfolio: Load Full Demo Suite + Stress Tester buttons
+  // 5. Portfolio: Load Full Demo Suite + BUY/HOLD/SELL Signals + Stress Tester buttons
   await page.goto("/portfolio", { waitUntil: "domcontentloaded" });
   await expect(
     page.getByText(/Portfolio What-If Stress Test/i)
   ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /Load Full Demo Suite/i }).first().click();
   await page.waitForTimeout(1500);
+  await expect(
+    page.getByText(/Quantitative Trade Signals · BUY \/ HOLD \/ SELL/i)
+  ).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: /^My Holdings/i }).click();
   await page.getByRole("button", { name: "-10% Black Swan" }).click();
   await expect(page.getByText(/Simulated P&L/i)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "+6% Rally" }).click();

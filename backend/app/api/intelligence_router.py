@@ -17,6 +17,7 @@ from app.intelligence.engine import (
     compute_market_regime,
     compute_quant_screener,
     compute_strategy_health,
+    compute_trade_signals,
     recommend_strategies_for_instrument,
 )
 from app.models.entities import PaperPositionModel
@@ -87,6 +88,16 @@ def get_strategy_recommendations(
     return recommend_strategies_for_instrument(
         db=db, instrument_id=instrument_id, provider_id=provider_id
     )
+
+
+@intelligence_router.get("/intelligence/trade-signals")
+def get_trade_signals(
+    provider_id: str = Query(default="quantedge_sample"),
+    ctx: AuthContext = Depends(require_permission("market_data:read")),
+    db: Session = Depends(get_db),
+):
+    """Return portfolio-aware BUY / HOLD / SELL quantitative signals with INR stop/target & reasons."""
+    return compute_trade_signals(db=db, workspace_id=ctx.workspace_id, provider_id=provider_id)
 
 
 @intelligence_router.post("/portfolio/optimize")

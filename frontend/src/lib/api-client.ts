@@ -1200,6 +1200,10 @@ export const quantEdgeApi = {
     request<StrategyRecommendationResponse>(
       `/intelligence/recommend-strategies?instrument_id=${encodeURIComponent(instrumentId)}&provider_id=${encodeURIComponent(providerId)}`,
     ),
+  getTradeSignals: (providerId = "quantedge_sample") =>
+    request<TradeSignalsResponse>(
+      `/intelligence/trade-signals?provider_id=${encodeURIComponent(providerId)}`,
+    ),
   getStrategyHealth: (providerId = "quantedge_sample") =>
     request<StrategyHealthResponse>(
       `/intelligence/strategy-health?provider_id=${encodeURIComponent(providerId)}`,
@@ -1435,6 +1439,46 @@ export interface StrategyRecommendationResponse {
   };
   top_pick: StrategyRecommendationItem;
   recommendations: StrategyRecommendationItem[];
+  disclaimer: string;
+}
+
+export interface TradeSignalItem {
+  instrument_id: string;
+  symbol: string;
+  action: "BUY" | "HOLD" | "SELL";
+  confidence: number;
+  score: number;
+  last_price: number;
+  stop_loss_price: number;
+  target_price: number;
+  risk_reward: number;
+  vol_20d_pct: number;
+  ema_spread_pct: number;
+  rsi_14: number;
+  range_pos_pct: number;
+  holding: {
+    quantity: number;
+    avg_entry: number;
+    unrealized_pnl_pct: number;
+    weight_pct: number;
+  } | null;
+  reasons: string[];
+  strategy_id: string;
+  strategy_name: string;
+  price_source: string;
+  signal_provider: string;
+}
+
+export interface TradeSignalsResponse {
+  workspace_id: string;
+  summary: {
+    total: number;
+    buy: number;
+    hold: number;
+    sell: number;
+    held: number;
+  };
+  signals: TradeSignalItem[];
   disclaimer: string;
 }
 

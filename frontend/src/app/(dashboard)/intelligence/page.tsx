@@ -17,6 +17,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { StrategyAdvisorCard } from "@/components/intelligence/strategy-advisor-card";
+import { TradeSignalsPanel } from "@/components/intelligence/trade-signals-panel";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -303,6 +304,9 @@ export default function QuantIntelligencePage() {
         </div>
         <StrategyAdvisorCard instrumentId={advisorSymbol} />
       </div>
+
+      {/* Quantitative Trade Signals (BUY / HOLD / SELL) */}
+      <TradeSignalsPanel />
 
       {/* Market Regime Detector + Strategy Health Monitor */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

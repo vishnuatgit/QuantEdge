@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.accounting.ledger import compute_account_snapshot, get_workspace_account
 from app.market_data.nse_pulse import load_nse_market_pulse
-from app.market_data.registry import fetch_historical_bars
-from app.models.entities import BacktestRunModel, StrategyModel
+from app.market_data.registry import fetch_historical_bars, get_provider
+from app.models.entities import BacktestRunModel, PaperPositionModel, StrategyModel
 from app.risk.manager import compute_portfolio_risk_analytics
 
 
@@ -939,5 +939,228 @@ def recommend_strategies_for_instrument(
         "disclaimer": (
             "Deterministic regime-based research guidance — always backtest with NSE/BSE costs & "
             "out-of-sample validation before paper or live deployment."
+        ),
+    }
+
+
+_SIGNAL_UNIVERSE = [
+    "NSE:RELIANCE",
+    "NSE:HDFCBANK",
+    "NSE:ICICIBANK",
+    "NSE:INFY",
+    "NSE:TCS",
+    "NSE:SBIN",
+    "NSE:BHARTIARTL",
+    "NSE:ITC",
+    "NSE:LT",
+    "NSE:BAJFINANCE",
+]
+
+
+def _macd_hist_last(closes: np.ndarray) -> float:
+    if len(closes) < 35:
+        return 0.0
+    ema12_series: list[float] = []
+    ema26_series: list[float] = []
+    e12 = float(closes[0])
+    e26 = float(closes[0])
+    a12 = 2.0 / 13.0
+    a26 = 2.0 / 27.0
+    for c in closes:
+        v = float(c)
+        e12 = a12 * v + (1.0 - a12) * e12
+        e26 = a26 * v + (1.0 - a26) * e26
+        ema12_series.append(e12)
+        ema26_series.append(e26)
+    macd_line = [x - y for x, y in zip(ema12_series, ema26_series)]
+    sig = macd_line[0]
+    a9 = 2.0 / 10.0
+    for m in macd_line[1:]:
+        sig = a9 * m + (1.0 - a9) * sig
+    return float(macd_line[-1] - sig)
+
+
+def compute_trade_signals(
+    db: Session,
+    workspace_id: str,
+    provider_id: str = "quantedge_sample",
+) -> dict[str, Any]:
+    """Generate portfolio-aware BUY / HOLD / SELL quantitative signals with INR stop/target levels."""
+    account = get_workspace_account(db, workspace_id)
+    acct_snap = compute_account_snapshot(db, account)
+    total_equity = float(acct_snap["total_equity"]) or 1_000_000.0
+
+    pos_rows = list(
+        db.scalars(
+            select(PaperPositionModel).where(
+                PaperPositionModel.account_id == account.id,
+                PaperPositionModel.quantity > 0,
+            )
+        )
+    )
+    pos_map: dict[str, PaperPositionModel] = {p.instrument_id.upper(): p for p in pos_rows}
+    universe = list(dict.fromkeys([*pos_map.keys(), *_SIGNAL_UNIVERSE]))
+
+    nse_ltp: dict[str, float] = {}
+    try:
+        nse_prov = get_provider("nse_market_watch")
+        for q in nse_prov.get_quotes(universe):
+            nse_ltp[q.instrument_id.upper()] = float(q.last_price)
+    except Exception:
+        pass
+
+    signals: list[dict[str, Any]] = []
+    for iid in universe:
+        used_prov = provider_id
+        try:
+            bars = fetch_historical_bars(db, provider_id, iid, timeframe="1d")
+        except Exception:
+            bars = []
+        if len(bars) < 40:
+            used_prov = "quantedge_sample"
+            try:
+                bars = fetch_historical_bars(db, "quantedge_sample", iid, timeframe="1d")
+            except Exception:
+                continue
+
+        closes = np.array([float(b.close) for b in bars[-120:]], dtype=float)
+        highs = np.array([float(b.high) for b in bars[-120:]], dtype=float)
+        lows = np.array([float(b.low) for b in bars[-120:]], dtype=float)
+        rets = np.diff(closes) / closes[:-1] if len(closes) >= 2 else np.array([0.0])
+
+        vol_20d = float(np.std(rets[-20:], ddof=1) * math.sqrt(252.0)) if len(rets) >= 20 else 0.18
+        ema12 = _ema_last(closes, 12)
+        ema26 = _ema_last(closes, 26)
+        ema_spread_pct = ((ema12 - ema26) / ema26 * 100.0) if ema26 > 0 else 0.0
+        rsi_14 = _compute_rsi_last(closes, 14)
+        macd_hist = _macd_hist_last(closes)
+        win_hi = float(np.max(highs[-20:])) if len(highs) >= 20 else float(closes[-1])
+        win_lo = float(np.min(lows[-20:])) if len(lows) >= 20 else float(closes[-1])
+        range_pos = ((float(closes[-1]) - win_lo) / (win_hi - win_lo) * 100.0) if (win_hi - win_lo) > 1e-6 else 50.0
+
+        pos = pos_map.get(iid)
+        ltp = round(
+            float(pos.last_price) if pos is not None else nse_ltp.get(iid, float(closes[-1])),
+            2,
+        )
+        sym = iid.split(":", 1)[1] if ":" in iid else iid
+
+        holding_info: dict[str, Any] | None = None
+        weight_pct = 0.0
+        unreal_pct = 0.0
+        if pos is not None:
+            mv = float(pos.last_price) * pos.quantity
+            cost = float(pos.avg_entry_price) * pos.quantity
+            weight_pct = round((mv / total_equity) * 100.0, 1) if total_equity > 0 else 0.0
+            unreal_pct = round(((mv - cost) / cost) * 100.0, 2) if cost > 0 else 0.0
+            holding_info = {
+                "quantity": pos.quantity,
+                "avg_entry": round(float(pos.avg_entry_price), 2),
+                "unrealized_pnl_pct": unreal_pct,
+                "weight_pct": weight_pct,
+            }
+
+        score = 0.0
+        score += max(-38.0, min(38.0, ema_spread_pct * 16.0))
+        if rsi_14 <= 36:
+            score += 24.0
+        elif rsi_14 <= 48:
+            score += 8.0
+        elif rsi_14 >= 69:
+            score -= 24.0
+        elif rsi_14 >= 60:
+            score -= 6.0
+        score += 12.0 if macd_hist > 0 else -12.0
+        if range_pos <= 22:
+            score += 10.0
+        elif range_pos >= 88:
+            score -= 10.0
+        score = max(-100.0, min(100.0, score))
+
+        reasons: list[str] = []
+        if score >= 20 and weight_pct < 22.0:
+            action = "BUY"
+            strategy_id = "stg-rsi-mean-reversion" if rsi_14 <= 38 else "stg-ema-crossover"
+            strategy_name = "RSI Mean Reversion" if rsi_14 <= 38 else "EMA Crossover (12/26)"
+            if ema_spread_pct >= 0.4:
+                reasons.append(f"Bullish EMA(12/26) trend alignment ({ema_spread_pct:+.2f}%).")
+            if rsi_14 <= 38:
+                reasons.append(f"Oversold RSI(14) at {rsi_14:.0f} signals mean-reversion upside.")
+            else:
+                reasons.append(f"Healthy RSI(14) at {rsi_14:.0f} with room to extend.")
+            if macd_hist > 0:
+                reasons.append("MACD histogram is positive, confirming upward momentum.")
+        elif score <= -18 or (pos is not None and (rsi_14 >= 68 or unreal_pct <= -6.0)):
+            action = "SELL"
+            strategy_id = "stg-macd-momentum"
+            strategy_name = "MACD Momentum (12/26/9)"
+            if ema_spread_pct < 0:
+                reasons.append(f"Bearish EMA(12/26) crossover spread ({ema_spread_pct:+.2f}%).")
+            if rsi_14 >= 68:
+                reasons.append(f"Stretched RSI(14) at {rsi_14:.0f} — consider trimming/taking profit.")
+            if pos is not None and unreal_pct <= -6.0:
+                reasons.append(f"Held position drawdown ({unreal_pct:+.1f}%) hits risk-review threshold.")
+            if macd_hist < 0:
+                reasons.append("MACD histogram is negative, indicating weakening momentum.")
+        else:
+            action = "HOLD"
+            strategy_id = "stg-bollinger-reversal"
+            strategy_name = "Bollinger Reversal (20, 2σ)"
+            reasons.append(
+                f"Neutral trend spread ({ema_spread_pct:+.2f}%) and mid-range RSI(14) at {rsi_14:.0f}."
+            )
+            reasons.append(f"Trading at {range_pos:.0f}% of its 20-day High–Low channel.")
+            if pos is not None:
+                reasons.append(f"Keep holding {pos.quantity} qty ({weight_pct:.1f}% weight) until breakout.")
+
+        risk_pct = max(0.02, min(0.065, vol_20d / 5.2))
+        if action == "SELL":
+            stop_loss = round(ltp * (1.0 + risk_pct), 2)
+            target = round(ltp * (1.0 - risk_pct * 1.9), 2)
+        else:
+            stop_loss = round(ltp * (1.0 - risk_pct), 2)
+            target = round(ltp * (1.0 + risk_pct * 2.0), 2)
+        reward_denom = abs(ltp - stop_loss) or 1.0
+        rr = round(abs(target - ltp) / reward_denom, 2)
+
+        confidence = int(max(55, min(94, round(54 + abs(score) * 0.42))))
+        signals.append(
+            {
+                "instrument_id": iid,
+                "symbol": sym,
+                "action": action,
+                "confidence": confidence,
+                "score": round(score, 1),
+                "last_price": ltp,
+                "stop_loss_price": stop_loss,
+                "target_price": target,
+                "risk_reward": rr,
+                "vol_20d_pct": round(vol_20d * 100.0, 1),
+                "ema_spread_pct": round(ema_spread_pct, 2),
+                "rsi_14": round(rsi_14, 1),
+                "range_pos_pct": round(range_pos, 1),
+                "holding": holding_info,
+                "reasons": reasons[:3],
+                "strategy_id": strategy_id,
+                "strategy_name": strategy_name,
+                "price_source": "NSE CSV" if iid in nse_ltp or pos is not None else "SIM",
+                "signal_provider": used_prov,
+            }
+        )
+
+    signals.sort(key=lambda s: (0 if s["holding"] else 1, -s["confidence"]))
+    return {
+        "workspace_id": workspace_id,
+        "summary": {
+            "total": len(signals),
+            "buy": sum(1 for s in signals if s["action"] == "BUY"),
+            "hold": sum(1 for s in signals if s["action"] == "HOLD"),
+            "sell": sum(1 for s in signals if s["action"] == "SELL"),
+            "held": sum(1 for s in signals if s["holding"] is not None),
+        },
+        "signals": signals,
+        "disclaimer": (
+            "Systematic multi-factor signals for simulated ₹10L paper trading & research only — "
+            "not SEBI-registered investment advice."
         ),
     }
