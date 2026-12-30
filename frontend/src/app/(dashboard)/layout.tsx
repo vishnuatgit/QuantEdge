@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { BeginnerContextBanner } from "@/components/layout/beginner-context-banner";
 import { GuideDrawer } from "@/components/layout/guide-drawer";
 import { MarketTickerTape } from "@/components/layout/market-ticker-tape";
 import { QuickTradeDrawer } from "@/components/layout/quick-trade-drawer";
@@ -40,6 +41,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             tabIndex={-1}
             className="mx-auto w-full max-w-[1480px] flex-1 px-5 py-6 outline-none sm:px-8"
           >
+            <BeginnerContextBanner />
             <div key={pathname} className="qe-fade-in">{children}</div>
           </main>
           <ScrollExperience />

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Compass, Lightbulb, Sparkles } from "lucide-react";
+import { ArrowUpRight, Compass, HelpCircle, Lightbulb, Sparkles } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useQuantEdge } from "@/components/providers/quantedge-store";
@@ -10,6 +10,11 @@ import { FilterBar } from "@/components/shared/filter-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  GLOSSARY_CATEGORIES,
+  GLOSSARY_TERMS,
+  type GlossaryCategory,
+} from "@/constants/glossary";
 import {
   ALL_SCREEN_GUIDES,
   PLATFORM_PLAYBOOKS,
@@ -29,6 +34,21 @@ export default function GuidePage() {
   const { experienceMode, setExperienceMode, setGuideOpen } = useQuantEdge();
   const [category, setCategory] = React.useState<"All" | GuideCategory>("All");
   const [search, setSearch] = React.useState("");
+  const [termCat, setTermCat] = React.useState<"All" | GlossaryCategory>("All");
+  const [termSearch, setTermSearch] = React.useState("");
+
+  const filteredTerms = React.useMemo(() => {
+    const q = termSearch.trim().toLowerCase();
+    return GLOSSARY_TERMS.filter((t) => {
+      if (termCat !== "All" && t.category !== termCat) return false;
+      if (!q) return true;
+      return (
+        t.term.toLowerCase().includes(q) ||
+        t.shortMeaning.toLowerCase().includes(q) ||
+        t.example.toLowerCase().includes(q)
+      );
+    });
+  }, [termCat, termSearch]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,6 +135,151 @@ export default function GuidePage() {
               </Card>
             );
           })}
+        </div>
+      </div>
+
+      {/* Quant & Indian Markets 101 — Zero Knowledge Gaps */}
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">
+            Quant &amp; Indian Markets 101 — Zero Knowledge Gaps
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            The 4 core concepts every trader should understand before testing or placing a paper order.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {[
+            {
+              num: "01",
+              title: "NSE/BSE & ₹10L Paper Trading",
+              body: "You trade with virtual ₹10,00,000 during IST hours (09:15–15:30). Real Indian statutory fees (brokerage, STT, exchange txn, GST, stamp duty) are deducted so practice matches reality — with zero real-money risk.",
+              cta: "Open Execution Center",
+              href: "/execution",
+            },
+            {
+              num: "02",
+              title: "BUY / HOLD / SELL Signals",
+              body: "Scores combine EMA trend, MACD momentum, and RSI stretch. Each card shows LTP (last price), Stop-Loss (loss cap), Target (profit goal), Risk:Reward (R:R), and bullet reasons why — for research, not SEBI advice.",
+              cta: "See Live Signals",
+              href: "/portfolio#trade-signals",
+            },
+            {
+              num: "03",
+              title: "Trusting a Backtest Safely",
+              body: "Don't chase highest return alone. Check Out-of-Sample (OOS) results, Max Drawdown (worst dip), Sharpe (>1.0 is solid), and Monte Carlo luck tests before deploying any rule.",
+              cta: "Open Backtesting Studio",
+              href: "/backtesting",
+            },
+            {
+              num: "04",
+              title: "Strategy Lifecycle (Draft → Live-Paper)",
+              body: "Strategies never auto-trade until you explicitly approve and deploy them. Go to Strategy Library → Approve → Deploy (paper_trading), then click Evaluate Deployed Strategies in Execution Center.",
+              cta: "Open Strategy Library",
+              href: "/strategies",
+            },
+          ].map((item) => (
+            <Card key={item.num} className="flex flex-col justify-between border-border bg-card">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold text-primary">
+                    LESSON {item.num}
+                  </span>
+                </div>
+                <CardTitle className="text-sm font-semibold text-foreground">
+                  {item.title}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col justify-between gap-3 text-xs">
+                <p className="leading-relaxed text-muted-foreground">{item.body}</p>
+                <Link
+                  href={item.href}
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  {item.cta}
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+
+      {/* Full Searchable 24-Term Glossary */}
+      <div className="space-y-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <HelpCircle className="size-4 text-primary" />
+            What is What? Plain-English Glossary ({GLOSSARY_TERMS.length} Terms)
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Search any metric, indicator, order type, or data badge used anywhere in QuantEdge.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="overflow-x-auto pb-1">
+            <div
+              role="group"
+              aria-label="Filter glossary terms by category"
+              className="inline-flex h-9 items-center gap-1 rounded-lg bg-surface-2 p-1"
+            >
+              {(["All", ...GLOSSARY_CATEGORIES] as const).map((c) => {
+                const active = termCat === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setTermCat(c)}
+                    className={`inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active
+                        ? "bg-surface text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <FilterBar
+            search={termSearch}
+            onSearchChange={setTermSearch}
+            placeholder="Search RSI, Sharpe, Beta, Limit Order..."
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {filteredTerms.map((item) => (
+            <Card key={item.term} className="border-border bg-card">
+              <CardHeader className="pb-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <CardTitle className="text-xs font-semibold text-foreground">
+                    {item.term}
+                  </CardTitle>
+                  <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[9px] font-medium text-subtle">
+                    {item.category}
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                <p className="leading-relaxed text-foreground/90">{item.shortMeaning}</p>
+                <p className="rounded bg-surface-2/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
+                  <strong className="text-primary">Example:</strong> {item.example}
+                </p>
+                <Link
+                  href={item.whereToSee.href}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                >
+                  Open {item.whereToSee.label}
+                  <ArrowUpRight className="size-3" />
+                </Link>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </div>
 
